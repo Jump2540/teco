@@ -1,0 +1,151 @@
+package com.aurora.reservation
+
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Automatically detects the reservation submit action URL from the booking page
+ * form markup and measures genuine HTTP reachability and latency.
+ */
+class ServerEndpointDetector(
+    private val allowLoopbackHttp: Boolean = false
+) {
+
+    data class DetectResult(
+        val success: Boolean,
+        val baseUrl: String,
+        val saveUrl: String,
+        val scheduleUrl: String,
+        val latencyMs: Long,
+        val responseCode: Int,
+        val detectedFormAction: String = "",
+        val detectedAt: String = "",
+        val message: String = ""
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("success", success)
+            put("baseUrl", baseUrl)
+            put("saveUrl", saveUrl)
+            put("scheduleUrl", scheduleUrl)
+            put("latencyMs", latencyMs)
+            put("responseCode", responseCode)
+            put("detectedFormAction", detectedFormAction)
+            put("detectedAt", detectedAt)
+            put("message", message)
+        }
+    }
+
+    fun detect(rawBaseUrl: String): DetectResult {
+        val started = System.currentTimeMillis()
+        val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA).format(Date())
+
+        val normalizedBase = try {
+            ServerEndpointConfig.normalizeAndValidateUrl(rawBaseUrl, allowLoopbackHttp)
+        } catch (e: Exception) {
+            return DetectResult(
+                success = false,
+                baseUrl = rawBaseUrl,
+                saveUrl = "",
+                scheduleUrl = "",
+                latencyMs = System.currentTimeMillis() - started,
+                responseCode = -1,
+                detectedAt = nowStr,
+                message = e.message ?: "유효하지 않은 URL입니다."
+            )
+        }
+
+        val scheduleUrl = "$normalizedBase/m/sub01_07_01.html"
+        return try {
+            val htmlConn = (URL(scheduleUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4500
+                readTimeout = 4500
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", DbgtaHttpClient.USER_AGENT)
+            }
+            val code = htmlConn.responseCode
+            val stream = if (code < 400) htmlConn.inputStream else htmlConn.errorStream
+            val bodyBytes = stream?.use { BufferedInputStream(it).readBytes() } ?: ByteArray(0)
+            val html = HttpCharsetDecoder.decode(bodyBytes, htmlConn.contentType)
+            htmlConn.disconnect()
+
+            var detectedAction = extractFormAction(html)
+            if (detectedAction.isBlank()) {
+                detectedAction = FALLBACK_SAVE_REGEX.find(html)?.value ?: ""
+            }
+
+            val resolvedSaveUrl = if (detectedAction.isNotBlank()) {
+                URI(scheduleUrl).resolve(detectedAction).toString()
+            } else {
+                "$normalizedBase/m/sub01_07_01_save.php"
+            }
+
+            // Verify resolved endpoint stays HTTPS (or loopback in tests)
+            val safeSaveUrl = ServerEndpointConfig.normalizeAndValidateUrl(resolvedSaveUrl, allowLoopbackHttp)
+
+            val probeConn = (URL(safeSaveUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4000
+                readTimeout = 4000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", DbgtaHttpClient.USER_AGENT)
+                setRequestProperty("Referer", scheduleUrl)
+            }
+            val probeCode = probeConn.responseCode
+            probeConn.disconnect()
+
+            val elapsed = System.currentTimeMillis() - started
+            val reachable = probeCode in 200..405
+            DetectResult(
+                success = reachable,
+                baseUrl = normalizedBase,
+                saveUrl = safeSaveUrl,
+                scheduleUrl = scheduleUrl,
+                latencyMs = elapsed,
+                responseCode = probeCode,
+                detectedFormAction = detectedAction.ifBlank { "default(sub01_07_01_save.php)" },
+                detectedAt = nowStr,
+                message = if (reachable) {
+                    "엔드포인트 탐지 완료 (HTTP $probeCode, ${elapsed}ms)"
+                } else {
+                    "엔드포인트 응답 오류 (HTTP $probeCode)"
+                }
+            )
+        } catch (e: Exception) {
+            DetectResult(
+                success = false,
+                baseUrl = normalizedBase,
+                saveUrl = "$normalizedBase/m/sub01_07_01_save.php",
+                scheduleUrl = scheduleUrl,
+                latencyMs = System.currentTimeMillis() - started,
+                responseCode = -1,
+                detectedAt = nowStr,
+                message = e.message ?: "서버 연결 실패"
+            )
+        }
+    }
+
+    private fun extractFormAction(html: String): String {
+        for (match in FORM_ACTION_REGEX.findAll(html)) {
+            val action = match.groupValues[1].trim()
+            if (action.contains("_save.php", ignoreCase = true) || action.contains(".php", ignoreCase = true)) {
+                return action
+            }
+        }
+        return ""
+    }
+
+    companion object {
+        private val FORM_ACTION_REGEX = Regex(
+            "<form[^>]+action\\s*=\\s*[\"']?([^\"'>\\s]+)",
+            RegexOption.IGNORE_CASE
+        )
+        private val FALLBACK_SAVE_REGEX = Regex("sub01_[0-9A-Za-z_]+_save\\.php")
+    }
+}
