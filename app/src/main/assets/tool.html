@@ -1931,6 +1931,72 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 }
 @media(prefers-reduced-motion:reduce){.exit-hint-pill{transition:none!important;}}
 
+/* === LAYER UI/UX DETAIL POLISH (v1.2): Typography, Contrast, Touch Targets, Hairline & Responsive Fixes === */
+/* 1. Home Paper Console (.nx-console): prevent Row 1 hairline collision & sharpen Light Paper separation */
+#tab-sched .nx-console{grid-template-rows:auto minmax(60px,auto) minmax(44px,auto) 46px!important;overflow:visible!important;}
+#tab-sched .nx-console-head{padding-bottom:10px!important;align-items:center!important;}
+#tab-sched .nx-console-head p{font-size:11px!important;line-height:1.38!important;margin-top:4px!important;white-space:normal!important;}
+#tab-sched .nx-phase,.nd-entry .nx-phase{font-size:11px!important;letter-spacing:.03em!important;}
+#tab-sched .nx-time-row{padding:8px 0 4px!important;}
+#tab-sched .nx-field-label,#tab-sched .nx-field-label b,#tab-sched .nx-adjust,#tab-sched .nx-countline,.nx-now-caption small{font-size:11px!important;}
+:root:not(.dark) #tab-sched .nx-console{background:#ffffff!important;border:1px solid #c6c6be!important;box-shadow:0 3px 14px rgba(0,0,0,0.06)!important;}
+:root:not(.dark) #tab-sched .nx-now button:disabled,:root:not(.dark) .folio .nx-now button:disabled{background:#ededeb!important;border-color:#c6c6be!important;color:#54544e!important;opacity:1!important;}
+:root:not(.dark) #tab-sched .nx-now button:disabled span,:root:not(.dark) .folio .nx-now button:disabled span{color:#54544e!important;}
+
+/* 2. Minimum 11px legible typography floor across captions, badges, tables, and subpages */
+:is(#tab-accounts .rv-overline,#tab-tasks .rv-overline,#tab-resv .rx-eyebrow,#tab-logs .ax-heading>div>span,#tab-settings .ax-heading>div>span,#tab-dash .ax-heading>div>span,#tab-plugins .ax-heading>div>span,.flow-sheet-kicker,#runCenterPage .rc-header small,#bd-page .bd-header small,#sa-page .sa-header small,.diag-hero-kicker,.update-banner-kicker){font-size:11px!important;letter-spacing:.07em!important;}
+:is(#tab-accounts .mg-head,#tab-accounts .mg-metrics button small,#tab-accounts .sm-row small,#tab-accounts .sm-state,#tab-accounts .mg-foot,#tab-dash .ax-dashboard-time small,#tab-dash .ax-hub-metrics button span,#tab-dash #dash-folder-summary small,#tab-tasks .wl-meta,#tab-tasks .wl-court,#tab-tasks .wl-group-head small,#tab-tasks .wl-group-head span,#tab-tasks .wl-row .work-tag,.work-distribution-label,#work-note,#tab-resv .rx-metrics span,#tab-resv .rx-group-head,#tab-resv .rx-footer,#tab-resv .rs-actions small,#tab-resv .rs-receipt small,#tab-resv .rx-court small,#tab-resv .rx-state,#tab-resv .rx-summary small,#tab-logs .ax-log-stats span,#tab-logs .ax-log-row time,#tab-logs .ax-log-row .ax-eventcopy b,#tab-logs .ax-foot,#tab-settings .setting-caption,.diag-kv-grid span,.stats-rot-grid small,.bnav .nav-lbl,.nx-target-info>span:first-child small,.nx-target-info strong small,.nx-session-head>span,.nx-metrics button,.nx-config small,.nx-control-header,.nx-control-header small,.nx-control-header button,#tab-sched #nd-settings span,.nx-env,.nx-env time,.nx-history,.work-court small){font-size:11px!important;}
+#tab-tasks .wl-meta,#tab-accounts .sm-row small,#tab-resv .rx-row-copy small{line-height:1.42!important;}
+
+/* 3. Ergonomic touch target floor (>=36-44px) & unified Folder View task card UX */
+#tab-sched .nx-history,#tab-sched #nd-settings,#tab-sched .folio-time-field .pk-trigger{min-height:36px!important;}
+#tab-sched #nd-settings{padding:5px 10px!important;}
+#tab-sched .nx-scope button{min-height:36px!important;padding:0 10px!important;}
+#tab-sched .nx-session-head{min-height:36px!important;display:flex!important;align-items:center!important;}
+#tab-sched .nx-metrics button{min-height:36px!important;padding:4px 2px!important;}
+#tab-sched .nx-config{min-height:40px!important;}
+#tab-sched #btnRunAll,#tab-sched #btnRunSel{min-height:40px!important;}
+#tab-tasks #polish-filter-toggle,#tab-tasks .wl-controls button{min-height:36px!important;}
+.data-fold>summary{min-height:40px!important;display:flex!important;align-items:center!important;}
+#tab-tasks .work-actions .btn{min-height:42px!important;font-size:12px!important;}
+#taskCardList .folder-header{padding:11px 12px!important;gap:8px!important;}
+#taskCardList .folder-actions .task-btn,#taskCardList .folder-actions .btn-sm{min-height:36px!important;height:36px!important;min-width:36px!important;}
+#taskCardList .task-card{padding:12px!important;background:var(--md-surface-container-low)!important;}
+#taskCardList .task-card .task-hdr{align-items:center!important;gap:8px!important;}
+#taskCardList .task-card .task-cb{width:20px!important;height:20px!important;margin:6px!important;}
+#taskCardList .task-card .task-actions{gap:4px!important;}
+#taskCardList .task-card .task-btn{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;padding:0!important;display:inline-grid!important;place-items:center!important;border:1px solid var(--md-outline-variant)!important;background:var(--md-surface)!important;border-radius:9px!important;color:var(--md-on-surface)!important;}
+#taskCardList .task-card .task-btn:active{background:var(--md-surface-container-high)!important;}
+#taskCardList .task-card .task-badges{margin-top:8px!important;gap:5px!important;}
+#taskCardList .task-card .badge{font-size:11px!important;padding:4px 8px!important;}
+:is(#rv-sort,#mg-work-sort){min-height:36px!important;padding:5px 10px!important;border:1px solid var(--md-outline-variant)!important;border-radius:8px!important;background:var(--md-surface-container-low)!important;color:var(--md-on-surface)!important;font-size:11.5px!important;font-weight:650!important;display:inline-flex!important;align-items:center!important;gap:4px!important;white-space:nowrap!important;}
+:is(#rv-sort,#mg-work-sort):active{background:var(--md-surface-container-high)!important;}
+
+/* 4. Small screen (<=360px) overflow & Settings picker clipping prevention */
+#tab-settings .setting-link:has(#update-source-mode){position:relative!important;overflow:hidden!important;}
+#tab-settings .setting-link>select.pk-native{max-width:100%!important;}
+#tab-settings .setting-link>.pk-trigger{max-width:60%;min-width:0;text-overflow:ellipsis;}
+@media(max-width:359px){
+  #tab-settings .setting-link:has(#update-source-mode){flex-wrap:wrap!important;padding-block:9px!important;gap:6px!important;}
+  #tab-settings .setting-link:has(#update-source-mode)>select.pk-native{position:absolute!important;inset:0!important;width:100%!important;max-width:100%!important;height:100%!important;flex:none!important;}
+  #tab-settings .setting-link:has(#update-source-mode)>.pk-trigger{max-width:100%!important;width:100%!important;flex:1 0 100%!important;}
+  #tab-sched .nx-console{padding:12px!important;}
+  #tab-sched .nx-console-head{flex-wrap:wrap!important;gap:6px!important;}
+  #tab-sched .folio-message{min-width:0!important;flex:1 1 auto!important;}
+  #tab-sched .nd-entry{flex-direction:row!important;align-items:center!important;width:100%!important;justify-content:space-between!important;}
+  #tab-sched .nx-metrics button{min-height:36px!important;font-size:11px!important;}
+  #tab-tasks .wl-control{grid-template-columns:minmax(0,1fr) 98px!important;}
+  #tab-tasks .wl-controls{gap:4px!important;}
+  #tab-tasks .wl-icon{min-width:34px!important;width:34px!important;min-height:36px!important;}
+}
+
+/* 5. Modal & Wizard bottom scroll clearance above sticky footer & desktop (>=900px) panel cohesion */
+#modal .tw-body,#accountProfileModal .modal-body,#serverConfigModal .modal-body,#customPluginModal .modal-body{padding-bottom:24px!important;}
+@media(min-width:900px){
+  #tab-sched .nx-now{border:1px solid var(--md-outline-variant);border-radius:14px;background:var(--md-surface-container-low);padding:12px 14px!important;}
+  #tab-sched .nx-exec{gap:14px!important;}
+}
+
     </style>
 </head>
 <body>
@@ -2019,7 +2085,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.1</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.2</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -2562,7 +2628,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     </div>
     <div class="rx-listhead">
         <div><strong id="rv-list-title">이용 예정</strong> <span id="rv-count">0건</span></div>
-        <button type="button" id="rv-sort" onclick="rvSort()">가까운 순</button>
+        <button type="button" id="rv-sort" class="rx-sort-btn" onclick="rvSort()">가까운 순</button>
     </div>
     <div class="rv-list flow-continuous rx-list" id="resvStatusBox" aria-live="polite"></div>
     <div id="rv-pager" hidden><button id="rv-prev" onclick="rvPage(-1)"></button><span id="rv-page-label"></span><button id="rv-next" onclick="rvPage(1)"></button></div>
@@ -2583,7 +2649,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         <div class="ax-section-label">기록 세션 <span id="ax-log-live">현재 세션</span></div>
         <select id="logSessionSelect" aria-label="실행 로그 세션 선택" onchange="onSelectLogSession(this.value)"><option value="live">현재 세션</option></select>
         <div class="ax-inline">
-            <button type="button" onclick="returnToLiveLogSession()">현재 기록</button>
+            <button type="button" onclick="returnToLiveLogSession()">실시간 보기</button>
             <button type="button" onclick="axNewLog()">＋ 새 세션</button>
             <button type="button" onclick="axLogTools()">관리 ···</button>
         </div>
@@ -2624,7 +2690,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.1</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.2</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -2644,7 +2710,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         </div>
         <div class="setting-group">
             <div class="setting-caption">시스템 · 도구</div>
-            <button type="button" class="setting-link" onclick="openAboutModal()"><span>앱 정보 및 아키텍처</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="openAboutModal()"><span>시스템 아키텍처 &amp; 버전 정보</span><b>›</b></button>
             <button type="button" class="setting-link" onclick="openReportModal('last')"><span>실행 결과 이미지 리포트 (PNG)</span><b>›</b></button>
             <button type="button" class="setting-link" onclick="switchTab('plugins')"><span>확장 기능</span><b>›</b></button>
             <button type="button" class="setting-link" onclick="openRunCenter('history')"><span>실행 센터 · 기록 및 점검</span><b>›</b></button>
@@ -3786,7 +3852,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.1</b><span id="upd-cur-code">build 2</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.2</b><span id="upd-cur-code">build 3</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -5554,7 +5620,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 }
 
                 // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.1').trim();
+                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.2').trim();
                 safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
                 ctx.fillStyle = '#d4d4d8';
                 ctx.font = '700 13px "Roboto Mono", sans-serif';
@@ -5772,7 +5838,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
                 ctx.fillStyle = '#a1a1aa';
                 ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText('개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core v1.1', 74, footerY + 18);
+                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.2'}`, 74, footerY + 18);
 
                 const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
                 ctx.fillStyle = '#71717a';
@@ -6174,6 +6240,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     }
 
     function autoRefreshAllRegisteredAccountSessions() {
+        if (window._batchRefreshTracker) {
+            showToast('세션 갱신 진행 중', 'sync', '일괄 세션 갱신이 이미 진행 중입니다.', 'info');
+            return;
+        }
         if (registeredAccounts.length === 0) {
             window.openDetailNotice?.('등록 계정 없음', '먼저 계정 관리에서 계정을 등록해주세요.');
             return;
@@ -6883,10 +6953,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                     <div class="task-hdr">
                         <div class="task-info">
                             <input type="checkbox" class="task-cb" data-folder="${escapeAttr(folderName)}" data-index="${i}" ${isEnabled ? 'checked' : ''}>
-                            <div style="min-width:0;flex:1;">
+                            <button type="button" class="task-info-btn" data-task-action="detail" data-task-idx="${i}" style="min-width:0;flex:1;background:transparent;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer;">
                                 <div class="task-name">${escapeHtml(a.name)}</div>
                                 <div class="task-session">${escapeHtml(a.court)} · ${escapeHtml(a.date)} · ${timeSummaryHtml}</div>
-                            </div>
+                            </button>
                         </div>
                         <div class="task-actions">
                             <button class="task-btn" data-task-action="inspect" data-task-idx="${i}" title="예약 조회"><span class="material-symbols-outlined" style="font-size:17px;color:var(--md-primary);">event_available</span></button>
@@ -6957,7 +7027,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 if (taskBtn) {
                     const idx = parseInt(taskBtn.dataset.taskIdx, 10);
                     const act = taskBtn.dataset.taskAction;
-                    if (act === 'inspect') inspectAccountReservation(idx);
+                    if (act === 'detail') window.openWorkDetail?.(idx);
+                    else if (act === 'inspect') inspectAccountReservation(idx);
                     else if (act === 'duplicate') duplicateTask(idx);
                     else if (act === 'move') openMoveModal(idx);
                     else if (act === 'edit') openModal(idx);
@@ -7644,7 +7715,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.1',
+            version: 'v1.2',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -7657,7 +7728,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.1',
+            version: 'v1.2',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -7670,7 +7741,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.1',
+            version: 'v1.2',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -11279,6 +11350,22 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         });
     }
 
+    if (typeof document !== 'undefined' && !window._tecoFocusScrollBound) {
+        window._tecoFocusScrollBound = true;
+        document.addEventListener('focusin', (ev) => {
+            const t = ev.target;
+            if (!t || !t.matches || !t.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select')) return;
+            const modalHost = t.closest('.modal-bg.open, .pk-overlay:not([hidden]), #sa-page:not([hidden]), #bd-page:not([hidden])');
+            if (!modalHost) return;
+            setTimeout(() => {
+                try {
+                    const isMotionOff = document.documentElement?.classList?.contains('motion-lite');
+                    t.scrollIntoView({ block: 'center', behavior: isMotionOff ? 'auto' : 'smooth' });
+                } catch (_) {}
+            }, 190);
+        }, { passive: true });
+    }
+
     function cancelActiveMultiAgentBatch() {
         if (window.AndroidBridge && window.AndroidBridge.cancelMultiAgentBatchNative) {
             const stopped = window.AndroidBridge.cancelMultiAgentBatchNative(_activeSwarmBatchId || '');
@@ -11492,6 +11579,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     }
 
     function settingsView(v) {
+        if (!['display', 'engine', 'data'].includes(v)) v = 'display';
         ['display', 'engine', 'data'].forEach(k => {
             const el = document.getElementById('settings-' + k);
             if (el) el.hidden = k !== v;
@@ -12004,6 +12092,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if (cardContainer) cardContainer.hidden = view !== 'folders';
             if (visualBox) visualBox.hidden = view === 'folders';
             if ($('work-filters')) $('work-filters').hidden = view === 'folders';
+            if ($('polish-filter-toggle')) $('polish-filter-toggle').hidden = view === 'folders';
+            if ($('polish-filter-reset') && view === 'folders') $('polish-filter-reset').hidden = true;
             if ($('work-actions')) {
                 $('work-actions').hidden = view === 'folders';
                 $('work-actions').querySelectorAll('button').forEach(b => { b.disabled = isExecutionBusy(); });
@@ -13691,7 +13781,16 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             document.querySelectorAll('[data-logfilter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.logfilter === logFilter)));
             rendered = entries.filter(e => (logFilter === 'all' || kind(e) === logFilter) && (!query || (e.time + ' ' + e.text).toLowerCase().includes(query)));
             if (newest) rendered.reverse();
-            const html = rendered.map((e, i) => `<button type="button" class="ax-log-row log-${kind(e)}" onclick="axLogDetail(${i})"><time>${esc(e.time)}</time><span class="ax-eventmark">${marks[kind(e)]}</span><span class="ax-eventcopy"><b>${labels[kind(e)]}</b><span>${esc(e.text)}</span></span><span class="ax-eventchev">›</span></button>`).join('');
+            const formatLogRow = (e, i) => {
+                const k = kind(e);
+                const rawTxt = String(e.text || '');
+                const tagM = rawTxt.match(/^\s*\[(SYS|ERR|NET|IO|AUTH|UPDATE|OK|WAIT|RECOVERY)\]\s*(.*)$/i);
+                const subTagMap = { SYS: '시스템', ERR: '오류', NET: '네트워크', IO: '파일', AUTH: '인증', UPDATE: '업데이트', OK: '완료', WAIT: '대기', RECOVERY: '복구' };
+                const badgeLabel = tagM ? (subTagMap[tagM[1].toUpperCase()] || labels[k]) : labels[k];
+                const cleanTxt = tagM ? tagM[2] : rawTxt;
+                return `<button type="button" class="ax-log-row log-${k}" onclick="axLogDetail(${i})"><time>${esc(e.time)}</time><span class="ax-eventmark">${marks[k]}</span><span class="ax-eventcopy"><b>${esc(badgeLabel)}</b><span>${esc(cleanTxt)}</span></span><span class="ax-eventchev">›</span></button>`;
+            };
+            const html = rendered.map(formatLogRow).join('');
             if ($('logArea')) $('logArea').innerHTML = html;
             if ($('ax-log-empty')) $('ax-log-empty').hidden = !!rendered.length;
             if ($('polish-log-count')) $('polish-log-count').textContent = `${rendered.length} / ${entries.length}개`;
@@ -14205,8 +14304,21 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
     /* === 19. Unified Navigation, Back Stack & App Shell Hooks === */
     const ALL_APP_TABS = ['sched', 'dash', 'accounts', 'tasks', 'resv', 'settings', 'plugins', 'logs'];
+    const _tabScrollOffsets = {};
+    let _currentActiveTabId = (typeof localStorage !== 'undefined' && ALL_APP_TABS.includes(localStorage.getItem('aurora_active_tab')))
+        ? localStorage.getItem('aurora_active_tab')
+        : 'sched';
     function switchTab(id, pushHistory = true) {
         if (!ALL_APP_TABS.includes(id)) id = 'sched';
+        const prevActive = document.querySelector('.tab.active');
+        const prevId = (prevActive && prevActive.id) ? prevActive.id.replace(/^tab-/, '') : _currentActiveTabId;
+        if (prevId && ALL_APP_TABS.includes(prevId) && prevId !== id) {
+            try {
+                const docEl = document.documentElement;
+                _tabScrollOffsets[prevId] = Number(window.scrollY || window.pageYOffset || (docEl && docEl.scrollTop) || 0);
+            } catch (_) {}
+        }
+        _currentActiveTabId = id;
         document.querySelectorAll('.modal-bg:not(.open)').forEach(m => {
             m.style.display = 'none';
         });
@@ -14241,6 +14353,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         if (id === 'resv') populateResvAccountChips(true);
         if (id === 'logs') axRenderLogs();
         if (id === 'settings') { syncSettings(); updateServerConfigUI(); }
+        if (prevId !== id && typeof window.scrollTo === 'function') {
+            const savedY = Number(_tabScrollOffsets[id] || 0);
+            try { window.scrollTo(0, savedY); } catch (_) {}
+        }
     }
 
     function handleAppBackPress() {
@@ -14350,8 +14466,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.1',
-            versionCode: 2,
+            versionName: '1.2',
+            versionCode: 3,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -14585,7 +14701,12 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
             if (!res.success) {
                 const msg = res.errorMessage || '업데이트 정보를 가져오지 못했습니다.';
-                if ($('update-status-note')) $('update-status-note').textContent = '확인 실패: ' + msg;
+                const isSilentMissingRelease = !res.manual && msg.includes('HTTP 404');
+                if ($('update-status-note')) {
+                    $('update-status-note').textContent = isSilentMissingRelease
+                        ? '게시된 공식 릴리스가 아직 없습니다 (수동 확인 가능)'
+                        : ('확인 실패: ' + msg);
+                }
                 if (res.manual) {
                     window.openDetailNotice?.('업데이트 확인 실패', msg);
                 }

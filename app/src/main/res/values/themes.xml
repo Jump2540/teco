@@ -2,6 +2,7 @@
 <resources>
     <style name="Theme.AuroraReservation" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:statusBarColor">@color/bg_light</item>
+        <item name="android:navigationBarColor">@color/nav_bg_light</item>
         <item name="android:windowBackground">@color/bg_light</item>
     </style>
 </resources>

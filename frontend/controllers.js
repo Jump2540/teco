@@ -200,6 +200,7 @@
     }
 
     function settingsView(v) {
+        if (!['display', 'engine', 'data'].includes(v)) v = 'display';
         ['display', 'engine', 'data'].forEach(k => {
             const el = document.getElementById('settings-' + k);
             if (el) el.hidden = k !== v;
@@ -712,6 +713,8 @@
             if (cardContainer) cardContainer.hidden = view !== 'folders';
             if (visualBox) visualBox.hidden = view === 'folders';
             if ($('work-filters')) $('work-filters').hidden = view === 'folders';
+            if ($('polish-filter-toggle')) $('polish-filter-toggle').hidden = view === 'folders';
+            if ($('polish-filter-reset') && view === 'folders') $('polish-filter-reset').hidden = true;
             if ($('work-actions')) {
                 $('work-actions').hidden = view === 'folders';
                 $('work-actions').querySelectorAll('button').forEach(b => { b.disabled = isExecutionBusy(); });
@@ -2399,7 +2402,16 @@
             document.querySelectorAll('[data-logfilter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.logfilter === logFilter)));
             rendered = entries.filter(e => (logFilter === 'all' || kind(e) === logFilter) && (!query || (e.time + ' ' + e.text).toLowerCase().includes(query)));
             if (newest) rendered.reverse();
-            const html = rendered.map((e, i) => `<button type="button" class="ax-log-row log-${kind(e)}" onclick="axLogDetail(${i})"><time>${esc(e.time)}</time><span class="ax-eventmark">${marks[kind(e)]}</span><span class="ax-eventcopy"><b>${labels[kind(e)]}</b><span>${esc(e.text)}</span></span><span class="ax-eventchev">›</span></button>`).join('');
+            const formatLogRow = (e, i) => {
+                const k = kind(e);
+                const rawTxt = String(e.text || '');
+                const tagM = rawTxt.match(/^\s*\[(SYS|ERR|NET|IO|AUTH|UPDATE|OK|WAIT|RECOVERY)\]\s*(.*)$/i);
+                const subTagMap = { SYS: '시스템', ERR: '오류', NET: '네트워크', IO: '파일', AUTH: '인증', UPDATE: '업데이트', OK: '완료', WAIT: '대기', RECOVERY: '복구' };
+                const badgeLabel = tagM ? (subTagMap[tagM[1].toUpperCase()] || labels[k]) : labels[k];
+                const cleanTxt = tagM ? tagM[2] : rawTxt;
+                return `<button type="button" class="ax-log-row log-${k}" onclick="axLogDetail(${i})"><time>${esc(e.time)}</time><span class="ax-eventmark">${marks[k]}</span><span class="ax-eventcopy"><b>${esc(badgeLabel)}</b><span>${esc(cleanTxt)}</span></span><span class="ax-eventchev">›</span></button>`;
+            };
+            const html = rendered.map(formatLogRow).join('');
             if ($('logArea')) $('logArea').innerHTML = html;
             if ($('ax-log-empty')) $('ax-log-empty').hidden = !!rendered.length;
             if ($('polish-log-count')) $('polish-log-count').textContent = `${rendered.length} / ${entries.length}개`;
@@ -2913,8 +2925,21 @@
 
     /* === 19. Unified Navigation, Back Stack & App Shell Hooks === */
     const ALL_APP_TABS = ['sched', 'dash', 'accounts', 'tasks', 'resv', 'settings', 'plugins', 'logs'];
+    const _tabScrollOffsets = {};
+    let _currentActiveTabId = (typeof localStorage !== 'undefined' && ALL_APP_TABS.includes(localStorage.getItem('aurora_active_tab')))
+        ? localStorage.getItem('aurora_active_tab')
+        : 'sched';
     function switchTab(id, pushHistory = true) {
         if (!ALL_APP_TABS.includes(id)) id = 'sched';
+        const prevActive = document.querySelector('.tab.active');
+        const prevId = (prevActive && prevActive.id) ? prevActive.id.replace(/^tab-/, '') : _currentActiveTabId;
+        if (prevId && ALL_APP_TABS.includes(prevId) && prevId !== id) {
+            try {
+                const docEl = document.documentElement;
+                _tabScrollOffsets[prevId] = Number(window.scrollY || window.pageYOffset || (docEl && docEl.scrollTop) || 0);
+            } catch (_) {}
+        }
+        _currentActiveTabId = id;
         document.querySelectorAll('.modal-bg:not(.open)').forEach(m => {
             m.style.display = 'none';
         });
@@ -2949,6 +2974,10 @@
         if (id === 'resv') populateResvAccountChips(true);
         if (id === 'logs') axRenderLogs();
         if (id === 'settings') { syncSettings(); updateServerConfigUI(); }
+        if (prevId !== id && typeof window.scrollTo === 'function') {
+            const savedY = Number(_tabScrollOffsets[id] || 0);
+            try { window.scrollTo(0, savedY); } catch (_) {}
+        }
     }
 
     function handleAppBackPress() {
@@ -3058,8 +3087,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.1',
-            versionCode: 2,
+            versionName: '1.2',
+            versionCode: 3,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -3293,7 +3322,12 @@
 
             if (!res.success) {
                 const msg = res.errorMessage || '업데이트 정보를 가져오지 못했습니다.';
-                if ($('update-status-note')) $('update-status-note').textContent = '확인 실패: ' + msg;
+                const isSilentMissingRelease = !res.manual && msg.includes('HTTP 404');
+                if ($('update-status-note')) {
+                    $('update-status-note').textContent = isSilentMissingRelease
+                        ? '게시된 공식 릴리스가 아직 없습니다 (수동 확인 가능)'
+                        : ('확인 실패: ' + msg);
+                }
                 if (res.manual) {
                     window.openDetailNotice?.('업데이트 확인 실패', msg);
                 }

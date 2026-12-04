@@ -1068,13 +1068,15 @@ test('folio execution console supports 6-tab bottom bar + desktop rail, swarm pr
 });
 
 test('inline reservation target preview escapes XSS and toggleSchedTaskActive filters queued targets', () => {
+    const _d = new Date(Date.now() + 2 * 86400000);
+    const futureOpenDate = `${_d.getFullYear()}-${String(_d.getMonth() + 1).padStart(2, '0')}-${String(_d.getDate()).padStart(2, '0')}`;
     const reg = [
         { id: 'acc_a', name: '안전계정', userId: 'u1', hasSession: true },
         { id: 'acc_b', name: 'XSS<img src=x>', userId: 'u2', hasSession: true }
     ];
     const tasks = [
-        { accountId: 'acc_a', name: '안전계정', userId: 'u1', court: '2코트', date: '2026-12-04', time1: '07 ~ 08', time2: '선택안함', hasSession: true },
-        { accountId: 'acc_b', name: 'XSS<img src=x>', userId: 'u2', court: '4코트', date: '2026-12-04', time1: '07 ~ 08', time2: '선택안함', hasSession: true }
+        { accountId: 'acc_a', name: '안전계정', userId: 'u1', court: '2코트', date: futureOpenDate, time1: '07 ~ 08', time2: '선택안함', hasSession: true },
+        { accountId: 'acc_b', name: 'XSS<img src=x>', userId: 'u2', court: '4코트', date: futureOpenDate, time1: '07 ~ 08', time2: '선택안함', hasSession: true }
     ];
     const { ctx, elementsById } = loadToolHtmlContext({
         aurora_registered_accounts: JSON.stringify(reg),
@@ -2447,6 +2449,70 @@ test('Import file guards, HTML layout mismatch retention, transient login/timeou
 
     ctx.window.onNetworkStateChanged(JSON.stringify({ isOnline: true, transport: 'WIFI', summaryText: 'Wi-Fi 연결됨' }));
     assert.ok(ctx.document.getElementById('sched-env-label').textContent.includes('Wi-Fi'));
+});
+
+test('UI/UX polish: settings fallback, folder filter sync, refresh double-tap guard, quiet auto-404, scroll memory, and v1.2 badge', async () => {
+    let loginCount = 0;
+    let scrollPositions = [];
+    const { ctx } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_ui', name: '김폴리시', userId: 'ui_user', hasPassword: true, hasSession: true }
+            ]),
+            aurora_accounts: JSON.stringify([
+                { id: 't_ui', accountId: 'acc_ui', name: '김폴리시', userId: 'ui_user', court: '2코트', date: '2099-12-20', time1: '09 ~ 10', time2: '선택안함', folder: '기본 그룹', hasPassword: true, hasSession: true, enabled: true }
+            ])
+        },
+        {
+            getAppVersionInfoNative: () => JSON.stringify({ versionName: '1.2', versionCode: 3 }),
+            loginNative: () => { loginCount += 1; }
+        }
+    );
+    ctx.window.scrollY = 0;
+    ctx.window.scrollTo = (_x, y) => { ctx.window.scrollY = y; scrollPositions.push(y); };
+
+    // 1. Version badge syncs dynamically with v1.2 (build 3)
+    ctx.window.syncAppUpdateUI();
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.2');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 3');
+
+    // 2. settingsView fallback prevents blank settings body on invalid section key
+    ctx.settingsView('invalid_unknown_key');
+    assert.equal(ctx.document.getElementById('settings-display').hidden, false);
+    assert.equal(ctx.document.getElementById('settings-engine').hidden, true);
+    ctx.settingsView('engine');
+    assert.equal(ctx.document.getElementById('settings-engine').hidden, false);
+
+    // 3. Folder view hides unused filter toggle; list view restores it & renders detail trigger
+    ctx.workView('folders');
+    assert.equal(ctx.document.getElementById('polish-filter-toggle').hidden, true);
+    assert.ok(ctx.document.getElementById('taskCardList').innerHTML.includes('data-task-action="detail"'));
+    ctx.workView('list');
+    assert.equal(ctx.document.getElementById('polish-filter-toggle').hidden, false);
+
+    // 4. autoRefreshAllRegisteredAccountSessions ignores double-tap while batch is active
+    ctx.autoRefreshAllRegisteredAccountSessions();
+    ctx.autoRefreshAllRegisteredAccountSessions();
+    await new Promise(r => setTimeout(r, 80));
+    assert.equal(loginCount, 1);
+
+    // 5. Silent auto-check HTTP 404 renders friendly note instead of scary error; manual preserves message
+    ctx.window.onAppUpdateCheckResult(JSON.stringify({
+        success: false, manual: false, errorMessage: '업데이트 확인 응답 오류: HTTP 404 경로 없음'
+    }));
+    assert.ok(ctx.document.getElementById('update-status-note').textContent.includes('게시된 공식 릴리스가 아직 없습니다'));
+    ctx.window.onAppUpdateCheckResult(JSON.stringify({
+        success: false, manual: true, errorMessage: '업데이트 확인 응답 오류: HTTP 500 서버 오류'
+    }));
+    assert.ok(ctx.document.getElementById('update-status-note').textContent.includes('HTTP 500'));
+
+    // 6. switchTab preserves per-tab scroll offsets across navigation
+    ctx.switchTab('tasks');
+    ctx.window.scrollY = 340;
+    ctx.switchTab('settings');
+    ctx.window.scrollY = 120;
+    ctx.switchTab('tasks');
+    assert.ok(scrollPositions.includes(340), 'Returning to Tasks tab must restore previous scrollY=340');
 });
 
 

@@ -1738,7 +1738,7 @@
                 }
 
                 // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.1').trim();
+                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.2').trim();
                 safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
                 ctx.fillStyle = '#d4d4d8';
                 ctx.font = '700 13px "Roboto Mono", sans-serif';
@@ -1956,7 +1956,7 @@
 
                 ctx.fillStyle = '#a1a1aa';
                 ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText('개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core v1.1', 74, footerY + 18);
+                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.2'}`, 74, footerY + 18);
 
                 const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
                 ctx.fillStyle = '#71717a';
@@ -2358,6 +2358,10 @@
     }
 
     function autoRefreshAllRegisteredAccountSessions() {
+        if (window._batchRefreshTracker) {
+            showToast('세션 갱신 진행 중', 'sync', '일괄 세션 갱신이 이미 진행 중입니다.', 'info');
+            return;
+        }
         if (registeredAccounts.length === 0) {
             window.openDetailNotice?.('등록 계정 없음', '먼저 계정 관리에서 계정을 등록해주세요.');
             return;
@@ -3067,10 +3071,10 @@
                     <div class="task-hdr">
                         <div class="task-info">
                             <input type="checkbox" class="task-cb" data-folder="${escapeAttr(folderName)}" data-index="${i}" ${isEnabled ? 'checked' : ''}>
-                            <div style="min-width:0;flex:1;">
+                            <button type="button" class="task-info-btn" data-task-action="detail" data-task-idx="${i}" style="min-width:0;flex:1;background:transparent;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer;">
                                 <div class="task-name">${escapeHtml(a.name)}</div>
                                 <div class="task-session">${escapeHtml(a.court)} · ${escapeHtml(a.date)} · ${timeSummaryHtml}</div>
-                            </div>
+                            </button>
                         </div>
                         <div class="task-actions">
                             <button class="task-btn" data-task-action="inspect" data-task-idx="${i}" title="예약 조회"><span class="material-symbols-outlined" style="font-size:17px;color:var(--md-primary);">event_available</span></button>
@@ -3141,7 +3145,8 @@
                 if (taskBtn) {
                     const idx = parseInt(taskBtn.dataset.taskIdx, 10);
                     const act = taskBtn.dataset.taskAction;
-                    if (act === 'inspect') inspectAccountReservation(idx);
+                    if (act === 'detail') window.openWorkDetail?.(idx);
+                    else if (act === 'inspect') inspectAccountReservation(idx);
                     else if (act === 'duplicate') duplicateTask(idx);
                     else if (act === 'move') openMoveModal(idx);
                     else if (act === 'edit') openModal(idx);
@@ -3828,7 +3833,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.1',
+            version: 'v1.2',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -3841,7 +3846,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.1',
+            version: 'v1.2',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -3854,7 +3859,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.1',
+            version: 'v1.2',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -7461,6 +7466,22 @@
                 JSON.stringify(agentSwarmConfig)
             );
         });
+    }
+
+    if (typeof document !== 'undefined' && !window._tecoFocusScrollBound) {
+        window._tecoFocusScrollBound = true;
+        document.addEventListener('focusin', (ev) => {
+            const t = ev.target;
+            if (!t || !t.matches || !t.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select')) return;
+            const modalHost = t.closest('.modal-bg.open, .pk-overlay:not([hidden]), #sa-page:not([hidden]), #bd-page:not([hidden])');
+            if (!modalHost) return;
+            setTimeout(() => {
+                try {
+                    const isMotionOff = document.documentElement?.classList?.contains('motion-lite');
+                    t.scrollIntoView({ block: 'center', behavior: isMotionOff ? 'auto' : 'smooth' });
+                } catch (_) {}
+            }, 190);
+        }, { passive: true });
     }
 
     function cancelActiveMultiAgentBatch() {

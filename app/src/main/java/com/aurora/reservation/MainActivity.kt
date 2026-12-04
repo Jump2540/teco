@@ -27,6 +27,7 @@ import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -47,7 +48,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
@@ -116,6 +119,13 @@ class MainActivity : AppCompatActivity() {
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
     private var lastNetworkSnapshotJson: String = ""
+    @Volatile
+    private var isDarkThemeActive: Boolean = true
+    @Volatile
+    private var lastImeVisible: Boolean = false
+    private lateinit var rootContainer: View
+    private lateinit var statusBarSpacer: View
+    private lateinit var navBarSpacer: View
 
     private fun pushNetworkStateToJs(force: Boolean = false) {
         val snap = runCatching {
@@ -216,7 +226,33 @@ class MainActivity : AppCompatActivity() {
         updateConfigRepo = PrefsUpdateConfigRepository(prefs)
 
         setContentView(R.layout.activity_main)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        rootContainer = findViewById(R.id.rootContainer)
+        statusBarSpacer = findViewById(R.id.statusBarSpacer)
+        navBarSpacer = findViewById(R.id.navBarSpacer)
         applySystemThemeChrome(isDark = prefs.getBoolean(KEY_UI_DARK_THEME, true))
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            lastImeVisible = ime.bottom > 0
+            val topLp = statusBarSpacer.layoutParams
+            if (topLp.height != bars.top) {
+                topLp.height = bars.top
+                statusBarSpacer.layoutParams = topLp
+            }
+            val targetBottom = maxOf(bars.bottom, ime.bottom)
+            val botLp = navBarSpacer.layoutParams
+            if (botLp.height != targetBottom) {
+                botLp.height = targetBottom
+                navBarSpacer.layoutParams = botLp
+            }
+            view.setPadding(bars.left, 0, bars.right, 0)
+            updateSystemSpacerColors(isDarkThemeActive)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
         createNotificationChannel()
         requestPostNotificationsIfNeeded()
 
@@ -277,6 +313,7 @@ class MainActivity : AppCompatActivity() {
         applySystemThemeChrome(isDark = prefs.getBoolean(KEY_UI_DARK_THEME, true))
         if (isPageLoaded) {
             evalJs("onAppResumed")
+            pushNetworkStateToJs(force = true)
         }
         val (_, expectedSha, awaitingPerm) = updateConfigRepo.getPendingApk()
         if (awaitingPerm && AndroidApkVerifier.canRequestPackageInstalls(this)) {
@@ -547,14 +584,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateSystemSpacerColors(isDark: Boolean) {
+        val statusColor = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F5F5F5")
+        val navColor = if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
+        if (::statusBarSpacer.isInitialized) {
+            statusBarSpacer.setBackgroundColor(statusColor)
+        }
+        if (::navBarSpacer.isInitialized) {
+            navBarSpacer.setBackgroundColor(if (lastImeVisible) statusColor else navColor)
+        }
+    }
+
     private fun applySystemThemeChrome(isDark: Boolean) {
+        isDarkThemeActive = isDark
         runOnUiThread {
-            val barColor = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F6F6F3")
-            window.decorView.setBackgroundColor(barColor)
+            val statusColor = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F5F5F5")
+            val navColor = if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
+            window.decorView.setBackgroundColor(statusColor)
             @Suppress("DEPRECATION")
-            window.statusBarColor = barColor
+            window.statusBarColor = statusColor
             @Suppress("DEPRECATION")
-            window.navigationBarColor = barColor
+            window.navigationBarColor = navColor
+            updateSystemSpacerColors(isDark)
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !isDark
                 isAppearanceLightNavigationBars = !isDark

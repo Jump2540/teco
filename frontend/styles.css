@@ -1922,3 +1922,69 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
   .modal-bg.page-full .modal-sheet{max-height:100dvh!important;display:flex!important;flex-direction:column!important;}
 }
 @media(prefers-reduced-motion:reduce){.exit-hint-pill{transition:none!important;}}
+
+/* === LAYER UI/UX DETAIL POLISH (v1.2): Typography, Contrast, Touch Targets, Hairline & Responsive Fixes === */
+/* 1. Home Paper Console (.nx-console): prevent Row 1 hairline collision & sharpen Light Paper separation */
+#tab-sched .nx-console{grid-template-rows:auto minmax(60px,auto) minmax(44px,auto) 46px!important;overflow:visible!important;}
+#tab-sched .nx-console-head{padding-bottom:10px!important;align-items:center!important;}
+#tab-sched .nx-console-head p{font-size:11px!important;line-height:1.38!important;margin-top:4px!important;white-space:normal!important;}
+#tab-sched .nx-phase,.nd-entry .nx-phase{font-size:11px!important;letter-spacing:.03em!important;}
+#tab-sched .nx-time-row{padding:8px 0 4px!important;}
+#tab-sched .nx-field-label,#tab-sched .nx-field-label b,#tab-sched .nx-adjust,#tab-sched .nx-countline,.nx-now-caption small{font-size:11px!important;}
+:root:not(.dark) #tab-sched .nx-console{background:#ffffff!important;border:1px solid #c6c6be!important;box-shadow:0 3px 14px rgba(0,0,0,0.06)!important;}
+:root:not(.dark) #tab-sched .nx-now button:disabled,:root:not(.dark) .folio .nx-now button:disabled{background:#ededeb!important;border-color:#c6c6be!important;color:#54544e!important;opacity:1!important;}
+:root:not(.dark) #tab-sched .nx-now button:disabled span,:root:not(.dark) .folio .nx-now button:disabled span{color:#54544e!important;}
+
+/* 2. Minimum 11px legible typography floor across captions, badges, tables, and subpages */
+:is(#tab-accounts .rv-overline,#tab-tasks .rv-overline,#tab-resv .rx-eyebrow,#tab-logs .ax-heading>div>span,#tab-settings .ax-heading>div>span,#tab-dash .ax-heading>div>span,#tab-plugins .ax-heading>div>span,.flow-sheet-kicker,#runCenterPage .rc-header small,#bd-page .bd-header small,#sa-page .sa-header small,.diag-hero-kicker,.update-banner-kicker){font-size:11px!important;letter-spacing:.07em!important;}
+:is(#tab-accounts .mg-head,#tab-accounts .mg-metrics button small,#tab-accounts .sm-row small,#tab-accounts .sm-state,#tab-accounts .mg-foot,#tab-dash .ax-dashboard-time small,#tab-dash .ax-hub-metrics button span,#tab-dash #dash-folder-summary small,#tab-tasks .wl-meta,#tab-tasks .wl-court,#tab-tasks .wl-group-head small,#tab-tasks .wl-group-head span,#tab-tasks .wl-row .work-tag,.work-distribution-label,#work-note,#tab-resv .rx-metrics span,#tab-resv .rx-group-head,#tab-resv .rx-footer,#tab-resv .rs-actions small,#tab-resv .rs-receipt small,#tab-resv .rx-court small,#tab-resv .rx-state,#tab-resv .rx-summary small,#tab-logs .ax-log-stats span,#tab-logs .ax-log-row time,#tab-logs .ax-log-row .ax-eventcopy b,#tab-logs .ax-foot,#tab-settings .setting-caption,.diag-kv-grid span,.stats-rot-grid small,.bnav .nav-lbl,.nx-target-info>span:first-child small,.nx-target-info strong small,.nx-session-head>span,.nx-metrics button,.nx-config small,.nx-control-header,.nx-control-header small,.nx-control-header button,#tab-sched #nd-settings span,.nx-env,.nx-env time,.nx-history,.work-court small){font-size:11px!important;}
+#tab-tasks .wl-meta,#tab-accounts .sm-row small,#tab-resv .rx-row-copy small{line-height:1.42!important;}
+
+/* 3. Ergonomic touch target floor (>=36-44px) & unified Folder View task card UX */
+#tab-sched .nx-history,#tab-sched #nd-settings,#tab-sched .folio-time-field .pk-trigger{min-height:36px!important;}
+#tab-sched #nd-settings{padding:5px 10px!important;}
+#tab-sched .nx-scope button{min-height:36px!important;padding:0 10px!important;}
+#tab-sched .nx-session-head{min-height:36px!important;display:flex!important;align-items:center!important;}
+#tab-sched .nx-metrics button{min-height:36px!important;padding:4px 2px!important;}
+#tab-sched .nx-config{min-height:40px!important;}
+#tab-sched #btnRunAll,#tab-sched #btnRunSel{min-height:40px!important;}
+#tab-tasks #polish-filter-toggle,#tab-tasks .wl-controls button{min-height:36px!important;}
+.data-fold>summary{min-height:40px!important;display:flex!important;align-items:center!important;}
+#tab-tasks .work-actions .btn{min-height:42px!important;font-size:12px!important;}
+#taskCardList .folder-header{padding:11px 12px!important;gap:8px!important;}
+#taskCardList .folder-actions .task-btn,#taskCardList .folder-actions .btn-sm{min-height:36px!important;height:36px!important;min-width:36px!important;}
+#taskCardList .task-card{padding:12px!important;background:var(--md-surface-container-low)!important;}
+#taskCardList .task-card .task-hdr{align-items:center!important;gap:8px!important;}
+#taskCardList .task-card .task-cb{width:20px!important;height:20px!important;margin:6px!important;}
+#taskCardList .task-card .task-actions{gap:4px!important;}
+#taskCardList .task-card .task-btn{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;padding:0!important;display:inline-grid!important;place-items:center!important;border:1px solid var(--md-outline-variant)!important;background:var(--md-surface)!important;border-radius:9px!important;color:var(--md-on-surface)!important;}
+#taskCardList .task-card .task-btn:active{background:var(--md-surface-container-high)!important;}
+#taskCardList .task-card .task-badges{margin-top:8px!important;gap:5px!important;}
+#taskCardList .task-card .badge{font-size:11px!important;padding:4px 8px!important;}
+:is(#rv-sort,#mg-work-sort){min-height:36px!important;padding:5px 10px!important;border:1px solid var(--md-outline-variant)!important;border-radius:8px!important;background:var(--md-surface-container-low)!important;color:var(--md-on-surface)!important;font-size:11.5px!important;font-weight:650!important;display:inline-flex!important;align-items:center!important;gap:4px!important;white-space:nowrap!important;}
+:is(#rv-sort,#mg-work-sort):active{background:var(--md-surface-container-high)!important;}
+
+/* 4. Small screen (<=360px) overflow & Settings picker clipping prevention */
+#tab-settings .setting-link:has(#update-source-mode){position:relative!important;overflow:hidden!important;}
+#tab-settings .setting-link>select.pk-native{max-width:100%!important;}
+#tab-settings .setting-link>.pk-trigger{max-width:60%;min-width:0;text-overflow:ellipsis;}
+@media(max-width:359px){
+  #tab-settings .setting-link:has(#update-source-mode){flex-wrap:wrap!important;padding-block:9px!important;gap:6px!important;}
+  #tab-settings .setting-link:has(#update-source-mode)>select.pk-native{position:absolute!important;inset:0!important;width:100%!important;max-width:100%!important;height:100%!important;flex:none!important;}
+  #tab-settings .setting-link:has(#update-source-mode)>.pk-trigger{max-width:100%!important;width:100%!important;flex:1 0 100%!important;}
+  #tab-sched .nx-console{padding:12px!important;}
+  #tab-sched .nx-console-head{flex-wrap:wrap!important;gap:6px!important;}
+  #tab-sched .folio-message{min-width:0!important;flex:1 1 auto!important;}
+  #tab-sched .nd-entry{flex-direction:row!important;align-items:center!important;width:100%!important;justify-content:space-between!important;}
+  #tab-sched .nx-metrics button{min-height:36px!important;font-size:11px!important;}
+  #tab-tasks .wl-control{grid-template-columns:minmax(0,1fr) 98px!important;}
+  #tab-tasks .wl-controls{gap:4px!important;}
+  #tab-tasks .wl-icon{min-width:34px!important;width:34px!important;min-height:36px!important;}
+}
+
+/* 5. Modal & Wizard bottom scroll clearance above sticky footer & desktop (>=900px) panel cohesion */
+#modal .tw-body,#accountProfileModal .modal-body,#serverConfigModal .modal-body,#customPluginModal .modal-body{padding-bottom:24px!important;}
+@media(min-width:900px){
+  #tab-sched .nx-now{border:1px solid var(--md-outline-variant);border-radius:14px;background:var(--md-surface-container-low);padding:12px 14px!important;}
+  #tab-sched .nx-exec{gap:14px!important;}
+}
