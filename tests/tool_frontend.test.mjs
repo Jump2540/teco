@@ -48,6 +48,8 @@ function createElementStub(tagName = 'div', id = '') {
         },
         setAttribute: (k, v) => { attrs.set(String(k), String(v)); },
         getAttribute: (k) => attrs.get(String(k)) ?? null,
+        hasAttribute: (k) => attrs.has(String(k)),
+        removeAttribute: (k) => attrs.delete(String(k)),
         appendChild: (c) => { children.push(c); c.parentNode = el; return c; },
         append: (...nodes) => {
             nodes.forEach(c => {
@@ -2180,6 +2182,120 @@ test('Cancel sync, post-exec auth recovery, native execution lock, and persisten
     );
     assert.equal(locked.ctx.window.isExecutionBusy(), true);
 });
+
+test('Android runtime policy UI, OEM guide, missed-policy banner, onAppPaused, and closing-modal Back guard', () => {
+    let batteryOpened = 0;
+    let saverOpened = 0;
+    let clearedErr = 0;
+    let mockStatus = {
+        sdkInt: 35,
+        androidRelease: '15',
+        manufacturer: 'Samsung',
+        brand: 'samsung',
+        model: 'SM-S928N',
+        batteryOptimizationIgnored: false,
+        canScheduleExactAlarms: false,
+        canPostNotifications: true,
+        isPowerSaveMode: true,
+        isDeviceIdleMode: false,
+        isBackgroundRestricted: true,
+        appStandbyBucket: 45,
+        appStandbyBucketLabel: 'RESTRICTED',
+        lastAlarmMode: 'INEXACT_FALLBACK',
+        lastPolicyError: 'ForegroundServiceStartNotAllowedException',
+        executionTier: 'BLOCKED',
+        summaryMessage: 'OS 백그라운드 제한으로 자동 실행이 차단될 수 있습니다.',
+        warnings: ['백그라운드 제한 상태', '배터리 절전 모드 켜짐'],
+        oemGuideTitle: 'Samsung (One UI) 백그라운드 허용 방법',
+        oemGuideSteps: '배터리 > 제한 없음 선택'
+    };
+
+    const { ctx } = loadToolHtmlContext(
+        {},
+        {
+            getSchedulerStatusNative: () => JSON.stringify(mockStatus),
+            getRuntimePolicyDiagnosticsNative: () => JSON.stringify(mockStatus),
+            openAppBatterySettingsNative: () => { batteryOpened += 1; return true; },
+            openPowerSaverSettingsNative: () => { saverOpened += 1; return true; },
+            clearRuntimePolicyErrorNative: () => { clearedErr += 1; return true; }
+        }
+    );
+    const document = ctx.document;
+
+    const perm = ctx.window.syncPermissionStatusUI();
+    assert.equal(perm.tier, 'BLOCKED');
+    assert.equal(document.getElementById('settings-runtime-policy-card').dataset.tier, 'blocked');
+    assert.equal(document.getElementById('eo-runtime-policy-card').dataset.tier, 'blocked');
+    assert.equal(document.getElementById('settings-policy-badge').textContent, '제한됨');
+    assert.ok(document.getElementById('settings-policy-meta').textContent.includes('Samsung'));
+    assert.ok(!document.getElementById('settings-policy-error').hidden);
+    assert.ok(!document.getElementById('settings-policy-guide').hidden);
+    assert.ok(document.getElementById('settings-policy-guide-title').textContent.includes('Samsung'));
+
+    ctx.window.openAppBatterySettingsUI();
+    ctx.window.openPowerSaverSettingsUI();
+    assert.equal(batteryOpened, 1);
+    assert.equal(saverOpened, 1);
+
+    mockStatus = {
+        ...mockStatus,
+        batteryOptimizationIgnored: true,
+        canScheduleExactAlarms: true,
+        isPowerSaveMode: false,
+        isBackgroundRestricted: false,
+        appStandbyBucket: 10,
+        appStandbyBucketLabel: 'ACTIVE',
+        lastAlarmMode: 'ALARM_CLOCK',
+        lastPolicyError: '',
+        executionTier: 'OPTIMAL',
+        warnings: []
+    };
+    const okPerm = ctx.window.syncPermissionStatusUI();
+    assert.equal(okPerm.tier, 'OPTIMAL');
+    assert.equal(document.getElementById('settings-runtime-policy-card').dataset.tier, 'optimal');
+    assert.equal(document.getElementById('settings-policy-badge').textContent, '정상');
+    assert.equal(document.getElementById('settings-policy-error').hidden, true);
+
+    // Policy-blocked native report triggers visible missed banner & dismissing clears policy error
+    ctx.window.onAppResumed();
+    ctx.window.onBackgroundExecutionCompleted(
+        Buffer.from(JSON.stringify({
+            totalTargets: 0,
+            successCount: 0,
+            failCount: 1,
+            targetTimestamp: Date.now() + 60_000,
+            missedByPolicyRestriction: true,
+            items: [],
+            error: 'FGS blocked by OS'
+        }), 'utf8').toString('base64')
+    );
+    const banner = document.getElementById('missedBootBanner');
+    assert.equal(banner.hidden, false);
+    assert.ok(document.getElementById('missedBootTitle').textContent.includes('OS 실행 제한'));
+    ctx.window.dismissMissedBootBanner();
+    assert.equal(banner.hidden, true);
+    assert.equal(clearedErr, 1);
+
+    // onAppPaused flushes without throwing
+    ctx.window.onAppPaused();
+
+    // Initialize hidden sub-overlays so handleAppBackPress reaches detailNotice & inputModal in stub DOM
+    document.getElementById('pk-overlay').hidden = true;
+    document.getElementById('bd-page').hidden = true;
+    document.getElementById('sa-page').hidden = true;
+
+    // First Back closes detailNotice opened by missed-schedule notice
+    assert.equal(ctx.window.handleAppBackPress(), true);
+
+    // Closing modals (dataset.closing === '1') must not swallow Android system Back presses
+    const inputModal = document.getElementById('inputModal');
+    inputModal.classList.add('open');
+    inputModal.dataset.closing = '1';
+    assert.equal(ctx.window.handleAppBackPress(), false);
+    delete inputModal.dataset.closing;
+    assert.equal(ctx.window.handleAppBackPress(), true);
+});
+
 
 
 

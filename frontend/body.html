@@ -730,6 +730,22 @@
                     <div><small>정확한 알람 (AlarmManager)</small><b id="settings-perm-exact-state">확인 중...</b></div>
                     <button type="button" class="eo-perm-btn" id="settings-perm-exact-btn" onclick="requestExactAlarmPermissionUI()">권한 허용</button>
                 </div>
+                <div class="eo-server eo-policy-card" id="settings-runtime-policy-card" data-tier="optimal">
+                    <div class="eo-policy-head">
+                        <div><small>Android 실행 정책 상태</small><b id="settings-policy-tier">확인 중...</b></div>
+                        <span class="eo-policy-badge" id="settings-policy-badge">정상</span>
+                    </div>
+                    <div class="eo-policy-meta" id="settings-policy-meta">Android 실행 환경을 확인하는 중입니다.</div>
+                    <div class="eo-policy-error" id="settings-policy-error" hidden></div>
+                    <div class="eo-policy-guide" id="settings-policy-guide" hidden>
+                        <b id="settings-policy-guide-title"></b>
+                        <small id="settings-policy-guide-steps"></small>
+                    </div>
+                    <div class="eo-policy-actions">
+                        <button type="button" class="eo-perm-btn" id="settings-policy-battery-btn" onclick="openAppBatterySettingsUI()">앱 배터리 설정</button>
+                        <button type="button" class="eo-perm-btn granted" id="settings-policy-saver-btn" onclick="openPowerSaverSettingsUI()">절전 모드 설정</button>
+                    </div>
+                </div>
             </div>
         </div>
         <div id="setting-server-slot">
@@ -1372,6 +1388,22 @@
                 <div class="eo-server eo-perm-card" id="perm-exact-row">
                     <div><small>정확한 알람 (AlarmManager)</small><b id="perm-exact-state">확인 중...</b></div>
                     <button type="button" class="eo-perm-btn" id="perm-exact-btn" onclick="requestExactAlarmPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server eo-policy-card" id="eo-runtime-policy-card" data-tier="optimal">
+                    <div class="eo-policy-head">
+                        <div><small>Android 실행 정책 상태</small><b id="eo-policy-tier">확인 중...</b></div>
+                        <span class="eo-policy-badge" id="eo-policy-badge">정상</span>
+                    </div>
+                    <div class="eo-policy-meta" id="eo-policy-meta">Android 실행 환경을 확인하는 중입니다.</div>
+                    <div class="eo-policy-error" id="eo-policy-error" hidden></div>
+                    <div class="eo-policy-guide" id="eo-policy-guide" hidden>
+                        <b id="eo-policy-guide-title"></b>
+                        <small id="eo-policy-guide-steps"></small>
+                    </div>
+                    <div class="eo-policy-actions">
+                        <button type="button" class="eo-perm-btn" id="eo-policy-battery-btn" onclick="openAppBatterySettingsUI()">앱 배터리 설정</button>
+                        <button type="button" class="eo-perm-btn granted" id="eo-policy-saver-btn" onclick="openPowerSaverSettingsUI()">절전 모드 설정</button>
+                    </div>
                 </div>
                 <div class="eo-server"><small>예약 전송 엔드포인트</small><b id="sched-server-target">https://dbgta.or.kr/m/sub01_07_01_save.php</b></div>
                 <button type="button" class="eo-link" onclick="eoNavigate('server')"><span><b>서버 설정 및 엔드포인트 자동 탐지</b><small>호스트 변경 및 실시간 핑 테스트</small></span><span>더보기 ›</span></button>

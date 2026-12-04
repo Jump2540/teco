@@ -1889,7 +1889,41 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 .task-card .task-btn{padding:7px!important;}
 .setting-perm-wrap{padding:10px 13px 13px;border-top:1px solid var(--hub-line);}
 .setting-perm-wrap .eo-perm-card:first-child{margin-top:0!important;}
+.eo-policy-card{margin-top:9px!important;padding:11px 12px!important;border:1px solid var(--md-outline-variant)!important;border-radius:11px!important;background:var(--md-surface-container-low)!important;display:flex;flex-direction:column;gap:8px;text-align:left!important;}
+.eo-policy-card[data-tier="degraded"]{border-color:color-mix(in srgb,var(--md-tertiary,#b45309) 45%,var(--md-outline-variant))!important;}
+.eo-policy-card[data-tier="blocked"]{border-color:color-mix(in srgb,var(--md-error,#b3261e) 55%,var(--md-outline-variant))!important;}
+.eo-policy-head{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.eo-policy-head>div{min-width:0;display:flex;flex-direction:column;gap:2px;}
+.eo-policy-head small{font-size:11px;color:var(--md-on-surface-variant);}
+.eo-policy-head b{font-size:12.5px;font-weight:700;color:var(--md-on-surface);line-height:1.3;}
+.eo-policy-badge{flex:none;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--md-outline-variant);background:var(--md-surface-container-high);color:var(--md-on-surface-variant);}
+.eo-policy-card[data-tier="degraded"] .eo-policy-badge{background:color-mix(in srgb,#f59e0b 16%,transparent);color:#92400e;border-color:color-mix(in srgb,#f59e0b 40%,transparent);}
+.eo-policy-card[data-tier="blocked"] .eo-policy-badge{background:color-mix(in srgb,var(--md-error,#b3261e) 14%,transparent);color:var(--md-error,#b3261e);border-color:color-mix(in srgb,var(--md-error,#b3261e) 40%,transparent);}
+.dark .eo-policy-card[data-tier="degraded"] .eo-policy-badge{color:#fbbf24;}
+.eo-policy-meta{font-size:11px;line-height:1.45;color:var(--md-on-surface-variant);overflow-wrap:anywhere;}
+.eo-policy-error{font-size:11px;line-height:1.45;padding:7px 9px;border-radius:8px;background:color-mix(in srgb,var(--md-error,#b3261e) 10%,transparent);color:var(--md-error,#b3261e);overflow-wrap:anywhere;}
+.eo-policy-guide{display:flex;flex-direction:column;gap:3px;padding:8px 9px;border-radius:8px;background:var(--md-surface);border:1px solid var(--hub-line);}
+.eo-policy-guide[hidden],.eo-policy-error[hidden]{display:none!important;}
+.eo-policy-guide b{font-size:11px;font-weight:700;color:var(--md-on-surface);}
+.eo-policy-guide small{font-size:11px;line-height:1.45;color:var(--md-on-surface-variant);overflow-wrap:anywhere;}
+.eo-policy-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.eo-policy-actions .eo-perm-btn{width:100%;min-height:36px!important;padding:0 10px!important;}
 @media(min-width:900px){.exit-hint-pill{left:calc(50% + var(--upgrade-rail,200px)/2);bottom:24px;}}
+@media(max-height:540px){
+  :root{--nav-height:52px!important;}
+  .app-header .topbar{height:calc(46px + var(--safe-top))!important;}
+  .app-logo{font-size:17px!important;}
+  .icon-btn{width:36px!important;height:36px!important;}
+  .bnav .nav-lbl{font-size:10px!important;}
+  .nav-pill,.nav-item.active .nav-pill{width:26px!important;height:21px!important;}
+  .nav-pill .material-symbols-outlined{font-size:19px!important;}
+  .main{padding-bottom:calc(var(--nav-height) + var(--safe-bottom) + 14px)!important;}
+  #tab-sched .nx-console{grid-template-rows:auto auto auto auto!important;overflow:visible!important;gap:6px!important;padding:10px 12px!important;}
+  #tab-sched .nx-console #schedBtn{min-height:42px!important;}
+  .modal-bg:not(.page-full) .modal-sheet{max-height:95dvh!important;display:flex!important;flex-direction:column!important;}
+  .modal-bg:not(.page-full) .modal-body,.modal-bg.page-full .modal-body,.modal-bg.page-full .eo-body,.modal-bg.page-full .rc-body{overflow-y:auto!important;overscroll-behavior:contain!important;flex:1 1 auto!important;}
+  .modal-bg.page-full .modal-sheet{max-height:100dvh!important;display:flex!important;flex-direction:column!important;}
+}
 @media(prefers-reduced-motion:reduce){.exit-hint-pill{transition:none!important;}}
 
     </style>
@@ -2627,6 +2661,22 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                     <div><small>정확한 알람 (AlarmManager)</small><b id="settings-perm-exact-state">확인 중...</b></div>
                     <button type="button" class="eo-perm-btn" id="settings-perm-exact-btn" onclick="requestExactAlarmPermissionUI()">권한 허용</button>
                 </div>
+                <div class="eo-server eo-policy-card" id="settings-runtime-policy-card" data-tier="optimal">
+                    <div class="eo-policy-head">
+                        <div><small>Android 실행 정책 상태</small><b id="settings-policy-tier">확인 중...</b></div>
+                        <span class="eo-policy-badge" id="settings-policy-badge">정상</span>
+                    </div>
+                    <div class="eo-policy-meta" id="settings-policy-meta">Android 실행 환경을 확인하는 중입니다.</div>
+                    <div class="eo-policy-error" id="settings-policy-error" hidden></div>
+                    <div class="eo-policy-guide" id="settings-policy-guide" hidden>
+                        <b id="settings-policy-guide-title"></b>
+                        <small id="settings-policy-guide-steps"></small>
+                    </div>
+                    <div class="eo-policy-actions">
+                        <button type="button" class="eo-perm-btn" id="settings-policy-battery-btn" onclick="openAppBatterySettingsUI()">앱 배터리 설정</button>
+                        <button type="button" class="eo-perm-btn granted" id="settings-policy-saver-btn" onclick="openPowerSaverSettingsUI()">절전 모드 설정</button>
+                    </div>
+                </div>
             </div>
         </div>
         <div id="setting-server-slot">
@@ -3269,6 +3319,22 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 <div class="eo-server eo-perm-card" id="perm-exact-row">
                     <div><small>정확한 알람 (AlarmManager)</small><b id="perm-exact-state">확인 중...</b></div>
                     <button type="button" class="eo-perm-btn" id="perm-exact-btn" onclick="requestExactAlarmPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server eo-policy-card" id="eo-runtime-policy-card" data-tier="optimal">
+                    <div class="eo-policy-head">
+                        <div><small>Android 실행 정책 상태</small><b id="eo-policy-tier">확인 중...</b></div>
+                        <span class="eo-policy-badge" id="eo-policy-badge">정상</span>
+                    </div>
+                    <div class="eo-policy-meta" id="eo-policy-meta">Android 실행 환경을 확인하는 중입니다.</div>
+                    <div class="eo-policy-error" id="eo-policy-error" hidden></div>
+                    <div class="eo-policy-guide" id="eo-policy-guide" hidden>
+                        <b id="eo-policy-guide-title"></b>
+                        <small id="eo-policy-guide-steps"></small>
+                    </div>
+                    <div class="eo-policy-actions">
+                        <button type="button" class="eo-perm-btn" id="eo-policy-battery-btn" onclick="openAppBatterySettingsUI()">앱 배터리 설정</button>
+                        <button type="button" class="eo-perm-btn granted" id="eo-policy-saver-btn" onclick="openPowerSaverSettingsUI()">절전 모드 설정</button>
+                    </div>
                 </div>
                 <div class="eo-server"><small>예약 전송 엔드포인트</small><b id="sched-server-target">https://dbgta.or.kr/m/sub01_07_01_save.php</b></div>
                 <button type="button" class="eo-link" onclick="eoNavigate('server')"><span><b>서버 설정 및 엔드포인트 자동 탐지</b><small>호스트 변경 및 실시간 핑 테스트</small></span><span>더보기 ›</span></button>
@@ -8799,9 +8865,14 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     }
     if (typeof window !== 'undefined' && !window._tecoLogFlushBound) {
         window._tecoLogFlushBound = true;
-        window.addEventListener('pagehide', flushPendingLogSave);
+        const persistBeforeHide = () => {
+            flushPendingLogSave();
+            try { if (typeof saveRegisteredAccounts === 'function') saveRegisteredAccounts(); } catch (_) {}
+            try { if (typeof autoSave === 'function') autoSave(); } catch (_) {}
+        };
+        window.addEventListener('pagehide', persistBeforeHide);
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') flushPendingLogSave();
+            if (document.visibilityState === 'hidden') persistBeforeHide();
         });
     }
 
@@ -10040,6 +10111,15 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     window.dismissMissedBootBanner = function() {
         const b = document.getElementById('missedBootBanner');
         if (b) b.hidden = true;
+        try { window.AndroidBridge?.clearRuntimePolicyErrorNative?.(); } catch (_) {}
+    };
+
+    window.onAppPaused = function() {
+        try {
+            flushPendingLogSave?.();
+            if (typeof saveRegisteredAccounts === 'function') saveRegisteredAccounts();
+            if (typeof autoSave === 'function') autoSave();
+        } catch (_) {}
     };
 
     let _lastHandledNativeReportSig = '';
@@ -10051,9 +10131,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             Number(report.totalTargets) || 0,
             Number(report.successCount) || 0,
             Number(report.failCount) || 0,
-            Boolean(report.missedByRebootOrUpdate)
+            Boolean(report.missedByRebootOrUpdate),
+            Boolean(report.missedByPolicyRestriction)
         ].join('|');
-        return head === '||0|0|0|false' ? '' : head;
+        return head === '||0|0|0|false|false' ? '' : head;
     }
 
     function applySchedStatusFromReport(report) {
@@ -10078,25 +10159,38 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         return { totalCnt, succCnt, failCnt, confCnt, unconfCnt };
     }
 
+    function renderMissedScheduleNotice(report) {
+        const targetMs = Number(report.targetTimestamp || 0);
+        let timeInfo = '';
+        if (targetMs > 0) {
+            const d = new Date(targetMs);
+            timeInfo = `${d.toLocaleTimeString('ko-KR', { hour12: false })} `;
+        }
+        const isPolicyBlock = !!report.missedByPolicyRestriction;
+        const reasonDetail = String(report.error || report.policyReason || '').trim();
+        const titleEl = document.getElementById('missedBootTitle');
+        const banner = document.getElementById('missedBootBanner');
+        const desc = document.getElementById('missedBootDesc');
+        const titleText = isPolicyBlock ? 'OS 실행 제한으로 예약 미실행' : '예약 시각 경과 안내';
+        const descText = isPolicyBlock
+            ? `${timeInfo}Android 백그라운드/절전 정책 제한으로 알람 실행이 차단되었습니다.${reasonDetail ? ` (${reasonDetail})` : ''} 설정 > 앱 배터리 및 절전 예외를 확인해 주세요.`
+            : `${timeInfo}예약 목표 시각이 기기 재부팅 또는 앱 업데이트 도중 경과되어 자동 대기가 해제되었습니다. 필요 시 재설정해 주세요.`;
+        if (titleEl) titleEl.textContent = titleText;
+        if (desc) desc.textContent = descText;
+        if (banner) banner.hidden = false;
+        appendLog(`[WARN] ${timeInfo}${isPolicyBlock ? `Android 정책 제한으로 예약 실행 차단: ${reasonDetail || '백그라운드/FGS 제한'}` : '목표 예약 시각이 기기 재부팅/업데이트 중 경과되어 미실행 상태로 해제되었습니다.'}`, 'error');
+        window.openDetailNotice?.(titleText, descText);
+        window.syncPermissionStatusUI?.();
+        window.syncFolioConsole?.();
+    }
+
     function handleNativeSchedulerReport(report, rawJson, modeLabel) {
         if (!report || typeof report !== 'object') return false;
         const sig = buildNativeReportSignature(report);
-        if (sig && _lastHandledNativeReportSig === sig) return !!report.missedByRebootOrUpdate;
+        if (sig && _lastHandledNativeReportSig === sig) return !!(report.missedByRebootOrUpdate || report.missedByPolicyRestriction);
         if (sig) _lastHandledNativeReportSig = sig;
-        if (report.missedByRebootOrUpdate) {
-            const targetMs = Number(report.targetTimestamp || 0);
-            let timeInfo = '';
-            if (targetMs > 0) {
-                const d = new Date(targetMs);
-                timeInfo = `${d.toLocaleTimeString('ko-KR', { hour12: false })} `;
-            }
-            const banner = document.getElementById('missedBootBanner');
-            const desc = document.getElementById('missedBootDesc');
-            if (desc) desc.textContent = `${timeInfo}예약 목표 시각이 기기 재부팅 또는 앱 업데이트 도중 경과되어 자동 대기가 해제되었습니다. 필요 시 재설정해 주세요.`;
-            if (banner) banner.hidden = false;
-            appendLog(`[WARN] ${timeInfo}목표 예약 시각이 기기 재부팅/업데이트 중 경과되어 미실행 상태로 해제되었습니다.`, 'error');
-            window.openDetailNotice?.('예약 시각 경과 안내', `${timeInfo}목표 예약 시각이 재부팅 또는 앱 업데이트 중 경과되어 실행되지 않았습니다.`);
-            window.syncFolioConsole?.();
+        if (report.missedByRebootOrUpdate || report.missedByPolicyRestriction) {
+            renderMissedScheduleNotice(report);
             return true;
         }
         lastExecutionReportData = report;
@@ -10377,10 +10471,35 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             window.AndroidBridge.cancelScheduledReservationNative();
         }
 
+        let policyNotice = '';
+        if (isBgEnabled && window.AndroidBridge) {
+            try {
+                const rawPolicy = window.AndroidBridge.getRuntimePolicyDiagnosticsNative
+                    ? window.AndroidBridge.getRuntimePolicyDiagnosticsNative()
+                    : (window.AndroidBridge.getSchedulerStatusNative ? window.AndroidBridge.getSchedulerStatusNative() : '');
+                if (rawPolicy) {
+                    const p = JSON.parse(rawPolicy);
+                    const tier = String(p.executionTier || '').toUpperCase();
+                    if (tier === 'BLOCKED' || p.isBackgroundRestricted) {
+                        policyNotice = p.summaryMessage || 'Android 백그라운드 제한 상태입니다. 설정 > 앱 배터리에서 제한 해제가 필요합니다.';
+                        appendLog(`[WARN] ${policyNotice}`, 'error');
+                    } else if (tier === 'DEGRADED' || p.isPowerSaveMode || p.canScheduleExactAlarms === false) {
+                        policyNotice = p.summaryMessage || (Array.isArray(p.warnings) && p.warnings[0]) || 'OS 절전/권한 제약으로 실행 시점이 지연될 수 있습니다.';
+                        appendLog(`[WARN] ${policyNotice}`, 'error');
+                    }
+                }
+            } catch (_) {}
+            try { window.syncPermissionStatusUI?.(); } catch (_) {}
+        }
+
         const appliedSkew = scheduledTargetTime - rawTargetMs;
         const skewText = appliedSkew !== 0 ? ` · 시차 보정 ${appliedSkew}ms` : '';
         appendLog(`[SYS] ${ts} 지정 예약 대기 시작 (약 ${remainH}시간 ${remainM}분 ${remainS}초 후 발송, 대상: ${schedTarget === 'all' ? '전체 계정' : '선택 계정'}, 시도: ${retryCount}회${skewText})`, 'system');
-        showToast('타이머 대기 시작', 'timer', `${ts} 예약 대기 가동 (${isBgEnabled ? '백그라운드+포그라운드 연동' : '앱내 전용'})`, 'default');
+        if (policyNotice) {
+            showToast('예약 대기 시작 (OS 제약 주의)', 'warning', policyNotice, 'warn');
+        } else {
+            showToast('타이머 대기 시작', 'timer', `${ts} 예약 대기 가동 (${isBgEnabled ? '백그라운드+포그라운드 연동' : '앱내 전용'})`, 'default');
+        }
 
         startSchedulerCountdownInterval(ts);
     }
@@ -10411,12 +10530,18 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 schedBtn.innerHTML = '<span class="material-symbols-outlined">play_arrow</span><span>예약 스케줄러 시작</span>';
                 schedBtn.className = 'nx-start';
             }
+            const cd = document.getElementById('countdown');
+            if (cd) cd.textContent = '00:00:00.0';
+
+            if (report.missedByRebootOrUpdate || report.missedByPolicyRestriction) {
+                if (!alreadyHandled) renderMissedScheduleNotice(report);
+                return;
+            }
+
             if (!alreadyHandled) {
                 window.rcRecordCompletedReport?.(report, '백그라운드 예약 실행');
                 syncPostExecutionAccountStates(report.items);
             }
-            const cd = document.getElementById('countdown');
-            if (cd) cd.textContent = '00:00:00.0';
 
             const { totalCnt, succCnt, failCnt, confCnt, unconfCnt } = applySchedStatusFromReport(report);
             window.syncFolioConsole?.();
@@ -12908,10 +13033,11 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         };
         function syncPermissionStatusUI() {
             let batteryOk = true, exactOk = true, notifOk = true, hasBridge = false;
+            let st = {};
             try {
                 if (window.AndroidBridge && window.AndroidBridge.getSchedulerStatusNative) {
                     hasBridge = true;
-                    const st = JSON.parse(window.AndroidBridge.getSchedulerStatusNative() || '{}');
+                    st = JSON.parse(window.AndroidBridge.getSchedulerStatusNative() || '{}') || {};
                     if (typeof st.batteryOptimizationIgnored === 'boolean') batteryOk = st.batteryOptimizationIgnored;
                     if (typeof st.canScheduleExactAlarms === 'boolean') exactOk = st.canScheduleExactAlarms;
                     if (typeof st.canPostNotifications === 'boolean') notifOk = st.canPostNotifications;
@@ -12935,7 +13061,98 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 ['perm-exact-state', 'perm-exact-btn', exactOk, '허용됨 (정확한 알람)', '미허용 · 정밀 알람 허용 필요'],
                 ['settings-perm-exact-state', 'settings-perm-exact-btn', exactOk, '허용됨 (정확한 알람)', '미허용 · 정밀 알람 허용 필요']
             ].forEach(args => applyPermRow(...args));
-            return { hasBridge, batteryOk, exactOk, notifOk };
+
+            const rawTier = String(st.executionTier || '').toUpperCase();
+            const standbyLabel = String(st.appStandbyBucketLabel || 'UNKNOWN').toUpperCase();
+            const bgRestricted = !!st.isBackgroundRestricted;
+            const powerSave = !!st.isPowerSaveMode;
+            const dozeIdle = !!st.isDeviceIdleMode;
+            const lastAlarmMode = String(st.lastAlarmMode || '');
+            const lastPolicyError = String(st.lastPolicyError || '').trim();
+            const warnings = Array.isArray(st.warnings) ? st.warnings.filter(Boolean) : [];
+            const tier = (rawTier === 'BLOCKED' || rawTier === 'DEGRADED' || rawTier === 'OPTIMAL')
+                ? rawTier
+                : ((bgRestricted || standbyLabel === 'RESTRICTED')
+                    ? 'BLOCKED'
+                    : ((!batteryOk || !exactOk || !notifOk || powerSave || dozeIdle || !!lastPolicyError)
+                        ? 'DEGRADED'
+                        : 'OPTIMAL'));
+
+            const applyPolicyCard = (cardId, prefix) => {
+                const card = $(cardId);
+                if (!card) return;
+                const tierEl = $(prefix + 'policy-tier');
+                const badgeEl = $(prefix + 'policy-badge');
+                const metaEl = $(prefix + 'policy-meta');
+                const errEl = $(prefix + 'policy-error');
+                const guideEl = $(prefix + 'policy-guide');
+                const gTitleEl = $(prefix + 'policy-guide-title');
+                const gStepsEl = $(prefix + 'policy-guide-steps');
+                const battBtn = $(prefix + 'policy-battery-btn');
+                const saverBtn = $(prefix + 'policy-saver-btn');
+
+                if (!hasBridge) {
+                    card.dataset.tier = 'optimal';
+                    if (tierEl) tierEl.textContent = '앱 환경에서 실시간 점검';
+                    if (badgeEl) badgeEl.textContent = '대기';
+                    if (metaEl) metaEl.textContent = '네이티브 Android APK 실행 시 절전·Doze·대기 버킷·제조사 제한을 점검합니다.';
+                    if (errEl) errEl.hidden = true;
+                    if (guideEl) guideEl.hidden = true;
+                    if (battBtn) battBtn.disabled = true;
+                    if (saverBtn) saverBtn.disabled = true;
+                    return;
+                }
+
+                card.dataset.tier = tier.toLowerCase();
+                if (tierEl) {
+                    tierEl.textContent = tier === 'BLOCKED'
+                        ? '백그라운드 실행 제한됨'
+                        : (tier === 'DEGRADED' ? 'OS 실행 제약 감지됨' : '백그라운드 실행 최적');
+                }
+                if (badgeEl) {
+                    badgeEl.textContent = tier === 'BLOCKED' ? '제한됨' : (tier === 'DEGRADED' ? '주의' : '정상');
+                }
+                if (metaEl) {
+                    const sdkInfo = st.sdkInt ? `Android ${st.androidRelease || ''} (API ${st.sdkInt})` : 'Android';
+                    const devInfo = [st.manufacturer, st.model].filter(Boolean).join(' ');
+                    const parts = [sdkInfo];
+                    if (devInfo) parts.push(devInfo);
+                    if (standbyLabel && standbyLabel !== 'UNKNOWN') parts.push(`대기 버킷 ${standbyLabel}`);
+                    if (powerSave) parts.push('배터리 절전 켜짐');
+                    if (dozeIdle) parts.push('Doze 대기 중');
+                    if (bgRestricted) parts.push('백그라운드 제한');
+                    if (lastAlarmMode) parts.push(`알람 ${lastAlarmMode}`);
+                    metaEl.textContent = parts.join(' · ');
+                }
+                if (errEl) {
+                    const issues = [];
+                    if (lastPolicyError) issues.push(lastPolicyError);
+                    warnings.forEach(w => { if (!issues.includes(w)) issues.push(w); });
+                    if (issues.length > 0) {
+                        errEl.textContent = issues.join(' · ');
+                        errEl.hidden = false;
+                    } else {
+                        errEl.hidden = true;
+                    }
+                }
+                if (guideEl && gTitleEl && gStepsEl) {
+                    const gt = String(st.oemGuideTitle || '').trim();
+                    const gs = String(st.oemGuideSteps || '').trim();
+                    if (gt || gs) {
+                        gTitleEl.textContent = gt || '기기별 백그라운드 실행 안내';
+                        gStepsEl.textContent = gs;
+                        guideEl.hidden = false;
+                    } else {
+                        guideEl.hidden = true;
+                    }
+                }
+                if (battBtn) battBtn.disabled = false;
+                if (saverBtn) saverBtn.disabled = false;
+            };
+            applyPolicyCard('settings-runtime-policy-card', 'settings-');
+            applyPolicyCard('eo-runtime-policy-card', 'eo-');
+
+            return { hasBridge, batteryOk, exactOk, notifOk, tier, isBackgroundRestricted: bgRestricted, isPowerSaveMode: powerSave };
         }
         window.syncPermissionStatusUI = syncPermissionStatusUI;
         window.requestNotificationPermissionUI = () => {
@@ -12947,12 +13164,38 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         window.requestExactAlarmPermissionUI = () => {
             try { window.AndroidBridge?.requestExactAlarmPermissionNative?.(); } catch (_) {}
         };
+        window.openAppBatterySettingsUI = () => {
+            try {
+                if (window.AndroidBridge?.openAppBatterySettingsNative) {
+                    if (!window.AndroidBridge.openAppBatterySettingsNative()) {
+                        window.showToast?.('설정 열기 실패', 'warning', '기기 설정 > 애플리케이션 > TECO > 배터리로 직접 이동해 주세요.', 'warn');
+                    }
+                } else {
+                    window.showToast?.('Android 앱 전용 기능', 'info', '네이티브 Android 앱에서 앱 배터리 설정을 열 수 있습니다.', 'default');
+                }
+            } catch (_) {}
+        };
+        window.openPowerSaverSettingsUI = () => {
+            try {
+                if (window.AndroidBridge?.openPowerSaverSettingsNative) {
+                    if (!window.AndroidBridge.openPowerSaverSettingsNative()) {
+                        window.showToast?.('설정 열기 실패', 'warning', '기기 설정 > 배터리 > 절전 모드에서 직접 확인해 주세요.', 'warn');
+                    }
+                } else {
+                    window.showToast?.('Android 앱 전용 기능', 'info', '네이티브 Android 앱에서 절전 모드 설정을 열 수 있습니다.', 'default');
+                }
+            } catch (_) {}
+        };
 
         function syncOptionsUI() {
             if (!page) return;
             const r = window.eoPreflight(schedTarget), b = isExecutionBusy();
             const perm = syncPermissionStatusUI();
-            const permSummary = perm.hasBridge ? ((perm.batteryOk && perm.exactOk && perm.notifOk) ? ' · 권한 정상' : ' · 권한 확인 필요') : '';
+            const permSummary = perm.hasBridge
+                ? (perm.tier === 'BLOCKED'
+                    ? ' · 백그라운드 제한됨'
+                    : ((perm.batteryOk && perm.exactOk && perm.notifOk && perm.tier === 'OPTIMAL') ? ' · 권한 정상' : ' · 제약 확인 필요'))
+                : '';
             const put = (id, t) => { const e = $(id); if (e) e.textContent = t; };
             put('eo-count', r.total + '건'); put('eo-swarm', `×${agentSwarmConfig.agentCount}`); put('eo-health', r.bad ? `${r.bad}건 주의` : '정상');
             put('sl-time', $('targetTime')?.value || '미설정'); put('sl-date', $('polish-target-day')?.textContent || '--');
@@ -13710,23 +13953,26 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     }
 
     function handleAppBackPress() {
+        const isModalActive = el => !!(el && el.dataset?.closing !== '1' && (el.classList.contains('open') || el.style.display === 'flex'));
         const pk = document.getElementById('pk-overlay');
         if (pk && !pk.hidden) { closeUnifiedPicker?.(); return true; }
 
         const inputModal = document.getElementById('inputModal');
-        if (inputModal && (inputModal.classList.contains('open') || inputModal.style.display === 'flex')) {
+        if (isModalActive(inputModal)) {
             window.resolveInputModal?.(null);
             return true;
         }
 
         const confirmModal = document.getElementById('confirmModal');
-        if (confirmModal && (confirmModal.classList.contains('open') || confirmModal.style.display === 'flex')) {
+        if (isModalActive(confirmModal)) {
             resolveConfirmModal(false);
             return true;
         }
         const detailNotice = document.getElementById('detailNotice');
-        if (detailNotice && detailNotice.hasAttribute('open')) {
-            if (detailNotice.close) detailNotice.close(); else detailNotice.removeAttribute('open');
+        if (detailNotice && (detailNotice.open || detailNotice.hasAttribute?.('open'))) {
+            if (typeof detailNotice.close === 'function') detailNotice.close();
+            detailNotice.open = false;
+            detailNotice.removeAttribute?.('open');
             return true;
         }
         const loadingOverlay = document.getElementById('globalLoadingOverlay');
@@ -13752,14 +13998,13 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             ['rvDetailModal', rvClose]
         ]) {
             const el = document.getElementById(id);
-            if (el && (el.classList.contains('open') || el.style.display === 'flex')) {
+            if (isModalActive(el)) {
                 if (!window._compactBackModal?.(el)) closeFn();
                 return true;
             }
         }
 
         const taskModal = document.getElementById('modal');
-        const isModalActive = el => !!(el && el.dataset?.closing !== '1' && (el.classList.contains('open') || el.style.display === 'flex'));
         if (isModalActive(taskModal)) {
             twPrev();
             return true;

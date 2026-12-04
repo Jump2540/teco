@@ -5063,9 +5063,14 @@
     }
     if (typeof window !== 'undefined' && !window._tecoLogFlushBound) {
         window._tecoLogFlushBound = true;
-        window.addEventListener('pagehide', flushPendingLogSave);
+        const persistBeforeHide = () => {
+            flushPendingLogSave();
+            try { if (typeof saveRegisteredAccounts === 'function') saveRegisteredAccounts(); } catch (_) {}
+            try { if (typeof autoSave === 'function') autoSave(); } catch (_) {}
+        };
+        window.addEventListener('pagehide', persistBeforeHide);
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') flushPendingLogSave();
+            if (document.visibilityState === 'hidden') persistBeforeHide();
         });
     }
 
@@ -6304,6 +6309,15 @@
     window.dismissMissedBootBanner = function() {
         const b = document.getElementById('missedBootBanner');
         if (b) b.hidden = true;
+        try { window.AndroidBridge?.clearRuntimePolicyErrorNative?.(); } catch (_) {}
+    };
+
+    window.onAppPaused = function() {
+        try {
+            flushPendingLogSave?.();
+            if (typeof saveRegisteredAccounts === 'function') saveRegisteredAccounts();
+            if (typeof autoSave === 'function') autoSave();
+        } catch (_) {}
     };
 
     let _lastHandledNativeReportSig = '';
@@ -6315,9 +6329,10 @@
             Number(report.totalTargets) || 0,
             Number(report.successCount) || 0,
             Number(report.failCount) || 0,
-            Boolean(report.missedByRebootOrUpdate)
+            Boolean(report.missedByRebootOrUpdate),
+            Boolean(report.missedByPolicyRestriction)
         ].join('|');
-        return head === '||0|0|0|false' ? '' : head;
+        return head === '||0|0|0|false|false' ? '' : head;
     }
 
     function applySchedStatusFromReport(report) {
@@ -6342,25 +6357,38 @@
         return { totalCnt, succCnt, failCnt, confCnt, unconfCnt };
     }
 
+    function renderMissedScheduleNotice(report) {
+        const targetMs = Number(report.targetTimestamp || 0);
+        let timeInfo = '';
+        if (targetMs > 0) {
+            const d = new Date(targetMs);
+            timeInfo = `${d.toLocaleTimeString('ko-KR', { hour12: false })} `;
+        }
+        const isPolicyBlock = !!report.missedByPolicyRestriction;
+        const reasonDetail = String(report.error || report.policyReason || '').trim();
+        const titleEl = document.getElementById('missedBootTitle');
+        const banner = document.getElementById('missedBootBanner');
+        const desc = document.getElementById('missedBootDesc');
+        const titleText = isPolicyBlock ? 'OS 실행 제한으로 예약 미실행' : '예약 시각 경과 안내';
+        const descText = isPolicyBlock
+            ? `${timeInfo}Android 백그라운드/절전 정책 제한으로 알람 실행이 차단되었습니다.${reasonDetail ? ` (${reasonDetail})` : ''} 설정 > 앱 배터리 및 절전 예외를 확인해 주세요.`
+            : `${timeInfo}예약 목표 시각이 기기 재부팅 또는 앱 업데이트 도중 경과되어 자동 대기가 해제되었습니다. 필요 시 재설정해 주세요.`;
+        if (titleEl) titleEl.textContent = titleText;
+        if (desc) desc.textContent = descText;
+        if (banner) banner.hidden = false;
+        appendLog(`[WARN] ${timeInfo}${isPolicyBlock ? `Android 정책 제한으로 예약 실행 차단: ${reasonDetail || '백그라운드/FGS 제한'}` : '목표 예약 시각이 기기 재부팅/업데이트 중 경과되어 미실행 상태로 해제되었습니다.'}`, 'error');
+        window.openDetailNotice?.(titleText, descText);
+        window.syncPermissionStatusUI?.();
+        window.syncFolioConsole?.();
+    }
+
     function handleNativeSchedulerReport(report, rawJson, modeLabel) {
         if (!report || typeof report !== 'object') return false;
         const sig = buildNativeReportSignature(report);
-        if (sig && _lastHandledNativeReportSig === sig) return !!report.missedByRebootOrUpdate;
+        if (sig && _lastHandledNativeReportSig === sig) return !!(report.missedByRebootOrUpdate || report.missedByPolicyRestriction);
         if (sig) _lastHandledNativeReportSig = sig;
-        if (report.missedByRebootOrUpdate) {
-            const targetMs = Number(report.targetTimestamp || 0);
-            let timeInfo = '';
-            if (targetMs > 0) {
-                const d = new Date(targetMs);
-                timeInfo = `${d.toLocaleTimeString('ko-KR', { hour12: false })} `;
-            }
-            const banner = document.getElementById('missedBootBanner');
-            const desc = document.getElementById('missedBootDesc');
-            if (desc) desc.textContent = `${timeInfo}예약 목표 시각이 기기 재부팅 또는 앱 업데이트 도중 경과되어 자동 대기가 해제되었습니다. 필요 시 재설정해 주세요.`;
-            if (banner) banner.hidden = false;
-            appendLog(`[WARN] ${timeInfo}목표 예약 시각이 기기 재부팅/업데이트 중 경과되어 미실행 상태로 해제되었습니다.`, 'error');
-            window.openDetailNotice?.('예약 시각 경과 안내', `${timeInfo}목표 예약 시각이 재부팅 또는 앱 업데이트 중 경과되어 실행되지 않았습니다.`);
-            window.syncFolioConsole?.();
+        if (report.missedByRebootOrUpdate || report.missedByPolicyRestriction) {
+            renderMissedScheduleNotice(report);
             return true;
         }
         lastExecutionReportData = report;
@@ -6641,10 +6669,35 @@
             window.AndroidBridge.cancelScheduledReservationNative();
         }
 
+        let policyNotice = '';
+        if (isBgEnabled && window.AndroidBridge) {
+            try {
+                const rawPolicy = window.AndroidBridge.getRuntimePolicyDiagnosticsNative
+                    ? window.AndroidBridge.getRuntimePolicyDiagnosticsNative()
+                    : (window.AndroidBridge.getSchedulerStatusNative ? window.AndroidBridge.getSchedulerStatusNative() : '');
+                if (rawPolicy) {
+                    const p = JSON.parse(rawPolicy);
+                    const tier = String(p.executionTier || '').toUpperCase();
+                    if (tier === 'BLOCKED' || p.isBackgroundRestricted) {
+                        policyNotice = p.summaryMessage || 'Android 백그라운드 제한 상태입니다. 설정 > 앱 배터리에서 제한 해제가 필요합니다.';
+                        appendLog(`[WARN] ${policyNotice}`, 'error');
+                    } else if (tier === 'DEGRADED' || p.isPowerSaveMode || p.canScheduleExactAlarms === false) {
+                        policyNotice = p.summaryMessage || (Array.isArray(p.warnings) && p.warnings[0]) || 'OS 절전/권한 제약으로 실행 시점이 지연될 수 있습니다.';
+                        appendLog(`[WARN] ${policyNotice}`, 'error');
+                    }
+                }
+            } catch (_) {}
+            try { window.syncPermissionStatusUI?.(); } catch (_) {}
+        }
+
         const appliedSkew = scheduledTargetTime - rawTargetMs;
         const skewText = appliedSkew !== 0 ? ` · 시차 보정 ${appliedSkew}ms` : '';
         appendLog(`[SYS] ${ts} 지정 예약 대기 시작 (약 ${remainH}시간 ${remainM}분 ${remainS}초 후 발송, 대상: ${schedTarget === 'all' ? '전체 계정' : '선택 계정'}, 시도: ${retryCount}회${skewText})`, 'system');
-        showToast('타이머 대기 시작', 'timer', `${ts} 예약 대기 가동 (${isBgEnabled ? '백그라운드+포그라운드 연동' : '앱내 전용'})`, 'default');
+        if (policyNotice) {
+            showToast('예약 대기 시작 (OS 제약 주의)', 'warning', policyNotice, 'warn');
+        } else {
+            showToast('타이머 대기 시작', 'timer', `${ts} 예약 대기 가동 (${isBgEnabled ? '백그라운드+포그라운드 연동' : '앱내 전용'})`, 'default');
+        }
 
         startSchedulerCountdownInterval(ts);
     }
@@ -6675,12 +6728,18 @@
                 schedBtn.innerHTML = '<span class="material-symbols-outlined">play_arrow</span><span>예약 스케줄러 시작</span>';
                 schedBtn.className = 'nx-start';
             }
+            const cd = document.getElementById('countdown');
+            if (cd) cd.textContent = '00:00:00.0';
+
+            if (report.missedByRebootOrUpdate || report.missedByPolicyRestriction) {
+                if (!alreadyHandled) renderMissedScheduleNotice(report);
+                return;
+            }
+
             if (!alreadyHandled) {
                 window.rcRecordCompletedReport?.(report, '백그라운드 예약 실행');
                 syncPostExecutionAccountStates(report.items);
             }
-            const cd = document.getElementById('countdown');
-            if (cd) cd.textContent = '00:00:00.0';
 
             const { totalCnt, succCnt, failCnt, confCnt, unconfCnt } = applySchedStatusFromReport(report);
             window.syncFolioConsole?.();

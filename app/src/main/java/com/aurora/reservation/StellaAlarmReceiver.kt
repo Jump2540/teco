@@ -1,5 +1,6 @@
 package com.aurora.reservation
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -7,8 +8,9 @@ import android.os.Build
 import android.os.PowerManager
 
 /**
- * Receives exact reservation alarms and BOOT_COMPLETED broadcasts, delegating work
- * to StellaReservationService while safely scoping its short WakeLock in try/finally.
+ * Receives exact reservation alarms and OS lifecycle broadcasts, delegating work
+ * to StellaReservationService while safely scoping its short WakeLock in try/finally
+ * and capturing Android background execution policy restrictions transparently.
  */
 class StellaAlarmReceiver : BroadcastReceiver() {
 
@@ -27,7 +29,10 @@ class StellaAlarmReceiver : BroadcastReceiver() {
                 Intent.ACTION_BOOT_COMPLETED -> {
                     StellaReservationService.restoreScheduleOnBoot(context, fromBootBroadcast = true)
                 }
-                Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                Intent.ACTION_MY_PACKAGE_REPLACED,
+                AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED -> {
                     StellaReservationService.restoreScheduleOnBoot(context, fromBootBroadcast = false)
                 }
             }
@@ -45,11 +50,18 @@ class StellaAlarmReceiver : BroadcastReceiver() {
         val serviceIntent = Intent(context, StellaReservationService::class.java).apply {
             action = serviceAction
         }
-        runCatching {
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(serviceIntent)
             } else {
                 context.startService(serviceIntent)
+            }
+        } catch (e: Exception) {
+            val prefs = StellaReservationService.getPrefs(context)
+            val errDetail = "OS 백그라운드 실행 제한으로 서비스 시작이 차단되었습니다 (${e.javaClass.simpleName}: ${e.message ?: "제한됨"})"
+            AndroidRuntimePolicy.recordPolicyError(prefs, errDetail)
+            if (serviceAction == StellaReservationService.ACTION_EXECUTE_SCHEDULED_BATCH) {
+                StellaReservationService.recordPolicyBlockedSchedule(context, errDetail)
             }
         }
     }

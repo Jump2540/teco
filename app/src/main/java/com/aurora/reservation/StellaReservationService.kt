@@ -68,19 +68,29 @@ class StellaReservationService : Service() {
     }
 
     override fun onDestroy() {
-        activeBatchRunning.set(false)
+        cancelAndReleaseSource("BACKGROUND")
         releaseWakeLock()
         super.onDestroy()
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onTimeout(startId: Int) {
+        AndroidRuntimePolicy.recordPolicyError(
+            getPrefs(this),
+            "Android 포그라운드 서비스 실행 제한 시간(onTimeout) 도달로 백그라운드 대기가 중지되었습니다."
+        )
+        cancelAndReleaseSource("BACKGROUND")
         releaseWakeLock()
         stopForegroundCompat()
         stopSelf()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        AndroidRuntimePolicy.recordPolicyError(
+            getPrefs(this),
+            "Android 15 dataSync 포그라운드 서비스 일일 한도(onTimeout, type=$fgsType)로 서비스가 중지되었습니다. 지정 시각에는 알람으로 재기동됩니다."
+        )
+        cancelAndReleaseSource("BACKGROUND")
         releaseWakeLock()
         stopForegroundCompat()
         stopSelf()
@@ -488,6 +498,17 @@ class StellaReservationService : Service() {
             }
         }
 
+        fun cancelAndReleaseSource(source: String) {
+            synchronized(EXECUTION_LOCK) {
+                if (activeExecutionSourceRef.get() == source) {
+                    activeCancelFlagRef.get()?.set(true)
+                    activeCancelFlagRef.set(null)
+                    activeExecutionSourceRef.set("")
+                    activeBatchRunning.set(false)
+                }
+            }
+        }
+
         internal fun awaitTargetTimestampOrCancel(
             targetTs: Long,
             cancelFlag: AtomicBoolean,
@@ -528,12 +549,17 @@ class StellaReservationService : Service() {
             }
 
             val intent = Intent(context, StellaReservationService::class.java)
-            runCatching {
+            try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
+            } catch (e: Exception) {
+                AndroidRuntimePolicy.recordPolicyError(
+                    prefs,
+                    "백그라운드 서비스 시작 제한 (${e.javaClass.simpleName}): AlarmManager 모드로 대기 유지됨"
+                )
             }
         }
 
@@ -701,7 +727,13 @@ class StellaReservationService : Service() {
                     }
                     return
                 } else {
-                    val missedMsg = """{"totalTargets":0,"successCount":0,"failCount":1,"confirmedCount":0,"recoveredCount":0,"unconfirmedCount":0,"targetTimestamp":$targetTime,"missedByRebootOrUpdate":true,"items":[],"error":"기기 재부팅 또는 업데이트 중 예약 시각이 경과했습니다."}"""
+                    val missedReason = if (fromBootBroadcast) {
+                        "기기 재부팅 또는 업데이트 중 예약 시각이 경과했습니다."
+                    } else {
+                        "앱 종료 또는 재부팅 중 예약 시각이 경과했습니다."
+                    }
+                    val escapedMissed = org.json.JSONObject.quote(missedReason)
+                    val missedMsg = """{"totalTargets":0,"successCount":0,"failCount":1,"confirmedCount":0,"recoveredCount":0,"unconfirmedCount":0,"targetTimestamp":$targetTime,"missedByRebootOrUpdate":true,"items":[],"error":$escapedMissed}"""
                     prefs.edit()
                         .putBoolean(KEY_IS_SCHEDULED, false)
                         .putString(KEY_LAST_REPORT_JSON, missedMsg)
@@ -711,6 +743,17 @@ class StellaReservationService : Service() {
             if (!(fromBootBroadcast && Build.VERSION.SDK_INT >= 35)) {
                 startServiceIfNeeded(context)
             }
+        }
+
+        fun recordPolicyBlockedSchedule(context: Context, reason: String) {
+            val prefs = getPrefs(context)
+            val targetTime = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+            val escapedReason = org.json.JSONObject.quote(reason)
+            val reportMsg = """{"totalTargets":0,"successCount":0,"failCount":1,"confirmedCount":0,"recoveredCount":0,"unconfirmedCount":0,"targetTimestamp":$targetTime,"missedByPolicyRestriction":true,"items":[],"error":$escapedReason}"""
+            prefs.edit()
+                .putBoolean(KEY_IS_SCHEDULED, false)
+                .putString(KEY_LAST_REPORT_JSON, reportMsg)
+                .apply()
         }
 
         private fun createAlarmPendingIntent(context: Context): PendingIntent {
@@ -792,6 +835,7 @@ class StellaReservationService : Service() {
             } else {
                 true
             }
+            val prefs = getPrefs(context)
 
             if (canExact) {
                 try {
@@ -802,18 +846,35 @@ class StellaReservationService : Service() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     am.setAlarmClock(AlarmManager.AlarmClockInfo(wakeTriggerMs, showIntent), pi)
+                    AndroidRuntimePolicy.recordAlarmMode(prefs, "ALARM_CLOCK")
                     return
-                } catch (_: SecurityException) {
+                } catch (se: SecurityException) {
+                    AndroidRuntimePolicy.recordAlarmMode(
+                        prefs,
+                        "SECURITY_FALLBACK",
+                        "정밀 알람 등록 거부(${se.message ?: "SecurityException"})"
+                    )
                 }
             }
 
             try {
                 if (canExact) {
                     am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeTriggerMs, pi)
+                    AndroidRuntimePolicy.recordAlarmMode(prefs, "EXACT_ALLOW_IDLE")
                 } else {
                     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeTriggerMs, pi)
+                    AndroidRuntimePolicy.recordAlarmMode(
+                        prefs,
+                        "INEXACT_FALLBACK",
+                        "정확한 알람 권한이 없어 비정밀 Doze 폴백으로 예약됨"
+                    )
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AndroidRuntimePolicy.recordAlarmMode(
+                    prefs,
+                    "FAILED",
+                    "알람 등록 실패 (${e.javaClass.simpleName}: ${e.message ?: "오류"})"
+                )
             }
         }
     }

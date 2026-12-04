@@ -2006,10 +2006,11 @@
         };
         function syncPermissionStatusUI() {
             let batteryOk = true, exactOk = true, notifOk = true, hasBridge = false;
+            let st = {};
             try {
                 if (window.AndroidBridge && window.AndroidBridge.getSchedulerStatusNative) {
                     hasBridge = true;
-                    const st = JSON.parse(window.AndroidBridge.getSchedulerStatusNative() || '{}');
+                    st = JSON.parse(window.AndroidBridge.getSchedulerStatusNative() || '{}') || {};
                     if (typeof st.batteryOptimizationIgnored === 'boolean') batteryOk = st.batteryOptimizationIgnored;
                     if (typeof st.canScheduleExactAlarms === 'boolean') exactOk = st.canScheduleExactAlarms;
                     if (typeof st.canPostNotifications === 'boolean') notifOk = st.canPostNotifications;
@@ -2033,7 +2034,98 @@
                 ['perm-exact-state', 'perm-exact-btn', exactOk, '허용됨 (정확한 알람)', '미허용 · 정밀 알람 허용 필요'],
                 ['settings-perm-exact-state', 'settings-perm-exact-btn', exactOk, '허용됨 (정확한 알람)', '미허용 · 정밀 알람 허용 필요']
             ].forEach(args => applyPermRow(...args));
-            return { hasBridge, batteryOk, exactOk, notifOk };
+
+            const rawTier = String(st.executionTier || '').toUpperCase();
+            const standbyLabel = String(st.appStandbyBucketLabel || 'UNKNOWN').toUpperCase();
+            const bgRestricted = !!st.isBackgroundRestricted;
+            const powerSave = !!st.isPowerSaveMode;
+            const dozeIdle = !!st.isDeviceIdleMode;
+            const lastAlarmMode = String(st.lastAlarmMode || '');
+            const lastPolicyError = String(st.lastPolicyError || '').trim();
+            const warnings = Array.isArray(st.warnings) ? st.warnings.filter(Boolean) : [];
+            const tier = (rawTier === 'BLOCKED' || rawTier === 'DEGRADED' || rawTier === 'OPTIMAL')
+                ? rawTier
+                : ((bgRestricted || standbyLabel === 'RESTRICTED')
+                    ? 'BLOCKED'
+                    : ((!batteryOk || !exactOk || !notifOk || powerSave || dozeIdle || !!lastPolicyError)
+                        ? 'DEGRADED'
+                        : 'OPTIMAL'));
+
+            const applyPolicyCard = (cardId, prefix) => {
+                const card = $(cardId);
+                if (!card) return;
+                const tierEl = $(prefix + 'policy-tier');
+                const badgeEl = $(prefix + 'policy-badge');
+                const metaEl = $(prefix + 'policy-meta');
+                const errEl = $(prefix + 'policy-error');
+                const guideEl = $(prefix + 'policy-guide');
+                const gTitleEl = $(prefix + 'policy-guide-title');
+                const gStepsEl = $(prefix + 'policy-guide-steps');
+                const battBtn = $(prefix + 'policy-battery-btn');
+                const saverBtn = $(prefix + 'policy-saver-btn');
+
+                if (!hasBridge) {
+                    card.dataset.tier = 'optimal';
+                    if (tierEl) tierEl.textContent = '앱 환경에서 실시간 점검';
+                    if (badgeEl) badgeEl.textContent = '대기';
+                    if (metaEl) metaEl.textContent = '네이티브 Android APK 실행 시 절전·Doze·대기 버킷·제조사 제한을 점검합니다.';
+                    if (errEl) errEl.hidden = true;
+                    if (guideEl) guideEl.hidden = true;
+                    if (battBtn) battBtn.disabled = true;
+                    if (saverBtn) saverBtn.disabled = true;
+                    return;
+                }
+
+                card.dataset.tier = tier.toLowerCase();
+                if (tierEl) {
+                    tierEl.textContent = tier === 'BLOCKED'
+                        ? '백그라운드 실행 제한됨'
+                        : (tier === 'DEGRADED' ? 'OS 실행 제약 감지됨' : '백그라운드 실행 최적');
+                }
+                if (badgeEl) {
+                    badgeEl.textContent = tier === 'BLOCKED' ? '제한됨' : (tier === 'DEGRADED' ? '주의' : '정상');
+                }
+                if (metaEl) {
+                    const sdkInfo = st.sdkInt ? `Android ${st.androidRelease || ''} (API ${st.sdkInt})` : 'Android';
+                    const devInfo = [st.manufacturer, st.model].filter(Boolean).join(' ');
+                    const parts = [sdkInfo];
+                    if (devInfo) parts.push(devInfo);
+                    if (standbyLabel && standbyLabel !== 'UNKNOWN') parts.push(`대기 버킷 ${standbyLabel}`);
+                    if (powerSave) parts.push('배터리 절전 켜짐');
+                    if (dozeIdle) parts.push('Doze 대기 중');
+                    if (bgRestricted) parts.push('백그라운드 제한');
+                    if (lastAlarmMode) parts.push(`알람 ${lastAlarmMode}`);
+                    metaEl.textContent = parts.join(' · ');
+                }
+                if (errEl) {
+                    const issues = [];
+                    if (lastPolicyError) issues.push(lastPolicyError);
+                    warnings.forEach(w => { if (!issues.includes(w)) issues.push(w); });
+                    if (issues.length > 0) {
+                        errEl.textContent = issues.join(' · ');
+                        errEl.hidden = false;
+                    } else {
+                        errEl.hidden = true;
+                    }
+                }
+                if (guideEl && gTitleEl && gStepsEl) {
+                    const gt = String(st.oemGuideTitle || '').trim();
+                    const gs = String(st.oemGuideSteps || '').trim();
+                    if (gt || gs) {
+                        gTitleEl.textContent = gt || '기기별 백그라운드 실행 안내';
+                        gStepsEl.textContent = gs;
+                        guideEl.hidden = false;
+                    } else {
+                        guideEl.hidden = true;
+                    }
+                }
+                if (battBtn) battBtn.disabled = false;
+                if (saverBtn) saverBtn.disabled = false;
+            };
+            applyPolicyCard('settings-runtime-policy-card', 'settings-');
+            applyPolicyCard('eo-runtime-policy-card', 'eo-');
+
+            return { hasBridge, batteryOk, exactOk, notifOk, tier, isBackgroundRestricted: bgRestricted, isPowerSaveMode: powerSave };
         }
         window.syncPermissionStatusUI = syncPermissionStatusUI;
         window.requestNotificationPermissionUI = () => {
@@ -2045,12 +2137,38 @@
         window.requestExactAlarmPermissionUI = () => {
             try { window.AndroidBridge?.requestExactAlarmPermissionNative?.(); } catch (_) {}
         };
+        window.openAppBatterySettingsUI = () => {
+            try {
+                if (window.AndroidBridge?.openAppBatterySettingsNative) {
+                    if (!window.AndroidBridge.openAppBatterySettingsNative()) {
+                        window.showToast?.('설정 열기 실패', 'warning', '기기 설정 > 애플리케이션 > TECO > 배터리로 직접 이동해 주세요.', 'warn');
+                    }
+                } else {
+                    window.showToast?.('Android 앱 전용 기능', 'info', '네이티브 Android 앱에서 앱 배터리 설정을 열 수 있습니다.', 'default');
+                }
+            } catch (_) {}
+        };
+        window.openPowerSaverSettingsUI = () => {
+            try {
+                if (window.AndroidBridge?.openPowerSaverSettingsNative) {
+                    if (!window.AndroidBridge.openPowerSaverSettingsNative()) {
+                        window.showToast?.('설정 열기 실패', 'warning', '기기 설정 > 배터리 > 절전 모드에서 직접 확인해 주세요.', 'warn');
+                    }
+                } else {
+                    window.showToast?.('Android 앱 전용 기능', 'info', '네이티브 Android 앱에서 절전 모드 설정을 열 수 있습니다.', 'default');
+                }
+            } catch (_) {}
+        };
 
         function syncOptionsUI() {
             if (!page) return;
             const r = window.eoPreflight(schedTarget), b = isExecutionBusy();
             const perm = syncPermissionStatusUI();
-            const permSummary = perm.hasBridge ? ((perm.batteryOk && perm.exactOk && perm.notifOk) ? ' · 권한 정상' : ' · 권한 확인 필요') : '';
+            const permSummary = perm.hasBridge
+                ? (perm.tier === 'BLOCKED'
+                    ? ' · 백그라운드 제한됨'
+                    : ((perm.batteryOk && perm.exactOk && perm.notifOk && perm.tier === 'OPTIMAL') ? ' · 권한 정상' : ' · 제약 확인 필요'))
+                : '';
             const put = (id, t) => { const e = $(id); if (e) e.textContent = t; };
             put('eo-count', r.total + '건'); put('eo-swarm', `×${agentSwarmConfig.agentCount}`); put('eo-health', r.bad ? `${r.bad}건 주의` : '정상');
             put('sl-time', $('targetTime')?.value || '미설정'); put('sl-date', $('polish-target-day')?.textContent || '--');
@@ -2808,23 +2926,26 @@
     }
 
     function handleAppBackPress() {
+        const isModalActive = el => !!(el && el.dataset?.closing !== '1' && (el.classList.contains('open') || el.style.display === 'flex'));
         const pk = document.getElementById('pk-overlay');
         if (pk && !pk.hidden) { closeUnifiedPicker?.(); return true; }
 
         const inputModal = document.getElementById('inputModal');
-        if (inputModal && (inputModal.classList.contains('open') || inputModal.style.display === 'flex')) {
+        if (isModalActive(inputModal)) {
             window.resolveInputModal?.(null);
             return true;
         }
 
         const confirmModal = document.getElementById('confirmModal');
-        if (confirmModal && (confirmModal.classList.contains('open') || confirmModal.style.display === 'flex')) {
+        if (isModalActive(confirmModal)) {
             resolveConfirmModal(false);
             return true;
         }
         const detailNotice = document.getElementById('detailNotice');
-        if (detailNotice && detailNotice.hasAttribute('open')) {
-            if (detailNotice.close) detailNotice.close(); else detailNotice.removeAttribute('open');
+        if (detailNotice && (detailNotice.open || detailNotice.hasAttribute?.('open'))) {
+            if (typeof detailNotice.close === 'function') detailNotice.close();
+            detailNotice.open = false;
+            detailNotice.removeAttribute?.('open');
             return true;
         }
         const loadingOverlay = document.getElementById('globalLoadingOverlay');
@@ -2850,14 +2971,13 @@
             ['rvDetailModal', rvClose]
         ]) {
             const el = document.getElementById(id);
-            if (el && (el.classList.contains('open') || el.style.display === 'flex')) {
+            if (isModalActive(el)) {
                 if (!window._compactBackModal?.(el)) closeFn();
                 return true;
             }
         }
 
         const taskModal = document.getElementById('modal');
-        const isModalActive = el => !!(el && el.dataset?.closing !== '1' && (el.classList.contains('open') || el.style.display === 'flex'));
         if (isModalActive(taskModal)) {
             twPrev();
             return true;

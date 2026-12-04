@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
@@ -26,6 +27,7 @@ import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -79,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     }
     private var backPressedTime: Long = 0L
     private var isPageLoaded: Boolean = false
+    private var isWebViewRecreatedOnCrash: Boolean = false
     private var pendingReportJson: String? = null
 
     private lateinit var vault: CredentialVault
@@ -177,12 +180,14 @@ class MainActivity : AppCompatActivity() {
         createNotificationChannel()
         requestPostNotificationsIfNeeded()
 
-        // Only launch background foreground service when actively scheduled or configured
-        StellaReservationService.startServiceIfNeeded(this)
+        // Restore any pending future schedule alarms (e.g. after force-stop, crash, or time change)
+        // and only start background foreground service when actively within pre-arm window or running
+        StellaReservationService.restoreScheduleOnBoot(this, fromBootBroadcast = false)
 
         webView = findViewById(R.id.webView)
         configureWebView()
 
+        pendingReportJson = savedInstanceState?.getString(STATE_PENDING_REPORT_JSON)
         handleIntentReport(intent)
 
         webView.loadUrl(APP_ASSET_URL)
@@ -214,6 +219,11 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingReportJson?.let { outState.putString(STATE_PENDING_REPORT_JSON, it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -222,6 +232,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val prefs = StellaReservationService.getPrefs(this)
+        applySystemThemeChrome(isDark = prefs.getBoolean(KEY_UI_DARK_THEME, true))
         if (isPageLoaded) {
             evalJs("onAppResumed")
         }
@@ -233,6 +245,25 @@ class MainActivity : AppCompatActivity() {
                 launchVerifiedApkInstall(restored, fromPermissionResume = true)
             }
         }
+    }
+
+    override fun onPause() {
+        if (isPageLoaded) {
+            evalJs("onAppPaused")
+        }
+        runCatching { CookieManager.getInstance().flush() }
+        super.onPause()
+    }
+
+    override fun onStop() {
+        runCatching { CookieManager.getInstance().flush() }
+        super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val prefs = StellaReservationService.getPrefs(this)
+        applySystemThemeChrome(isDark = prefs.getBoolean(KEY_UI_DARK_THEME, true))
     }
 
     override fun onDestroy() {
@@ -305,11 +336,55 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 isPageLoaded = true
+                if (isWebViewRecreatedOnCrash) {
+                    isWebViewRecreatedOnCrash = false
+                    evalJs("appendLog", "[RECOVERY] WebView 렌더러 프로세스가 자동 복구되었습니다.", "system")
+                    evalJs("onAppResumed")
+                }
                 val pending = pendingReportJson
                 if (!pending.isNullOrBlank()) {
                     pendingReportJson = null
                     dispatchBackgroundReportToJs(pending)
                 }
+            }
+
+            @SuppressLint("NewApi")
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    detail?.didCrash() == true
+                } else {
+                    true
+                }
+                if (isFinishing || isDestroyed) return false
+                runOnUiThread {
+                    runCatching {
+                        val parent = webView.parent as? ViewGroup
+                        val layoutParams = webView.layoutParams
+                            ?: ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        val index = parent?.indexOfChild(webView) ?: -1
+                        parent?.removeView(webView)
+                        webView.destroy()
+                        val replacement = WebView(this@MainActivity)
+                        webView = replacement
+                        if (parent != null) {
+                            if (index >= 0) parent.addView(replacement, index, layoutParams)
+                            else parent.addView(replacement, layoutParams)
+                        }
+                        isPageLoaded = false
+                        isWebViewRecreatedOnCrash = true
+                        configureWebView()
+                        webView.loadUrl(APP_ASSET_URL)
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (crashed) "화면 렌더러를 복구하는 중입니다..." else "메모리 회수 후 화면을 복구하는 중입니다...",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                return true
             }
         }
 
@@ -1104,6 +1179,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
                 }
+                val policyJson = AndroidRuntimePolicy.inspect(this@MainActivity, prefs).toJson()
                 JSONObject().apply {
                     put("isScheduled", prefs.getBoolean(StellaReservationService.KEY_IS_SCHEDULED, false))
                     put("isRunning", StellaReservationService.isBatchRunning())
@@ -1114,11 +1190,56 @@ class MainActivity : AppCompatActivity() {
                     put("agentConfigJson", prefs.getString(StellaReservationService.KEY_AGENT_CONFIG_JSON, ""))
                     put("lastReportJson", prefs.getString(StellaReservationService.KEY_LAST_REPORT_JSON, ""))
                     put("lastExecutionTime", prefs.getString(StellaReservationService.KEY_LAST_EXECUTION_TIME, ""))
+                    val keyIter = policyJson.keys()
+                    while (keyIter.hasNext()) {
+                        val key = keyIter.next()
+                        put(key, policyJson.get(key))
+                    }
                     put("batteryOptimizationIgnored", batteryOk)
                     put("canScheduleExactAlarms", exactAlarmOk)
                     put("canPostNotifications", notificationsOk)
                 }.toString()
             }.getOrDefault("{}")
+        }
+
+        @JavascriptInterface
+        fun getRuntimePolicyDiagnosticsNative(): String {
+            return runCatching {
+                val prefs = StellaReservationService.getPrefs(this@MainActivity)
+                AndroidRuntimePolicy.inspect(this@MainActivity, prefs).toJson().toString()
+            }.getOrDefault("{}")
+        }
+
+        @JavascriptInterface
+        fun openAppBatterySettingsNative(): Boolean {
+            val candidates = buildList {
+                add(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
+                add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+            return launchFirstResolvableSettingsIntent(candidates)
+        }
+
+        @JavascriptInterface
+        fun openPowerSaverSettingsNative(): Boolean {
+            val candidates = buildList {
+                add(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                add(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+                add(Intent(Settings.ACTION_SETTINGS))
+            }
+            return launchFirstResolvableSettingsIntent(candidates)
+        }
+
+        @JavascriptInterface
+        fun clearRuntimePolicyErrorNative(): Boolean {
+            return runCatching {
+                val prefs = StellaReservationService.getPrefs(this@MainActivity)
+                AndroidRuntimePolicy.clearPolicyError(prefs)
+                true
+            }.getOrDefault(false)
         }
 
         @JavascriptInterface
@@ -1610,8 +1731,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun launchFirstResolvableSettingsIntent(candidates: List<Intent>): Boolean {
+        val chosen = candidates.firstOrNull { intent ->
+            runCatching { intent.resolveActivity(packageManager) != null }.getOrDefault(false)
+        } ?: return false
+        runOnUiThread {
+            runCatching {
+                startActivity(chosen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        return true
+    }
+
     companion object {
         private const val CHANNEL_ID = "stella_alerts"
+        private const val STATE_PENDING_REPORT_JSON = "state_pending_report_json"
         private const val KEY_UI_DARK_THEME = "key_ui_dark_theme"
         private const val KEY_NOTIF_PROMPTED = "key_notif_prompted"
         private const val FILE_CHOOSER_REQUEST_CODE = 1001

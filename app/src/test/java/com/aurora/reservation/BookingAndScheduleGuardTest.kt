@@ -123,6 +123,31 @@ class BookingAndScheduleGuardTest {
         assertEquals(3, byName["fetchDateSlotAvailabilityNative"]?.parameterCount)
         assertEquals(5, byName["scheduleReservationNative"]?.parameterCount)
         assertEquals(0, byName["isAnyExecutionActiveNative"]?.parameterCount)
+        assertEquals(0, byName["getRuntimePolicyDiagnosticsNative"]?.parameterCount)
+        assertEquals(0, byName["openAppBatterySettingsNative"]?.parameterCount)
+        assertEquals(0, byName["openPowerSaverSettingsNative"]?.parameterCount)
+        assertEquals(0, byName["clearRuntimePolicyErrorNative"]?.parameterCount)
+    }
+
+    @Test
+    fun `cancelAndReleaseSource only releases matching source and protects active foreground batch`() {
+        val fgFlag = AtomicBoolean(false)
+        try {
+            assertTrue(StellaReservationService.tryAcquireBatchExecution("FOREGROUND", fgFlag))
+            StellaReservationService.cancelAndReleaseSource("BACKGROUND")
+            assertTrue(
+                "Service teardown releasing BACKGROUND must not wipe active FOREGROUND lock",
+                StellaReservationService.isBatchRunning()
+            )
+            assertEquals("FOREGROUND", StellaReservationService.getActiveExecutionSource())
+            assertFalse(fgFlag.get())
+
+            StellaReservationService.cancelAndReleaseSource("FOREGROUND")
+            assertFalse(StellaReservationService.isBatchRunning())
+            assertTrue(fgFlag.get())
+        } finally {
+            StellaReservationService.releaseBatchExecution(fgFlag)
+        }
     }
 
     @Test
