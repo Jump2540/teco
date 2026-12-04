@@ -207,25 +207,25 @@ class PrefsServerEndpointRepository(
             .putLong(KEY_CLOCK_SKEW_MS, config.clockSkewMs)
             .putBoolean(KEY_CLOCK_SYNC_ENABLED, config.clockSyncEnabled)
             .putLong(KEY_CLOCK_UNCERTAINTY_MS, config.clockUncertaintyMs)
-            .apply()
+            .commit()
     }
 
     override fun updateLastDetectedTime(timestamp: String, epochMs: Long) {
         prefs.edit()
             .putString(KEY_LAST_DETECTED_TIME, timestamp)
             .putLong(KEY_LAST_DETECTED_EPOCH_MS, epochMs)
-            .apply()
+            .commit()
     }
 
     override fun updateClockSkew(clockSkewMs: Long, uncertaintyMs: Long) {
         prefs.edit()
             .putLong(KEY_CLOCK_SKEW_MS, clockSkewMs)
             .putLong(KEY_CLOCK_UNCERTAINTY_MS, uncertaintyMs)
-            .apply()
+            .commit()
     }
 
     override fun setClockSyncEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_CLOCK_SYNC_ENABLED, enabled).apply()
+        prefs.edit().putBoolean(KEY_CLOCK_SYNC_ENABLED, enabled).commit()
     }
 
     companion object {

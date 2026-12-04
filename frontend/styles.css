@@ -1768,6 +1768,11 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
 /* Missed-boot banner & light-paper console clarity */
 .missed-boot-banner{border:1px solid var(--md-outline);border-left:3px solid var(--md-error);border-radius:13px;background:var(--md-surface-container-low);padding:12px 13px;margin:0 0 12px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;}
+.missed-boot-banner[hidden]{display:none!important;}
+.missed-boot-banner.is-offline{border-left-color:#d97706;}
+.nx-dot.is-offline{background:var(--md-error,#dc2626)!important;}
+.nx-dot.is-cellular{background:#f59e0b!important;}
+.nx-dot.is-online{background:#10b981!important;}
 .missed-boot-banner b{display:block;font-size:13px;font-weight:750;color:var(--md-on-surface);margin-bottom:3px;}
 .missed-boot-banner small{display:block;font-size:11.5px;line-height:1.45;color:var(--md-on-surface-variant);}
 .missed-boot-banner button{flex:none;min-height:34px!important;padding:5px 10px!important;font-size:11.5px!important;}

@@ -7,6 +7,8 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
@@ -56,6 +58,22 @@ data class RuntimePolicySnapshot(
         put("warnings", JSONArray(warnings))
         put("oemGuideTitle", oemGuideTitle)
         put("oemGuideSteps", oemGuideSteps)
+    }
+}
+
+data class NetworkStateSnapshot(
+    val isOnline: Boolean,
+    val transport: String,
+    val isValidated: Boolean,
+    val isMetered: Boolean,
+    val summaryText: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("isOnline", isOnline)
+        put("transport", transport)
+        put("isValidated", isValidated)
+        put("isMetered", isMetered)
+        put("summaryText", summaryText)
     }
 }
 
@@ -261,6 +279,57 @@ object AndroidRuntimePolicy {
             appStandbyBucket = bucket,
             lastAlarmMode = prefs.getString(KEY_LAST_ALARM_MODE, "") ?: "",
             lastPolicyError = prefs.getString(KEY_LAST_POLICY_ERROR, "") ?: ""
+        )
+    }
+
+    fun inspectNetworkState(context: Context): NetworkStateSnapshot {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return NetworkStateSnapshot(
+                isOnline = true,
+                transport = "UNKNOWN",
+                isValidated = false,
+                isMetered = false,
+                summaryText = "네트워크 상태 확인 불가"
+            )
+        val caps = runCatching {
+            val active = cm.activeNetwork ?: return@runCatching null
+            cm.getNetworkCapabilities(active)
+        }.getOrNull()
+
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return NetworkStateSnapshot(
+                isOnline = false,
+                transport = "OFFLINE",
+                isValidated = false,
+                isMetered = false,
+                summaryText = "인터넷 연결 끊김 (오프라인)"
+            )
+        }
+
+        val hasVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val transport = when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> if (hasVpn) "WIFI_VPN" else "WIFI"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> if (hasVpn) "CELLULAR_VPN" else "CELLULAR"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ETHERNET"
+            hasVpn -> "VPN"
+            else -> "OTHER"
+        }
+        val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        val label = when {
+            transport.startsWith("WIFI") -> "Wi-Fi 연결됨"
+            transport.startsWith("CELLULAR") -> "모바일 데이터 연결됨"
+            transport == "ETHERNET" -> "유선 네트워크 연결됨"
+            transport == "VPN" -> "VPN 연결됨"
+            else -> "네트워크 연결됨"
+        }
+        val summary = if (validated) label else "$label (인터넷 검증 대기)"
+        return NetworkStateSnapshot(
+            isOnline = true,
+            transport = transport,
+            isValidated = validated,
+            isMetered = metered,
+            summaryText = summary
         )
     }
 }

@@ -49,10 +49,10 @@ interface VaultStore {
 class SharedPrefsVaultStore(private val prefs: SharedPreferences) : VaultStore {
     override fun getString(key: String): String? = prefs.getString(key, null)
     override fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).apply()
+        prefs.edit().putString(key, value).commit()
     }
     override fun remove(key: String) {
-        prefs.edit().remove(key).apply()
+        prefs.edit().remove(key).commit()
     }
     override fun keys(): Set<String> = prefs.all.keys.toSet()
 }
@@ -160,35 +160,51 @@ class CredentialVault(
     ) {
         val canonicalId = normalizeAccountId(accountId)
         if (canonicalId.isBlank()) return
-        val existing = getCredentials(canonicalId)
-        val nextUserId = if (!userId.isNullOrBlank()) userId.trim() else (existing?.userId ?: "")
-        val nextPw = if (!userPw.isNullOrBlank()) userPw else (existing?.userPw ?: "")
-        val nextPhp = if (phpsessid != null) phpsessid.trim() else (existing?.phpsessid ?: "")
-        val nextUniq = if (uniqid != null) uniqid.trim() else (existing?.uniqid ?: "")
+        synchronized(VAULT_LOCK) {
+            val existing = getCredentialsLocked(canonicalId)
+            val nextUserId = if (!userId.isNullOrBlank()) userId.trim() else (existing?.userId ?: "")
+            val nextPw = if (!userPw.isNullOrBlank()) userPw else (existing?.userPw ?: "")
+            val nextPhp = if (phpsessid != null) phpsessid.trim() else (existing?.phpsessid ?: "")
+            val nextUniq = if (uniqid != null) uniqid.trim() else (existing?.uniqid ?: "")
 
-        val json = JSONObject().apply {
-            put("userId", nextUserId)
-            put("userPw", nextPw)
-            put("phpsessid", nextPhp)
-            put("uniqid", nextUniq)
-            put("updatedAt", System.currentTimeMillis())
+            val json = JSONObject().apply {
+                put("userId", nextUserId)
+                put("userPw", nextPw)
+                put("phpsessid", nextPhp)
+                put("uniqid", nextUniq)
+                put("updatedAt", System.currentTimeMillis())
+            }
+            store.putString(keyFor(canonicalId), cipher.encrypt(json.toString()))
         }
-        store.putString(keyFor(canonicalId), cipher.encrypt(json.toString()))
     }
 
     fun updateCookies(accountId: String, phpsessid: String, uniqid: String) {
         saveCredentials(
             accountId = accountId,
             userPw = null,
-            phpsessid = phpsessid.trim(),
-            uniqid = uniqid.trim()
+            phpsessid = phpsessid.trim().ifBlank { null },
+            uniqid = uniqid.trim().ifBlank { null }
+        )
+    }
+
+    fun clearSessionCookies(accountId: String) {
+        saveCredentials(
+            accountId = accountId,
+            userPw = null,
+            phpsessid = "",
+            uniqid = ""
         )
     }
 
     fun getCredentials(accountId: String): AccountSecrets? {
         val canonicalId = normalizeAccountId(accountId)
         if (canonicalId.isBlank()) return null
+        return synchronized(VAULT_LOCK) {
+            getCredentialsLocked(canonicalId)
+        }
+    }
 
+    private fun getCredentialsLocked(canonicalId: String): AccountSecrets? {
         val primary = decryptRecord(keyFor(canonicalId))
         // Heal legacy modal/account_modal prefixed records saved by older builds
         val legacyKeys = listOf("account_modal:$canonicalId", "modal:$canonicalId")
@@ -205,13 +221,14 @@ class CredentialVault(
                 updatedAt = maxOf(primary?.updatedAt ?: 0L, legacy.updatedAt),
                 userId = mergedUserId
             )
-            saveCredentials(
-                accountId = canonicalId,
-                userPw = merged.userPw.ifBlank { null },
-                phpsessid = merged.phpsessid,
-                uniqid = merged.uniqid,
-                userId = merged.userId.ifBlank { null }
-            )
+            val json = JSONObject().apply {
+                put("userId", merged.userId)
+                put("userPw", merged.userPw)
+                put("phpsessid", merged.phpsessid)
+                put("uniqid", merged.uniqid)
+                put("updatedAt", System.currentTimeMillis())
+            }
+            store.putString(keyFor(canonicalId), cipher.encrypt(json.toString()))
             store.remove(keyFor(legacyId))
             return merged
         }
@@ -250,9 +267,11 @@ class CredentialVault(
     fun deleteCredentials(accountId: String) {
         val canonicalId = normalizeAccountId(accountId)
         if (canonicalId.isBlank()) return
-        store.remove(keyFor(canonicalId))
-        store.remove(keyFor("account_modal:$canonicalId"))
-        store.remove(keyFor("modal:$canonicalId"))
+        synchronized(VAULT_LOCK) {
+            store.remove(keyFor(canonicalId))
+            store.remove(keyFor("account_modal:$canonicalId"))
+            store.remove(keyFor("modal:$canonicalId"))
+        }
     }
 
     /**
@@ -355,6 +374,7 @@ class CredentialVault(
 
     companion object {
         private const val VAULT_PREFS = "teco_vault_prefs"
+        private val VAULT_LOCK = Any()
 
         fun normalizeAccountId(rawAccountId: String): String {
             var cleaned = rawAccountId.trim()

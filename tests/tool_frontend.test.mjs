@@ -2296,6 +2296,159 @@ test('Android runtime policy UI, OEM guide, missed-policy banner, onAppPaused, a
     assert.equal(ctx.window.handleAppBackPress(), true);
 });
 
+test('Corrupted localStorage & legacy migration recovery repairs invalid JSON without losing valid keys or wiping Vault', async () => {
+    // 1. All core JSON storage keys corrupted/wrong type -> boots cleanly, backs up corrupt blobs, and normalizes folders
+    const corruptBoot = loadToolHtmlContext({
+        aurora_accounts: '{corrupt-json',
+        aurora_registered_accounts: '[{"id":"bad"',
+        aurora_custom_folders: '{"not":"array"}',
+        aurora_live_session_status: '["not-object"]',
+        aurora_realtime_reservations: '{broken',
+        aurora_last_report_data: '[1,2,3]',
+        aurora_collapsed_folders: '{"bad":true}',
+        aurora_custom_plugins: 'broken',
+        teco_run_history_v1: '{bad',
+        teco_log_history_sessions: '{bad'
+    });
+    assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_schema_ver'), 'v2');
+    assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_accounts__corrupt_bak'), '{corrupt-json');
+    assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_registered_accounts__corrupt_bak'), '[{"id":"bad"');
+    const recoveredFolders = JSON.parse(corruptBoot.ctx.localStorage.getItem('aurora_custom_folders') || '[]');
+    assert.ok(recoveredFolders.includes('기본 그룹'));
+    assert.deepEqual(JSON.parse(corruptBoot.ctx.localStorage.getItem('aurora_accounts') || 'null'), []);
+
+    // 2. Orphan folder repair + legacy migration guard: empty "[]" from native migration never wipes existing accounts/tasks
+    const orphanBoot = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_keep', name: '김보존', userId: 'keep1', hasPassword: true, hasSession: true }
+            ]),
+            aurora_accounts: JSON.stringify([
+                {
+                    id: 'task_keep', accountId: 'acc_keep', name: '김보존', userId: 'keep1',
+                    court: '2코트', date: '2026-12-20', time1: '09 ~ 10', time2: '선택안함',
+                    folder: '사라진그룹', hasPassword: true, hasSession: true, enabled: true
+                }
+            ]),
+            aurora_custom_folders: JSON.stringify(['기본 그룹'])
+        },
+        {
+            migrateLegacyCredentialsNative: () => '[]',
+            scrubTasksNative: () => '[]'
+        }
+    );
+    const repairedFolders = JSON.parse(orphanBoot.ctx.localStorage.getItem('aurora_custom_folders') || '[]');
+    assert.ok(repairedFolders.includes('사라진그룹'), 'Orphan task folder must be restored automatically');
+    const preservedAccounts = JSON.parse(orphanBoot.ctx.localStorage.getItem('aurora_registered_accounts') || '[]');
+    assert.equal(preservedAccounts.length, 1);
+    assert.equal(preservedAccounts[0].id, 'acc_keep');
+    const preservedTasks = JSON.parse(orphanBoot.ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(preservedTasks.length, 1);
+    assert.equal(preservedTasks[0].id, 'task_keep');
+});
+
+test('Import file guards, HTML layout mismatch retention, transient login/timeout isolation, and live network banner sync work', async () => {
+    const pingUrls = [];
+    const { ctx, elementsById } = loadToolHtmlContext(
+        {
+            aurora_server_config: JSON.stringify({
+                baseUrl: 'https://www.dbgta.or.kr',
+                saveUrl: 'https://www.dbgta.or.kr/m/sub01_07_01_save.php',
+                scheduleUrl: 'https://www.dbgta.or.kr/m/sub01_07_01.html',
+                autoDetect: true
+            }),
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_net', name: '유저A', userId: 'user_a', hasPassword: true, hasSession: true }
+            ]),
+            aurora_accounts: JSON.stringify([
+                {
+                    id: 'task_net', accountId: 'acc_net', name: '유저A', userId: 'user_a',
+                    court: '2코트', date: '2026-12-20', time1: '09 ~ 10', time2: '선택안함',
+                    hasPassword: true, hasSession: true, enabled: true
+                }
+            ])
+        },
+        {
+            getNetworkStateNative: () => JSON.stringify({ isOnline: true, transport: 'WIFI', summaryText: 'Wi-Fi 연결됨' }),
+            pingServerNative: (url) => { pingUrls.push(url); },
+            detectServerEndpointsNative: () => { throw new Error('native bridge crash'); }
+        }
+    );
+
+    // 1. Account & task import reject invalid files cleanly and always close loadingOverlay
+    const invalidAccountFiles = [
+        { name: 'bad.json', size: 10, text: async () => '{broken' },
+        { name: 'empty.json', size: 0, text: async () => '   ' },
+        { name: 'bin.json', size: 10, text: async () => '\u0000\u0001\u0002' },
+        { name: 'huge.json', size: 6 * 1024 * 1024, text: async () => '[]' },
+        { name: 'wrong_type.json', size: 40, text: async () => JSON.stringify({ _type: 'stella_tasks', items: [{ id: 't1', court: '1코트' }] }) },
+        { name: 'primitives.json', size: 20, text: async () => JSON.stringify(['not-an-object']) }
+    ];
+    for (const f of invalidAccountFiles) {
+        await ctx.handleAccountImport({ files: [f], value: 'x' });
+        assert.equal(elementsById.get('globalLoadingOverlay').classList.contains('active'), false);
+    }
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts')).length, 1);
+
+    const wrongTaskFile = {
+        name: 'accounts_in_tasks.json',
+        size: 50,
+        text: async () => JSON.stringify({ _type: 'stella_accounts', items: [{ name: 'only_acc', userId: 'u9' }] })
+    };
+    await ctx.handleTaskImport({ files: [wrongTaskFile], value: 'x' });
+    assert.equal(elementsById.get('globalLoadingOverlay').classList.contains('active'), false);
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_accounts')).length, 1);
+
+    // 2. Transient HTTP 503/DNS auto-login errors preserve VALID session; credential mismatch marks EXPIRED
+    ctx.onReservationFetchResult(
+        'acc_net',
+        true,
+        Buffer.from('<html><a href="logout.php">로그아웃</a><table><tr><td>2026-12-20</td><td>2코트 09:00~10:00</td></tr></table></html>', 'utf8').toString('base64')
+    );
+    let liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.acc_net, 'VALID');
+
+    ctx.onAutoLoginResult('acc_net', false, '', '', 'HTTP 503 서버 점검/일시 과부하');
+    liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.acc_net, 'VALID', 'Transient HTTP 503 on login must keep cached VALID status');
+
+    // Changed HTML layout without table or empty notice keeps cached booking list and VALID session
+    ctx.onReservationFetchResult(
+        'acc_net',
+        true,
+        Buffer.from('<html><body><div id="spa-v2">Layout Changed</div></body></html>', 'utf8').toString('base64')
+    );
+    const cachedResv = JSON.parse(ctx.localStorage.getItem('aurora_realtime_reservations') || '{}');
+    assert.ok(Array.isArray(cachedResv.acc_net) && cachedResv.acc_net.length === 1, 'Cached bookings must not be wiped on unknown HTML layout');
+    liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.acc_net, 'VALID');
+
+    ctx.onAutoLoginResult('acc_net', false, '', '', '비밀번호가 일치하지 않습니다.');
+    liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.acc_net, 'EXPIRED');
+
+    // 3. runServerAutoDetection restores button disabled=false even when native throws
+    const detectBtn = ctx.document.getElementById('btnAutoDetectServer');
+    detectBtn.disabled = false;
+    await ctx.runServerAutoDetection();
+    assert.equal(detectBtn.disabled, false);
+
+    // 4. Live network transitions update offlineBanner, sched-env-label, and auto-ping on recovery
+    ctx.window.onNetworkStateChanged(JSON.stringify({ isOnline: false, transport: 'NONE', summaryText: '오프라인 상태' }));
+    assert.equal(ctx.document.getElementById('offlineBanner').hidden, false);
+    assert.ok(ctx.document.getElementById('sched-env-label').textContent.includes('오프라인'));
+    ctx.window.dismissOfflineBanner();
+    assert.equal(ctx.document.getElementById('offlineBanner').hidden, true);
+
+    ctx.window.onNetworkStateChanged(JSON.stringify({ isOnline: true, transport: 'CELLULAR', summaryText: '모바일 데이터 연결됨' }));
+    assert.equal(ctx.document.getElementById('offlineBanner').hidden, true);
+    assert.ok(ctx.document.getElementById('sched-env-label').textContent.includes('모바일 데이터'));
+    assert.ok(pingUrls.length >= 1, 'Restoring connectivity must trigger server ping check');
+
+    ctx.window.onNetworkStateChanged(JSON.stringify({ isOnline: true, transport: 'WIFI', summaryText: 'Wi-Fi 연결됨' }));
+    assert.ok(ctx.document.getElementById('sched-env-label').textContent.includes('Wi-Fi'));
+});
+
 
 
 

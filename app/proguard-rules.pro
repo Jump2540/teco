@@ -9,6 +9,7 @@
 -keep class com.aurora.reservation.AvailableSlotsResult { *; }
 -keep class com.aurora.reservation.AccountSecretStatus { *; }
 -keep class com.aurora.reservation.RuntimePolicySnapshot { *; }
+-keep class com.aurora.reservation.AndroidRuntimePolicy$NetworkStateSnapshot { *; }
 -keep class com.aurora.reservation.AgentSwarmConfig { *; }
 -keep class com.aurora.reservation.AgentWorkerSnapshot { *; }
 -keep class com.aurora.reservation.AgentSwarmSnapshot { *; }

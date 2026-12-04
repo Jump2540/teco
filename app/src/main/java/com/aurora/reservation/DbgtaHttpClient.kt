@@ -1,14 +1,22 @@
 package com.aurora.reservation
 
 import org.json.JSONObject
-import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.InputStream
 import java.io.OutputStreamWriter
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
+import java.security.cert.CertificateException
 import java.util.UUID
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
 
 data class LoginResult(
     val success: Boolean,
@@ -41,7 +49,9 @@ data class ReservationSendResult(
     val isSlotUnavailable: Boolean = false,
     val isEarlyWindow: Boolean = false,
     val isPermanentReject: Boolean = false,
-    val isAmbiguousOutcome: Boolean = false
+    val isAmbiguousOutcome: Boolean = false,
+    val retryAfterMs: Long = 0L,
+    val isRateLimited: Boolean = false
 )
 
 data class PingResult(
@@ -141,14 +151,19 @@ class DbgtaHttpClient(
             var php = ""
             var uniq = ""
 
-            val initConn = openConnection(endpoints.loginPageUrl(), "GET")
-            initConn.instanceFollowRedirects = true
-            initConn.responseCode
-            extractCookies(initConn.headerFields, php, uniq).let {
-                php = it.first
-                uniq = it.second
+            withOneStaleSocketRetry { forceClose ->
+                val initConn = openConnection(endpoints.loginPageUrl(), "GET", forceClose)
+                initConn.instanceFollowRedirects = true
+                val initCode = initConn.responseCode
+                extractCookies(initConn.headerFields, php, uniq).let {
+                    php = it.first
+                    uniq = it.second
+                }
+                initConn.disconnect()
+                if (initCode == 403 || initCode >= 500) {
+                    return LoginResult(false, message = "로그인 페이지 응답 오류 (${classifyHttpStatusMessage(initCode)})")
+                }
             }
-            initConn.disconnect()
 
             val postConn = openConnection(endpoints.loginCheckUrl(), "POST").apply {
                 instanceFollowRedirects = false
@@ -175,6 +190,11 @@ class DbgtaHttpClient(
             val postBody = readResponseBody(postConn, postCode)
             postConn.disconnect()
 
+            if (postCode >= 400) {
+                val errAlert = extractJsAlert(postBody)
+                return LoginResult(false, message = errAlert ?: classifyHttpStatusMessage(postCode))
+            }
+
             val postAlert = extractJsAlert(postBody)
             if (postBody.contains("일치하지") ||
                 (postBody.contains("alert(") && (postBody.contains("비밀번호") || postBody.contains("아이디") || postBody.contains("회원"))) ||
@@ -197,7 +217,7 @@ class DbgtaHttpClient(
                 LoginResult(false, message = postAlert ?: "로그인 실패: 세션을 확인할 수 없습니다.")
             }
         } catch (e: Exception) {
-            LoginResult(false, message = e.message ?: "네트워크 연결 오류")
+            LoginResult(false, message = classifyNetworkException(e, afterBodySent = false))
         }
     }
 
@@ -210,54 +230,67 @@ class DbgtaHttpClient(
             return FetchResult(false, -1, message = "세션 쿠키(PHPSESSID)가 비어 있습니다.")
         }
         return try {
-            var currentUrl = endpoints.reservationListUrl()
-            var hops = 0
-            var code: Int
-            var html: String
-
-            while (true) {
-                val conn = openConnection(currentUrl, "GET").apply {
-                    instanceFollowRedirects = false
-                    setRequestProperty("Referer", endpoints.mobileRootUrl())
-                    setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
-                }
-                code = conn.responseCode
-                if (code in 300..399 && hops < 3) {
-                    val loc = conn.getHeaderField("Location") ?: conn.getHeaderField("location")
+            var code = -1
+            var html = ""
+            withOneStaleSocketRetry { forceClose ->
+                var currentUrl = endpoints.reservationListUrl()
+                var hops = 0
+                while (true) {
+                    val conn = openConnection(currentUrl, "GET", forceClose).apply {
+                        instanceFollowRedirects = false
+                        setRequestProperty("Referer", endpoints.mobileRootUrl())
+                        setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+                    }
+                    code = conn.responseCode
+                    if (code in 300..399 && hops < 3) {
+                        val loc = conn.getHeaderField("Location") ?: conn.getHeaderField("location")
+                        conn.disconnect()
+                        if (loc.isNullOrBlank()) {
+                            return FetchResult(false, code, message = "리다이렉트 경로가 비어 있습니다.")
+                        }
+                        if (loc.contains("login", ignoreCase = true)) {
+                            return FetchResult(false, code, message = "세션 만료 (로그인 필요)", isSessionExpired = true)
+                        }
+                        currentUrl = endpoints.resolveSameHostPath(loc, requireHttps = !allowLoopbackHttp)
+                        hops++
+                        continue
+                    }
+                    html = readResponseBody(conn, code)
                     conn.disconnect()
-                    if (loc.isNullOrBlank()) {
-                        return FetchResult(false, code, message = "리다이렉트 경로가 비어 있습니다.")
-                    }
-                    if (loc.contains("login", ignoreCase = true)) {
-                        return FetchResult(false, code, message = "세션 만료 (로그인 필요)", isSessionExpired = true)
-                    }
-                    currentUrl = endpoints.resolveSameHostPath(loc, requireHttps = !allowLoopbackHttp)
-                    hops++
-                    continue
+                    break
                 }
-                html = readResponseBody(conn, code)
-                conn.disconnect()
-                break
             }
 
             if (code in 200..299) {
                 val looksRejected = isLoginRequiredHtml(html) ||
                     html.contains("history.back", ignoreCase = true) ||
                     html.contains("history.go(-1)", ignoreCase = true)
-                val hasReservationContent = parseReservationRowsFromHtml(html).isNotEmpty() ||
+                val parsedRows = parseReservationRowsFromHtml(html)
+                val hasExplicitEmpty = html.contains("예약 내역이 없습니다") ||
+                    html.contains("예약내역이 없습니다") ||
+                    html.contains("등록된 예약이 없습니다") ||
+                    html.contains("등록된 예약 내역이 없습니다") ||
+                    html.contains("조회된 내역이 없습니다")
+                val hasReservationContent = parsedRows.isNotEmpty() ||
+                    hasExplicitEmpty ||
                     html.contains("예약 내역") ||
                     html.contains("예약내역") ||
                     html.contains("등록된 예약") ||
-                    html.contains("조회된 내역")
+                    html.contains("조회된 내역") ||
+                    html.contains("schedule_body", ignoreCase = true)
                 if (looksRejected && !hasReservationContent) {
                     return FetchResult(false, code, html, extractJsAlert(html) ?: "세션 만료 (로그인 필요)", isSessionExpired = true)
                 }
+                if (!hasReservationContent && !html.contains("<table", ignoreCase = true)) {
+                    return FetchResult(false, code, html, "서버 HTML 구조 변경 또는 비정상 응답")
+                }
                 FetchResult(true, code, html, "조회 완료")
             } else {
-                FetchResult(false, code, message = "HTTP $code")
+                val expired = (code == 401 || code == 403)
+                FetchResult(false, code, html, classifyHttpStatusMessage(code), isSessionExpired = expired)
             }
         } catch (e: Exception) {
-            FetchResult(false, -1, message = e.message ?: "네트워크 오류")
+            FetchResult(false, -1, message = classifyNetworkException(e, afterBodySent = false))
         }
     }
 
@@ -306,7 +339,8 @@ class DbgtaHttpClient(
             }
 
             if (code !in 200..399) {
-                return CancelResult(false, code, "HTTP $code")
+                val expired = (code == 401 || code == 403)
+                return CancelResult(false, code, classifyHttpStatusMessage(code), isSessionExpired = expired)
             }
             if (isLoginRequiredHtml(body)) {
                 return CancelResult(false, code, extractJsAlert(body) ?: "세션 만료 (로그인 필요)", isSessionExpired = true)
@@ -318,7 +352,7 @@ class DbgtaHttpClient(
                 CancelResult(true, code, extractJsAlert(body) ?: "취소 요청 완료")
             }
         } catch (e: Exception) {
-            CancelResult(false, -1, e.message ?: "네트워크 오류")
+            CancelResult(false, -1, classifyNetworkException(e, afterBodySent = false))
         }
     }
 
@@ -503,18 +537,28 @@ class DbgtaHttpClient(
             } else {
                 ""
             }
+            val retryAfterMs = if (code == 429 || code == 503) {
+                parseRetryAfterMs(conn.getHeaderField("Retry-After"))
+            } else {
+                0L
+            }
             val body = readResponseBody(conn, code)
             conn.disconnect()
             val elapsedMs = (System.currentTimeMillis() - requestStartedMs).coerceAtLeast(1L)
 
             if (code !in 200..399) {
                 val ambiguousHttp = code in 500..599
+                val expired = (code == 401 || code == 403)
+                val rateLimited = (code == 429)
                 return ReservationSendResult(
                     isSuccess = false,
                     statusCode = code,
-                    message = "HTTP $code (${elapsedMs}ms)",
+                    message = "${classifyHttpStatusMessage(code)} (${elapsedMs}ms)",
+                    isSessionExpired = expired,
                     latencyMs = elapsedMs,
-                    isAmbiguousOutcome = ambiguousHttp
+                    isAmbiguousOutcome = ambiguousHttp,
+                    retryAfterMs = retryAfterMs,
+                    isRateLimited = rateLimited
                 )
             }
             if (redirectLocation.contains("login", ignoreCase = true) ||
@@ -554,12 +598,13 @@ class DbgtaHttpClient(
             ReservationSendResult(true, code, okMsg, latencyMs = elapsedMs)
         } catch (e: Exception) {
             val elapsedMs = (System.currentTimeMillis() - requestStartedMs).coerceAtLeast(1L)
+            val sentToWire = requestBodySent && !isPreSendTransportError(e)
             ReservationSendResult(
                 isSuccess = false,
                 statusCode = -1,
-                message = e.message ?: "네트워크 오류",
+                message = classifyNetworkException(e, afterBodySent = sentToWire),
                 latencyMs = elapsedMs,
-                isAmbiguousOutcome = requestBodySent
+                isAmbiguousOutcome = sentToWire
             )
         }
     }
@@ -751,20 +796,24 @@ class DbgtaHttpClient(
         val started = nowProvider()
         return try {
             val safeUrl = ServerEndpointConfig.normalizeAndValidateUrl(target, allowLoopbackHttp)
-            val conn = openConnection(safeUrl, "GET").apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                instanceFollowRedirects = false
+            var code = -1
+            var serverDate = 0L
+            withOneStaleSocketRetry { forceClose ->
+                val conn = openConnection(safeUrl, "GET", forceClose).apply {
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    instanceFollowRedirects = false
+                }
+                code = conn.responseCode
+                serverDate = conn.getHeaderFieldDate("Date", 0L)
+                conn.disconnect()
             }
-            val code = conn.responseCode
             val finished = nowProvider()
             val latency = (finished - started).coerceAtLeast(1L)
-            val serverDate = conn.getHeaderFieldDate("Date", 0L)
-            conn.disconnect()
 
             val midpointLocal = started + (latency / 2L)
             val skew = if (serverDate > 0L) (serverDate + 500L) - midpointLocal else 0L
-            val ok = code in 200..405
+            val ok = code in 200..399 || code == 405
             PingResult(
                 success = ok,
                 baseUrl = endpoints.baseUrl,
@@ -777,7 +826,7 @@ class DbgtaHttpClient(
                     val skewInfo = if (serverDate > 0L) ", 서버 시차 ${skew}ms (±${500L + latency / 2L}ms)" else ""
                     "HTTP $code (${latency}ms$skewInfo)"
                 } else {
-                    "응답 오류 (HTTP $code, ${latency}ms)"
+                    "응답 오류 (${classifyHttpStatusMessage(code)}, ${latency}ms)"
                 }
             )
         } catch (e: Exception) {
@@ -789,7 +838,7 @@ class DbgtaHttpClient(
                 serverDateEpochMs = 0L,
                 clockSkewMs = 0L,
                 clockUncertaintyMs = 500L,
-                message = e.message ?: "네트워크 연결 실패"
+                message = classifyNetworkException(e, afterBodySent = false)
             )
         }
     }
@@ -885,21 +934,26 @@ class DbgtaHttpClient(
         val url = buildScheduleReferer(endpoints.scheduleUrl, dateStr).trimEnd('&')
         return try {
             val safeUrl = ServerEndpointConfig.normalizeAndValidateUrl(url, allowLoopbackHttp)
-            val conn = openConnection(safeUrl, "GET").apply {
-                connectTimeout = 5000
-                readTimeout = 5000
-                instanceFollowRedirects = true
-                setRequestProperty("Referer", endpoints.mobileRootUrl())
-                if (phpsessid.isNotBlank()) {
-                    setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+            var code = -1
+            var html = ""
+            withOneStaleSocketRetry { forceClose ->
+                val conn = openConnection(safeUrl, "GET", forceClose).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Referer", endpoints.mobileRootUrl())
+                    if (phpsessid.isNotBlank()) {
+                        setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+                    }
                 }
+                code = conn.responseCode
+                html = readResponseBody(conn, code)
+                conn.disconnect()
             }
-            val code = conn.responseCode
-            val html = readResponseBody(conn, code)
-            conn.disconnect()
             val latency = (System.currentTimeMillis() - started).coerceAtLeast(1L)
             if (code !in 200..299) {
-                return AvailableSlotsResult(false, dateStr, "ERROR", emptyMap(), 0, latency, "HTTP $code")
+                val status = if (code == 401 || code == 403) "AUTH_REQUIRED" else "ERROR"
+                return AvailableSlotsResult(false, dateStr, status, emptyMap(), 0, latency, classifyHttpStatusMessage(code))
             }
             parseScheduleAvailability(html, dateStr, latency)
         } catch (e: Exception) {
@@ -910,7 +964,7 @@ class DbgtaHttpClient(
                 emptyMap(),
                 0,
                 (System.currentTimeMillis() - started).coerceAtLeast(1L),
-                e.message ?: "조회 실패"
+                classifyNetworkException(e, afterBodySent = false)
             )
         }
     }
@@ -1002,7 +1056,19 @@ class DbgtaHttpClient(
         )
     }
 
-    private fun openConnection(urlStr: String, method: String): HttpURLConnection {
+    private inline fun <T> withOneStaleSocketRetry(block: (forceConnectionClose: Boolean) -> T): T {
+        return try {
+            block(false)
+        } catch (e: Exception) {
+            if (e is EOFException || (e is SocketException && e !is ConnectException)) {
+                block(true)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun openConnection(urlStr: String, method: String, forceClose: Boolean = false): HttpURLConnection {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = connectTimeoutMs.coerceAtLeast(100)
@@ -1010,18 +1076,101 @@ class DbgtaHttpClient(
         conn.setRequestProperty("User-Agent", USER_AGENT)
         conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
         conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8")
-        conn.setRequestProperty("Connection", "keep-alive")
+        conn.setRequestProperty("Connection", if (forceClose) "close" else "keep-alive")
         return conn
     }
 
     private fun readResponseBody(conn: HttpURLConnection, statusCode: Int): String {
         val stream = if (statusCode < 400) conn.inputStream else conn.errorStream
-        val bytes = stream?.use { BufferedInputStream(it).readBytes() } ?: ByteArray(0)
+        val bytes = readBoundedBytes(stream)
         return HttpCharsetDecoder.decode(bytes, conn.contentType)
     }
 
     companion object {
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0"
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+        fun readBoundedBytes(stream: InputStream?, maxBytes: Int = MAX_RESPONSE_BYTES): ByteArray {
+            if (stream == null) return ByteArray(0)
+            return stream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) {
+                        if (read < 0) break else continue
+                    }
+                    val allowed = (maxBytes - total).coerceAtMost(read)
+                    if (allowed <= 0) break
+                    out.write(buf, 0, allowed)
+                    total += allowed
+                    if (total >= maxBytes) break
+                }
+                out.toByteArray()
+            }
+        }
+
+        fun parseRetryAfterMs(headerValue: String?): Long {
+            val raw = headerValue?.trim().orEmpty()
+            val sec = raw.toLongOrNull() ?: return 0L
+            return (sec.coerceAtLeast(1L) * 1000L).coerceIn(500L, 10_000L)
+        }
+
+        fun classifyHttpStatusMessage(code: Int): String = when (code) {
+            400 -> "HTTP 400 잘못된 요청"
+            401 -> "HTTP 401 인증 만료/권한 없음"
+            403 -> "HTTP 403 접근 거부/세션 제한"
+            404 -> "HTTP 404 경로 없음"
+            408 -> "HTTP 408 요청 시간 초과"
+            429 -> "HTTP 429 요청 제한(잠시 후 재시도)"
+            500 -> "HTTP 500 서버 내부 오류"
+            502 -> "HTTP 502 게이트웨이 오류"
+            503 -> "HTTP 503 서버 점검/일시 과부하"
+            504 -> "HTTP 504 게이트웨이 시간 초과"
+            else -> "HTTP $code"
+        }
+
+        private fun isPreSendTransportError(t: Throwable): Boolean {
+            var cur: Throwable? = t
+            var depth = 0
+            while (cur != null && depth++ < 6) {
+                if (cur is UnknownHostException || cur is SSLException || cur is CertificateException || cur is ConnectException) {
+                    return true
+                }
+                cur = cur.cause
+            }
+            return false
+        }
+
+        fun classifyNetworkException(e: Throwable, afterBodySent: Boolean = false): String {
+            var cur: Throwable? = e
+            var depth = 0
+            while (cur != null && depth++ < 6) {
+                when (cur) {
+                    is UnknownHostException ->
+                        return "DNS 조회 실패 · 인터넷 연결 또는 도메인을 확인하세요"
+                    is SSLHandshakeException, is SSLException, is CertificateException ->
+                        return "TLS/HTTPS 보안 연결 또는 인증서 검증 실패"
+                    is SocketTimeoutException -> {
+                        val msg = cur.message?.lowercase().orEmpty()
+                        return when {
+                            msg.contains("connect") -> "서버 접속 시간 초과"
+                            afterBodySent -> "요청 전송 후 응답 시간 초과 (실서버 반영 확인 필요)"
+                            else -> "서버 응답 시간 초과"
+                        }
+                    }
+                    is ConnectException ->
+                        return "서버 연결 거부 또는 오프라인 상태"
+                    is EOFException ->
+                        return if (afterBodySent) "요청 전송 후 서버 응답 유실 (연결 끊김)" else "서버 응답 수신 중 연결 끊김"
+                    is SocketException ->
+                        return "네트워크 전환 또는 소켓 연결 끊김"
+                }
+                cur = cur.cause
+            }
+            return e.message?.takeIf { it.isNotBlank() } ?: "네트워크 오류 (${e.javaClass.simpleName})"
+        }
 
         private val PHPSESSID_REGEX = Regex("PHPSESSID=([^;\\s,]+)")
         private val UNIQ_ID_REGEX = Regex("uniq_id=([^;\\s,]+)")
@@ -1211,22 +1360,27 @@ class DbgtaHttpClient(
             latencyMs: Long = 0L
         ): AvailableSlotsResult {
             val formMatch = SCHEDULE_FORM_REGEX.find(html)
-            if (formMatch == null) {
+            val fallbackCheckboxesPresent = formMatch == null && CHECKBOX_INPUT_REGEX.containsMatchIn(html)
+            if (formMatch == null && !fallbackCheckboxesPresent) {
+                val hasKnownClosed = (html.contains("예약") && html.contains("종료")) ||
+                    html.contains("마감") ||
+                    html.contains("휴관")
                 val status = when {
                     isLoginRequiredHtml(html) -> "AUTH_REQUIRED"
                     html.contains("준비중") -> "PREPARING"
-                    html.contains("예약") && html.contains("종료") -> "CLOSED"
-                    else -> "CLOSED"
+                    hasKnownClosed -> "CLOSED"
+                    else -> "LAYOUT_CHANGED"
                 }
                 val msg = when (status) {
                     "AUTH_REQUIRED" -> "세션 만료 · 로그인 후 조회 가능"
                     "PREPARING" -> "아직 오픈되지 않은 날짜입니다 (준비중)"
-                    else -> "예약 가능한 폼이 없습니다"
+                    "CLOSED" -> "예약 가능한 폼이 없습니다"
+                    else -> "예약 페이지 HTML 구조 변경 또는 비정상 응답"
                 }
-                return AvailableSlotsResult(true, dateStr, status, emptyMap(), 0, latencyMs, msg)
+                return AvailableSlotsResult(status != "LAYOUT_CHANGED", dateStr, status, emptyMap(), 0, latencyMs, msg)
             }
 
-            val formHtml = formMatch.value
+            val formHtml = formMatch?.value ?: html
             val available = linkedMapOf(
                 "1코트" to mutableListOf<String>(),
                 "2코트" to mutableListOf(),

@@ -605,7 +605,7 @@ class StellaReservationService : Service() {
                 if (!agentConfigJson.isNullOrBlank()) {
                     editor.putString(KEY_AGENT_CONFIG_JSON, AgentSwarmConfig.fromJson(agentConfigJson).toJson().toString())
                 }
-                editor.apply()
+                editor.commit()
 
                 registerAlarm(context, targetTimeMs)
                 registerPreWarmAlarmIfAppropriate(context, targetTimeMs, allowImmediate = true)
@@ -657,7 +657,7 @@ class StellaReservationService : Service() {
                 prefs.edit()
                     .putLong(KEY_CLAIMED_EXECUTION_TS, lockTs)
                     .putBoolean(KEY_IS_SCHEDULED, false)
-                    .apply()
+                    .commit()
                 cancelPendingAlarmOnly(context)
                 return true
             }
@@ -683,7 +683,7 @@ class StellaReservationService : Service() {
                     .putBoolean(KEY_IS_SCHEDULED, false)
                     .putLong(KEY_TARGET_TIMESTAMP, 0L)
                     .putLong(KEY_CLAIMED_EXECUTION_TS, 0L)
-                    .apply()
+                    .commit()
             }
 
             stopServiceIfIdle(context)

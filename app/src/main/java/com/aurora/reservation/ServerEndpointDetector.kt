@@ -1,7 +1,6 @@
 package com.aurora.reservation
 
 import org.json.JSONObject
-import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -74,9 +73,23 @@ class ServerEndpointDetector(
             }
             val code = htmlConn.responseCode
             val stream = if (code < 400) htmlConn.inputStream else htmlConn.errorStream
-            val bodyBytes = stream?.use { BufferedInputStream(it).readBytes() } ?: ByteArray(0)
+            val bodyBytes = DbgtaHttpClient.readBoundedBytes(stream)
             val html = HttpCharsetDecoder.decode(bodyBytes, htmlConn.contentType)
             htmlConn.disconnect()
+
+            if (code >= 400) {
+                val elapsed = System.currentTimeMillis() - started
+                return DetectResult(
+                    success = false,
+                    baseUrl = normalizedBase,
+                    saveUrl = "$normalizedBase/m/sub01_07_01_save.php",
+                    scheduleUrl = scheduleUrl,
+                    latencyMs = elapsed,
+                    responseCode = code,
+                    detectedAt = nowStr,
+                    message = "예약 페이지 응답 오류 (${DbgtaHttpClient.classifyHttpStatusMessage(code)}, ${elapsed}ms)"
+                )
+            }
 
             var detectedAction = extractFormAction(html)
             if (detectedAction.isBlank()) {
@@ -107,7 +120,7 @@ class ServerEndpointDetector(
             probeConn.disconnect()
 
             val elapsed = System.currentTimeMillis() - started
-            val reachable = probeCode in 200..405
+            val reachable = probeCode in 200..399 || probeCode == 405
             DetectResult(
                 success = reachable,
                 baseUrl = normalizedBase,
@@ -120,7 +133,7 @@ class ServerEndpointDetector(
                 message = if (reachable) {
                     "엔드포인트 탐지 완료 (HTTP $probeCode, ${elapsed}ms)"
                 } else {
-                    "엔드포인트 응답 오류 (HTTP $probeCode)"
+                    "엔드포인트 응답 오류 (${DbgtaHttpClient.classifyHttpStatusMessage(probeCode)}, ${elapsed}ms)"
                 }
             )
         } catch (e: Exception) {
@@ -132,7 +145,7 @@ class ServerEndpointDetector(
                 latencyMs = System.currentTimeMillis() - started,
                 responseCode = -1,
                 detectedAt = nowStr,
-                message = e.message ?: "서버 연결 실패"
+                message = DbgtaHttpClient.classifyNetworkException(e, afterBodySent = false)
             )
         }
     }

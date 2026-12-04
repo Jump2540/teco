@@ -1565,9 +1565,14 @@
         }
 
         function saveRunHistory() {
-            try {
-                localStorage.setItem(RUN_HISTORY_STORAGE_KEY, JSON.stringify(hist.slice(0, 20)));
-            } catch (_) {}
+            const trimmed = hist.slice(0, 20);
+            if (window.safeSetStorageJson) {
+                window.safeSetStorageJson(RUN_HISTORY_STORAGE_KEY, trimmed);
+            } else {
+                try {
+                    localStorage.setItem(RUN_HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
+                } catch (_) {}
+            }
         }
 
         let view = 'check', filter = 'all', selectedRun = null, detail = null, extra = null, sig = '';
@@ -1828,7 +1833,28 @@
             setTxt('folio-option-summary', `스웜 ×${agentSwarmConfig.agentCount}${agentSwarmConfig.enableScout ? ' 정찰' : ''} · ${retryCount}회 · 시계${serverConfig.clockSyncEnabled ? 'ON' : 'OFF'}`);
             setTxt('folio-time-text', $('targetTime')?.value || '--:--:--');
             setTxt('folio-rem-label', phase === 'waiting' ? '남은 시간' : '대기 타이머');
-            setTxt('sched-env-label', window.AndroidBridge ? 'ANDROID NATIVE' : '실시간 콘솔');
+            const netSt = window._liveNetworkState || (() => {
+                try {
+                    if (window.AndroidBridge && window.AndroidBridge.getNetworkStateNative) {
+                        return JSON.parse(window.AndroidBridge.getNetworkStateNative() || '{}');
+                    }
+                } catch (_) {}
+                return null;
+            })();
+            const execDot = $('exec-dot');
+            if (netSt && netSt.isOnline === false) {
+                setTxt('sched-env-label', window.AndroidBridge ? 'ANDROID · 오프라인' : '오프라인');
+                if (execDot) { execDot.className = 'nx-dot is-offline'; }
+            } else if (netSt && String(netSt.transport || '').startsWith('CELLULAR')) {
+                setTxt('sched-env-label', 'ANDROID · 모바일 데이터');
+                if (execDot) { execDot.className = 'nx-dot is-cellular'; }
+            } else if (netSt && String(netSt.transport || '').startsWith('WIFI')) {
+                setTxt('sched-env-label', 'ANDROID · Wi-Fi');
+                if (execDot) { execDot.className = 'nx-dot is-online'; }
+            } else {
+                setTxt('sched-env-label', window.AndroidBridge ? 'ANDROID NATIVE' : '실시간 콘솔');
+                if (execDot) { execDot.className = 'nx-dot'; }
+            }
             setTxt('nx-now-sub', `에이전트 ×${agentSwarmConfig.agentCount} · ${isBgEnabled ? '백그라운드' : '포그라운드'}`);
             ['opt-target-all', 'opt-target-sel'].forEach((id, i) => {
                 const b = $(id); if (b) { b.classList.toggle('selected', schedTarget === (i ? 'sel' : 'all')); b.setAttribute('aria-pressed', String(schedTarget === (i ? 'sel' : 'all'))); }

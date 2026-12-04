@@ -122,15 +122,104 @@
         }
     }
 
-    let accountsData = JSON.parse(localStorage.getItem('aurora_accounts') || '[]');
-    let customFolders = JSON.parse(localStorage.getItem('aurora_custom_folders') || '["기본 그룹"]');
+    const _recoveredStorageKeys = [];
+
+    function _cloneFallbackValue(fallback) {
+        if (Array.isArray(fallback)) return fallback.slice();
+        if (fallback && typeof fallback === 'object') return { ...fallback };
+        return fallback;
+    }
+
+    function safeReadStorageJson(key, fallback, expectedType = 'any') {
+        let raw = null;
+        try {
+            raw = localStorage.getItem(key);
+        } catch (_) {
+            return _cloneFallbackValue(fallback);
+        }
+        if (raw === null || raw === undefined || raw === '') {
+            return _cloneFallbackValue(fallback);
+        }
+        try {
+            const parsed = JSON.parse(raw);
+            if (expectedType === 'object_array') {
+                if (!Array.isArray(parsed)) throw new Error('Expected array');
+                return parsed.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+            }
+            if (expectedType === 'string_array') {
+                if (!Array.isArray(parsed)) throw new Error('Expected string array');
+                return parsed.filter(item => typeof item === 'string' && item.trim().length > 0);
+            }
+            if (expectedType === 'array') {
+                if (!Array.isArray(parsed)) throw new Error('Expected array');
+                return parsed;
+            }
+            if (expectedType === 'object') {
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected object');
+                return parsed;
+            }
+            return parsed === undefined ? _cloneFallbackValue(fallback) : parsed;
+        } catch (_) {
+            if (!_recoveredStorageKeys.includes(key)) _recoveredStorageKeys.push(key);
+            try { localStorage.setItem(`${key}__corrupt_bak`, String(raw).slice(0, 16384)); } catch (__) {}
+            const safeVal = _cloneFallbackValue(fallback);
+            try { localStorage.setItem(key, JSON.stringify(safeVal)); } catch (__) {}
+            return safeVal;
+        }
+    }
+
+    function safeSetStorageJson(key, value) {
+        let serialized;
+        try {
+            serialized = JSON.stringify(value);
+        } catch (serErr) {
+            return false;
+        }
+        try {
+            localStorage.setItem(key, serialized);
+            return true;
+        } catch (_) {
+            // Reclaim non-critical cache storage before retrying core data writes
+            try {
+                if (key !== 'aurora_realtime_reservations') {
+                    localStorage.removeItem('aurora_realtime_reservations');
+                }
+                if (key !== 'teco_log_history_sessions' && Array.isArray(logSessionsHistory) && logSessionsHistory.length > 5) {
+                    logSessionsHistory = logSessionsHistory.slice(0, 5);
+                    localStorage.setItem('teco_log_history_sessions', JSON.stringify(logSessionsHistory));
+                }
+                localStorage.setItem(key, serialized);
+                return true;
+            } catch (__) {
+                return false;
+            }
+        }
+    }
+    window.safeReadStorageJson = safeReadStorageJson;
+    window.safeSetStorageJson = safeSetStorageJson;
+
+    function safeParseIntStorage(key, fallback, minVal, maxVal) {
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw === null || raw === undefined || raw === '') return fallback;
+            const n = parseInt(raw, 10);
+            if (!Number.isFinite(n)) return fallback;
+            return Math.min(maxVal, Math.max(minVal, n));
+        } catch (_) {
+            return fallback;
+        }
+    }
+
+    let accountsData = safeReadStorageJson('aurora_accounts', [], 'object_array');
+    let customFolders = safeReadStorageJson('aurora_custom_folders', ['기본 그룹'], 'string_array');
+    if (customFolders.length === 0) customFolders = ['기본 그룹'];
     let isTimerWaiting = false;
     let scheduledTargetTime = null;
     let editIndex = -1;
     let moveTargetIndex = -1;
-    let schedTarget = localStorage.getItem('aurora_sched_target') || 'all';
-    let retryCount = parseInt(localStorage.getItem('aurora_retry_count') || '3');
-    let currentSelectedAccountIndex = parseInt(localStorage.getItem('aurora_resv_selected_acc_idx') || '-2'); // Persisted chip selection
+    let schedTarget = localStorage.getItem('aurora_sched_target') === 'sel' ? 'sel' : 'all';
+    let retryCount = safeParseIntStorage('aurora_retry_count', 3, 1, 20);
+    let currentSelectedAccountIndex = safeParseIntStorage('aurora_resv_selected_acc_idx', -2, -2, 10000); // Persisted chip selection
     let allReservationsCache = {};
     // Cache version migration: Purge corrupted legacy reservation cache from previous builds
     const RESV_CACHE_VER = 'v7.3_clean';
@@ -138,11 +227,11 @@
         localStorage.removeItem('aurora_realtime_reservations');
         localStorage.setItem('aurora_resv_cache_ver', RESV_CACHE_VER);
     }
-    let realtimeReservationsStore = JSON.parse(localStorage.getItem('aurora_realtime_reservations') || '{}');
-    let liveSessionStatusStore = JSON.parse(localStorage.getItem('aurora_live_session_status') || '{}');
-    let registeredAccounts = JSON.parse(localStorage.getItem('aurora_registered_accounts') || '[]');
+    let realtimeReservationsStore = safeReadStorageJson('aurora_realtime_reservations', {}, 'object');
+    let liveSessionStatusStore = safeReadStorageJson('aurora_live_session_status', {}, 'object');
+    let registeredAccounts = safeReadStorageJson('aurora_registered_accounts', [], 'object_array');
     let accountProfileEditIndex = -1;
-    let collapsedFolders = JSON.parse(localStorage.getItem('aurora_collapsed_folders') || '[]');
+    let collapsedFolders = safeReadStorageJson('aurora_collapsed_folders', [], 'string_array');
     let warned10s = false, warned5s = false;
 
     /* ==========================================================================
@@ -217,7 +306,7 @@
 
     function saveServerConfigState() {
         try {
-            localStorage.setItem('aurora_server_config', JSON.stringify(serverConfig));
+            safeSetStorageJson('aurora_server_config', serverConfig);
             if (window.AndroidBridge && window.AndroidBridge.setServerEndpointsNative) {
                 window.AndroidBridge.setServerEndpointsNative(
                     serverConfig.saveUrl,
@@ -471,28 +560,30 @@
         appendLog('[SERVER] 실시간 예약 서버 엔드포인트 자동 탐지 시작...', 'system');
 
         let result = null;
-        if (window.AndroidBridge && window.AndroidBridge.detectServerEndpointsNative) {
-            try {
-                const resJson = window.AndroidBridge.detectServerEndpointsNative(serverConfig.baseUrl);
-                result = JSON.parse(resJson);
-            } catch (e) {
-                result = { success: false, message: e.message };
+        try {
+            if (window.AndroidBridge && window.AndroidBridge.detectServerEndpointsNative) {
+                try {
+                    const resJson = window.AndroidBridge.detectServerEndpointsNative(serverConfig.baseUrl);
+                    result = JSON.parse(resJson);
+                } catch (e) {
+                    result = { success: false, message: e.message };
+                }
+            } else {
+                await new Promise(r => setTimeout(r, 500));
+                result = {
+                    success: true,
+                    baseUrl: serverConfig.baseUrl,
+                    saveUrl: `${serverConfig.baseUrl}/m/sub01_07_01_save.php`,
+                    scheduleUrl: `${serverConfig.baseUrl}/m/sub01_07_01.html`,
+                    latencyMs: 38,
+                    responseCode: 200,
+                    detectedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+                    message: '실시간 예약 서버 주소 감지 성공 (38ms)'
+                };
             }
-        } else {
-            await new Promise(r => setTimeout(r, 500));
-            result = {
-                success: true,
-                baseUrl: serverConfig.baseUrl,
-                saveUrl: `${serverConfig.baseUrl}/m/sub01_07_01_save.php`,
-                scheduleUrl: `${serverConfig.baseUrl}/m/sub01_07_01.html`,
-                latencyMs: 38,
-                responseCode: 200,
-                detectedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
-                message: '실시간 예약 서버 주소 감지 성공 (38ms)'
-            };
+        } finally {
+            if (btn) btn.disabled = false;
         }
-
-        if (btn) btn.disabled = false;
 
         if (result && result.success) {
             serverConfig.baseUrl = result.baseUrl || serverConfig.baseUrl;
@@ -564,7 +655,29 @@
         registeredAccounts = Object.values(accMap);
     }
 
+    function normalizeAndRepairLoadedState() {
+        const folderSet = new Set(customFolders.filter(f => typeof f === 'string' && f.trim()).map(f => f.trim()));
+        folderSet.add('기본 그룹');
+        accountsData = accountsData
+            .filter(t => t && typeof t === 'object' && !Array.isArray(t))
+            .map((t, idx) => {
+                const folderName = (typeof t.folder === 'string' && t.folder.trim()) ? t.folder.trim() : '기본 그룹';
+                folderSet.add(folderName);
+                return {
+                    ...t,
+                    id: t.id || nextUid(`task_${idx}`),
+                    name: typeof t.name === 'string' && t.name.trim() ? t.name : '예약 작업',
+                    folder: folderName,
+                    enabled: t.enabled !== false,
+                    fallbacks: Array.isArray(t.fallbacks) ? t.fallbacks : []
+                };
+            });
+        customFolders = Array.from(folderSet);
+        localStorage.setItem('aurora_schema_ver', 'v2');
+    }
+
     function syncAllCredentialsToNativeVault() {
+        normalizeAndRepairLoadedState();
         registeredAccounts.forEach((acc, idx) => {
             if (!acc.id) acc.id = acc.userId ? `uid_${acc.userId.trim()}` : nextUid(`acc${idx}`);
         });
@@ -583,14 +696,22 @@
         });
         if (window.AndroidBridge && window.AndroidBridge.migrateLegacyCredentialsNative) {
             try {
-                registeredAccounts = JSON.parse(
-                    window.AndroidBridge.migrateLegacyCredentialsNative(JSON.stringify(registeredAccounts))
+                const origRegCount = registeredAccounts.length;
+                const origTaskCount = accountsData.length;
+                const migReg = JSON.parse(
+                    window.AndroidBridge.migrateLegacyCredentialsNative(JSON.stringify(registeredAccounts)) || '[]'
                 );
-                accountsData = JSON.parse(
-                    window.AndroidBridge.migrateLegacyCredentialsNative(JSON.stringify(accountsData))
-                ).map(t => ({ ...t, accountId: t.accountId || t.id }));
-                localStorage.setItem('aurora_registered_accounts', JSON.stringify(registeredAccounts));
-                localStorage.setItem('aurora_accounts', JSON.stringify(accountsData));
+                const migTasks = JSON.parse(
+                    window.AndroidBridge.migrateLegacyCredentialsNative(JSON.stringify(accountsData)) || '[]'
+                );
+                if (Array.isArray(migReg) && (origRegCount === 0 || migReg.length > 0)) {
+                    registeredAccounts = migReg;
+                }
+                if (Array.isArray(migTasks) && (origTaskCount === 0 || migTasks.length > 0)) {
+                    accountsData = migTasks.map(t => ({ ...t, accountId: t.accountId || t.id }));
+                }
+                safeSetStorageJson('aurora_registered_accounts', registeredAccounts);
+                safeSetStorageJson('aurora_accounts', accountsData);
             } catch (e) {
                 console.error('Vault migration failed:', e);
             }
@@ -599,7 +720,7 @@
 
     function saveRegisteredAccounts() {
         const cleaned = registeredAccounts.map(scrubSecretFieldsForStorage);
-        localStorage.setItem('aurora_registered_accounts', JSON.stringify(cleaned));
+        safeSetStorageJson('aurora_registered_accounts', cleaned);
     }
 
     function findRegisteredAccount(idOrIdx) {
@@ -1325,7 +1446,7 @@
     /* =====================================================================
        HIGH-PRECISION IMAGE REPORT GENERATOR (Canvas 2D Engine)
        ===================================================================== */
-    let lastExecutionReportData = JSON.parse(localStorage.getItem('aurora_last_report_data') || 'null');
+    let lastExecutionReportData = safeReadStorageJson('aurora_last_report_data', null, 'any');
     let currentReportType = 'last';
     let currentGeneratedReportBlob = null;
     let currentGeneratedReportDataUrl = null;
@@ -2419,38 +2540,53 @@
         input.value = '';
 
         try {
+            if (typeof file.size === 'number' && file.size > 5 * 1024 * 1024) {
+                showToast('파일 크기 초과', 'error', '5MB를 초과하는 파일은 가져올 수 없습니다.', 'error');
+                return;
+            }
             showLoadingOverlay('계정 파일 분석 중...', file.name, 'file_open');
             updateLoadingOverlay('JSON 구문 분석 중...', 40);
 
             const text = await file.text();
+            if (!text || !text.trim() || text.includes('\u0000')) {
+                showToast('파일 형식 오류', 'error', '비어 있거나 손상된 바이너리 파일입니다.', 'error');
+                return;
+            }
             let parsed = null;
             try {
                 parsed = JSON.parse(text);
             } catch(jsonErr) {
-                hideLoadingOverlay();
                 showToast('파일 파싱 실패', 'error', '유효한 JSON 파일이 아닙니다.', 'error');
                 return;
             }
 
-            let accounts = [];
+            if (parsed && (parsed._type === 'stella_tasks' || (Array.isArray(parsed.tasks) && !Array.isArray(parsed.accounts)))) {
+                showToast('파일 유형 불일치', 'error', '예약 작업 백업 파일입니다. 작업 탭에서 가져와 주세요.', 'error');
+                return;
+            }
+
+            let rawAccounts = [];
             if (parsed && parsed._type === 'stella_accounts' && Array.isArray(parsed.accounts)) {
-                accounts = parsed.accounts;
+                rawAccounts = parsed.accounts;
             } else if (Array.isArray(parsed)) {
-                accounts = parsed;
+                rawAccounts = parsed;
             } else if (parsed && Array.isArray(parsed.accounts)) {
-                accounts = parsed.accounts;
-            } else if (parsed && (parsed.name || parsed.userId || parsed.phpsessid)) {
-                accounts = [parsed];
+                rawAccounts = parsed.accounts;
+            } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed.name || parsed.userId || parsed.phpsessid) && !parsed.targetCourt && !parsed.court) {
+                rawAccounts = [parsed];
             } else {
-                hideLoadingOverlay();
                 showToast('가져오기 실패', 'error', '계정 데이터 형식을 인식할 수 없습니다.', 'error');
                 return;
             }
 
+            const accounts = rawAccounts.filter(acc =>
+                acc && typeof acc === 'object' && !Array.isArray(acc) && (acc.name || acc.userId || acc.phpsessid)
+            );
+
             hideLoadingOverlay();
 
             if (!accounts.length) {
-                showToast('가져오기 실패', 'error', '가져올 계정 데이터가 없습니다.', 'error');
+                showToast('가져오기 실패', 'error', '유효한 계정 데이터가 없습니다.', 'error');
                 return;
             }
 
@@ -2514,9 +2650,10 @@
                 appendLog(`[IO] 계정 ${added}개 병합 및 보안 볼트 이관 완료 (총 ${registeredAccounts.length}개)`, 'success');
             }
         } catch(e) {
-            hideLoadingOverlay();
             showToast('가져오기 실패', 'error', e.message || '파일 처리 오류', 'error');
             appendLog(`[IO] 계정 파일 불러오기 오류: ${e.message}`, 'error');
+        } finally {
+            hideLoadingOverlay();
         }
     }
 
@@ -2585,41 +2722,57 @@
         input.value = '';
 
         try {
+            if (typeof file.size === 'number' && file.size > 5 * 1024 * 1024) {
+                showToast('파일 크기 초과', 'error', '5MB를 초과하는 파일은 가져올 수 없습니다.', 'error');
+                return;
+            }
             showLoadingOverlay('작업 파일 분석 중...', file.name, 'file_open');
             updateLoadingOverlay('JSON 구문 분석 중...', 40);
 
             const text = await file.text();
+            if (!text || !text.trim() || text.includes('\u0000')) {
+                showToast('파일 형식 오류', 'error', '비어 있거나 손상된 바이너리 파일입니다.', 'error');
+                return;
+            }
             let parsed = null;
             try {
                 parsed = JSON.parse(text);
             } catch(jsonErr) {
-                hideLoadingOverlay();
                 showToast('파일 파싱 실패', 'error', '유효한 JSON 파일이 아닙니다.', 'error');
                 return;
             }
 
-            let tasks = [];
+            if (parsed && (parsed._type === 'stella_accounts' || (Array.isArray(parsed.accounts) && !Array.isArray(parsed.tasks)))) {
+                showToast('파일 유형 불일치', 'error', '계정 백업 파일입니다. 세션 탭에서 가져와 주세요.', 'error');
+                return;
+            }
+
+            let rawTasks = [];
             let importedFolders = [];
 
             if (parsed && parsed._type === 'stella_tasks' && Array.isArray(parsed.tasks)) {
-                tasks = parsed.tasks;
+                rawTasks = parsed.tasks;
                 if (Array.isArray(parsed.customFolders)) importedFolders = parsed.customFolders;
             } else if (Array.isArray(parsed)) {
-                tasks = parsed;
+                rawTasks = parsed;
             } else if (parsed && Array.isArray(parsed.tasks)) {
-                tasks = parsed.tasks;
-            } else if (parsed && parsed.name && (parsed.targetCourt || parsed.targetTime)) {
-                tasks = [parsed];
+                rawTasks = parsed.tasks;
+            } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.name && (parsed.targetCourt || parsed.court || parsed.targetTime || parsed.time1)) {
+                rawTasks = [parsed];
             } else {
-                hideLoadingOverlay();
                 showToast('가져오기 실패', 'error', '작업 데이터 형식을 인식할 수 없습니다.', 'error');
                 return;
             }
 
+            const tasks = rawTasks.filter(t =>
+                t && typeof t === 'object' && !Array.isArray(t) &&
+                (t.name || t.userId || t.accountId || t.court || t.targetCourt || t.date || t.time1 || t.targetTime)
+            );
+
             hideLoadingOverlay();
 
             if (!tasks.length) {
-                showToast('가져오기 실패', 'error', '가져올 작업 데이터가 없습니다.', 'error');
+                showToast('가져오기 실패', 'error', '유효한 작업 데이터가 없습니다.', 'error');
                 return;
             }
 
@@ -2659,11 +2812,11 @@
             if (choice === 'extra') {
                 accountsData.length = 0;
                 normalizedTasks.forEach(t => accountsData.push(t));
-                if (importedFolders.length > 0) {
-                    customFolders = importedFolders;
-                } else {
-                    customFolders = [...new Set(accountsData.map(t => t.folder).filter(Boolean))];
-                }
+                const cleanedFolders = importedFolders.filter(f => typeof f === 'string' && f.trim()).map(f => f.trim());
+                const nextFolderSet = new Set(cleanedFolders);
+                nextFolderSet.add('기본 그룹');
+                accountsData.forEach(t => { if (t.folder) nextFolderSet.add(t.folder); });
+                customFolders = Array.from(nextFolderSet);
                 syncAllCredentialsToNativeVault();
                 autoSave();
                 renderCards();
@@ -2672,11 +2825,11 @@
                 appendLog(`[IO] 예약 작업 완전 대체 완료 (${normalizedTasks.length}개)`, 'success');
             } else {
                 normalizedTasks.forEach(t => accountsData.push(t));
-                if (importedFolders.length > 0) {
-                    importedFolders.forEach(f => {
-                        if (!customFolders.includes(f)) customFolders.push(f);
-                    });
-                }
+                const nextFolderSet = new Set(customFolders);
+                nextFolderSet.add('기본 그룹');
+                importedFolders.filter(f => typeof f === 'string' && f.trim()).forEach(f => nextFolderSet.add(f.trim()));
+                normalizedTasks.forEach(t => { if (t.folder) nextFolderSet.add(t.folder); });
+                customFolders = Array.from(nextFolderSet);
                 syncAllCredentialsToNativeVault();
                 autoSave();
                 renderCards();
@@ -2685,9 +2838,10 @@
                 appendLog(`[IO] 예약 작업 ${normalizedTasks.length}개 병합 추가 완료`, 'success');
             }
         } catch(e) {
-            hideLoadingOverlay();
             showToast('가져오기 실패', 'error', e.message || '파일 처리 오류', 'error');
             appendLog(`[IO] 작업 파일 불러오기 오류: ${e.message}`, 'error');
+        } finally {
+            hideLoadingOverlay();
         }
     }
 
@@ -2699,8 +2853,8 @@
     /* === Auto Save === */
     function autoSave() {
         const cleaned = accountsData.map(scrubSecretFieldsForStorage);
-        localStorage.setItem('aurora_accounts', JSON.stringify(cleaned));
-        localStorage.setItem('aurora_custom_folders', JSON.stringify(customFolders));
+        safeSetStorageJson('aurora_accounts', cleaned);
+        safeSetStorageJson('aurora_custom_folders', customFolders);
     }
 
     /* === Render Dashboard === */
@@ -3362,19 +3516,24 @@
         }
 
         if (!success) {
+            const errStr = String(errMsg || '');
+            const isAuthRejection = /일치하지|비밀번호|아이디|회원|인증|만료|로그인 실패|401|403/.test(errStr) &&
+                !/DNS|TLS|시간 초과|오프라인|네트워크|500|502|503|504/.test(errStr);
             const failFound = findAnyAccountByIdentifier(rawId);
             if (failFound && failFound.acc) {
                 const sKey = getAccountStableKey(failFound.acc);
-                failFound.acc.sessionStatus = 'EXPIRED';
-                if (sKey) liveSessionStatusStore[sKey] = 'EXPIRED';
-                if (failFound.acc.userId) liveSessionStatusStore[failFound.acc.userId] = 'EXPIRED';
-                localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
+                if (isAuthRejection) {
+                    failFound.acc.sessionStatus = 'EXPIRED';
+                    if (sKey) liveSessionStatusStore[sKey] = 'EXPIRED';
+                    if (failFound.acc.userId) liveSessionStatusStore[failFound.acc.userId] = 'EXPIRED';
+                    safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+                }
                 renderRegisteredAccounts(true);
                 window.txRenderSessions?.();
                 window.refreshDiagnosticResultsIfOpen?.();
             }
-            showToast('자동 로그인 실패', 'error', errMsg || '아이디/비밀번호를 확인해주세요.', 'error');
-            appendLog(`[AUTH] 자동 로그인 실패: ${errMsg}`, 'error');
+            showToast(isAuthRejection ? '자동 로그인 실패' : '로그인 통신 오류', 'error', errStr || '네트워크 또는 서버 상태를 확인해 주세요.', 'error');
+            appendLog(`[${isAuthRejection ? 'AUTH' : 'NET'}] 자동 로그인 실패: ${errStr}`, 'error');
             return;
         }
         if (rawId === 'modal' || rawId.startsWith('modal:')) {
@@ -3652,7 +3811,7 @@
     /* ============================================================ */
     /* === PLUGIN SYSTEM & SMART EASY BOOKING EXTENSION ENGINE === */
     /* ============================================================ */
-    let customPlugins = JSON.parse(localStorage.getItem('aurora_custom_plugins') || '[]');
+    let customPlugins = safeReadStorageJson('aurora_custom_plugins', [], 'object_array');
 
     const ALL_TIME_SLOTS = [
         '07 ~ 08', '08 ~ 09', '09 ~ 10', '10 ~ 11', '11 ~ 12',
@@ -4583,6 +4742,25 @@
         }
     }
 
+    const _pendingFetchTimers = {};
+    function clearFetchTimer(accKey) {
+        if (accKey && _pendingFetchTimers[accKey]) {
+            clearTimeout(_pendingFetchTimers[accKey]);
+            delete _pendingFetchTimers[accKey];
+        }
+    }
+    function armFetchTimer(accKey) {
+        if (!accKey || !window.AndroidBridge?.fetchReservationsNative) return;
+        clearFetchTimer(accKey);
+        _pendingFetchTimers[accKey] = setTimeout(() => {
+            delete _pendingFetchTimers[accKey];
+            const errB64 = typeof btoa === 'function'
+                ? btoa(unescape(encodeURIComponent('예약 조회 응답 시간 초과 (12s)')))
+                : '';
+            onReservationFetchResult(accKey, false, errB64);
+        }, 12000);
+    }
+
     function fetchAllAccountsReservations() {
         const resvAccs = getResvAccounts();
         if (!resvAccs.length) {
@@ -4592,7 +4770,9 @@
         allReservationsCache = {};
         if (window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
             resvAccs.forEach((acc, i) => {
-                window.AndroidBridge.fetchReservationsNative(getAccountStableKey(acc) || String(i), acc.phpsessid || '', acc.uniqid || '');
+                const key = getAccountStableKey(acc) || String(i);
+                armFetchTimer(key);
+                window.AndroidBridge.fetchReservationsNative(key, acc.phpsessid || '', acc.uniqid || '');
             });
             showToast('실서버 예약 조회 시작', 'sync', `총 ${resvAccs.length}개 계정 실시간 동기화 중...`, 'info');
         } else {
@@ -4606,7 +4786,9 @@
         const acc = resvAccs[idx];
         if (!acc) return;
         if (window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
-            window.AndroidBridge.fetchReservationsNative(getAccountStableKey(acc) || String(idx), acc.phpsessid || '', acc.uniqid || '');
+            const key = getAccountStableKey(acc) || String(idx);
+            armFetchTimer(key);
+            window.AndroidBridge.fetchReservationsNative(key, acc.phpsessid || '', acc.uniqid || '');
             showToast('예약 내역 조회 중', 'sync', `'${acc.name}' 서버 확인 중...`, 'info');
         } else {
             window.renderAllReservationsView?.();
@@ -4806,12 +4988,17 @@
             try {
                 return decodeURIComponent(escape(atob(b64Str)));
             } catch(e2) {
-                return atob(b64Str);
+                try {
+                    return atob(b64Str);
+                } catch(e3) {
+                    return String(b64Str);
+                }
             }
         }
     }
 
     function onReservationFetchResult(accountId, success, data) {
+        clearFetchTimer(String(accountId || ''));
         const resvAccs = getResvAccounts();
         let idx = resvAccs.findIndex(a => a.id === accountId || getAccountStableKey(a) === accountId);
         if (idx < 0 && /^\d+$/.test(String(accountId))) {
@@ -4819,9 +5006,11 @@
         }
         const acc = (idx >= 0 ? resvAccs[idx] : null) || (findAnyAccountByIdentifier(accountId) || {}).acc;
         if (!acc) return;
+        clearFetchTimer(getAccountStableKey(acc));
 
         let reservations = null;
         let isSessionExpired = false;
+        let schemaMismatch = false;
 
         if (success && data) {
             const htmlStr = decodeUtf8Base64(data);
@@ -4832,6 +5021,7 @@
             const hasLogout = htmlStr.includes('logout.php') || htmlStr.includes('로그아웃');
             const hasLoginLink = htmlStr.includes('login.php') || htmlStr.includes('로그인');
             const hasEmptyNotice = htmlStr.includes('예약 내역이 없습니다') ||
+                                   htmlStr.includes('예약내역이 없습니다') ||
                                    htmlStr.includes('등록된 예약이 없습니다') ||
                                    htmlStr.includes('등록된 예약 내역이 없습니다') ||
                                    htmlStr.includes('조회된 내역이 없습니다');
@@ -4844,40 +5034,51 @@
 
             if (hasExplicitAlert) {
                 isSessionExpired = true;
-            } else if (hasLogout) {
-                isSessionExpired = false;
-                reservations = parseReservationsFromHtml(htmlStr, acc) || [];
             } else if (isScheduleCalendar) {
                 reservations = parseReservationsFromHtml(htmlStr, acc) || [];
                 isSessionExpired = !!(acc.userId && hasLoginLink && !hasLogout);
-            } else if (!hasTable && !hasLogout && !hasEmptyNotice) {
+            } else if (hasTable || hasEmptyNotice || hasLogout) {
+                const parsed = parseReservationsFromHtml(htmlStr, acc) || [];
+                const hasExpectedTableWords = /날짜|일자|코트|예약내역|예약 내역|등록된 예약|조회된 내역|취소/.test(htmlStr);
+                if (!hasEmptyNotice && parsed.length === 0 && !hasExpectedTableWords) {
+                    schemaMismatch = true;
+                } else {
+                    reservations = parsed;
+                }
+            } else if (/로그인|passwd|회원만|login\.php/i.test(htmlStr)) {
                 isSessionExpired = true;
             } else {
-                reservations = parseReservationsFromHtml(htmlStr, acc) || [];
+                schemaMismatch = true;
             }
         } else {
             const errTxt = data ? decodeUtf8Base64(data) : '';
-            if (/로그인|세션|회원|인증|쿠키 없음|PHPSESSID/.test(errTxt)) {
+            if (/HTML 구조 변경/.test(errTxt)) {
+                schemaMismatch = true;
+            } else if (/로그인|세션|회원|인증|쿠키 없음|PHPSESSID|401|403/.test(errTxt)) {
                 isSessionExpired = true;
             }
         }
 
         const accKey = getAccountStableKey(acc);
 
-        if (success && reservations !== null && !isSessionExpired) {
+        if (success && reservations !== null && !isSessionExpired && !schemaMismatch) {
             liveSessionStatusStore[accKey] = 'VALID';
             if (acc.userId) liveSessionStatusStore[acc.userId] = 'VALID';
-            localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
+            safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
 
             realtimeReservationsStore[accKey] = reservations;
             realtimeReservationsStore[acc.name] = reservations;
             if (idx >= 0) realtimeReservationsStore[idx] = reservations;
-            localStorage.setItem('aurora_realtime_reservations', JSON.stringify(realtimeReservationsStore));
+            safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
             if (idx >= 0) allReservationsCache[idx] = reservations;
+        } else if (schemaMismatch) {
+            if (idx >= 0) allReservationsCache[idx] = { error: true, expired: false, schemaMismatch: true };
+            appendLog(`[HTML] '${acc.name}' 서버 응답 HTML 구조가 변경되었거나 비정상 응답입니다 (기존 캐시·세션 유지).`, 'error');
+            showToast('서버 응답 구조 변경 감지', 'warning', '기존 캐시 데이터를 유지했습니다. 서버 페이지 점검을 확인해 주세요.', 'warn');
         } else if (isSessionExpired) {
             liveSessionStatusStore[accKey] = 'EXPIRED';
             if (acc.userId) liveSessionStatusStore[acc.userId] = 'EXPIRED';
-            localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
+            safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
 
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: true };
             appendLog(`[AUTH] '${acc.name}' 계정 세션 확인 실패 (쿠키 만료 검출)`, 'error');
@@ -5017,14 +5218,20 @@
         const now = new Date();
         const timeStr = `${now.getFullYear()}.${String(now.getMonth()+1).padStart(2,'0')}.${String(now.getDate()).padStart(2,'0')} ${now.toTimeString().split(' ')[0]}`;
         currentLogSessionId = 'sess_' + Date.now();
+        const entries = _recoveredStorageKeys.length > 0
+            ? [
+                { time: now.toTimeString().split(' ')[0], text: `[SYS] 테코 (TECO) Automation Engine 준비 완료.`, type: 'system', cls: 'log-system' },
+                { time: now.toTimeString().split(' ')[0], text: `[RECOVERY] 손상된 로컬 데이터 자동 복구: ${_recoveredStorageKeys.join(', ')}`, type: 'error', cls: 'log-error' }
+            ]
+            : [
+                { time: now.toTimeString().split(' ')[0], text: '[SYS] 테코 (TECO) Automation Engine 준비 완료.', type: 'system', cls: 'log-system' }
+            ];
         const initialSession = {
             id: currentLogSessionId,
             title: `앱 실행 (${now.toTimeString().split(' ')[0]})`,
             startedAt: now.toISOString(),
             formattedTime: timeStr,
-            entries: [
-                { time: now.toTimeString().split(' ')[0], text: '[SYS] 테코 (TECO) Automation Engine 준비 완료.', type: 'system', cls: 'log-system' }
-            ]
+            entries
         };
         logSessionsHistory.unshift(initialSession);
         if (logSessionsHistory.length > MAX_LOG_SESSIONS) {
@@ -5035,16 +5242,7 @@
     }
 
     function saveLogHistory() {
-        try {
-            localStorage.setItem('teco_log_history_sessions', JSON.stringify(logSessionsHistory));
-        } catch(e) {
-            if (logSessionsHistory.length > 10) {
-                logSessionsHistory = logSessionsHistory.slice(0, 10);
-                try {
-                    localStorage.setItem('teco_log_history_sessions', JSON.stringify(logSessionsHistory));
-                } catch(e2) {}
-            }
-        }
+        safeSetStorageJson('teco_log_history_sessions', logSessionsHistory);
     }
 
     function debouncedSaveLogHistory() {
@@ -6304,6 +6502,59 @@
                 try { window.AndroidBridge.fetchReservationsNative(k, '', ''); } catch (_) {}
             });
         }
+    }
+
+    window.dismissOfflineBanner = function() {
+        const b = document.getElementById('offlineBanner');
+        if (b) b.hidden = true;
+    };
+
+    window._liveNetworkState = null;
+    window.onNetworkStateChanged = function(rawJson) {
+        try {
+            const next = typeof rawJson === 'string' ? JSON.parse(rawJson || '{}') : rawJson;
+            if (!next || typeof next !== 'object') return;
+            const prev = window._liveNetworkState;
+            window._liveNetworkState = next;
+
+            const offlineBanner = document.getElementById('offlineBanner');
+            const offlineTitle = document.getElementById('offlineBannerTitle');
+            const offlineDesc = document.getElementById('offlineBannerDesc');
+            if (next.isOnline === false) {
+                if (offlineTitle) offlineTitle.textContent = '인터넷 연결 끊김';
+                if (offlineDesc) offlineDesc.textContent = '현재 오프라인 상태입니다. 네트워크가 복구되면 자동으로 상태를 다시 확인합니다.';
+                if (offlineBanner) offlineBanner.hidden = false;
+                if (!prev || prev.isOnline !== false) {
+                    appendLog('[NET] 인터넷 연결이 끊어졌습니다 (오프라인 상태).', 'error');
+                    showToast('네트워크 연결 끊김', 'wifi_off', '오프라인 상태입니다. 연결 복구 후 재시도하세요.', 'warn');
+                }
+            } else {
+                if (offlineBanner) offlineBanner.hidden = true;
+                if (prev && prev.isOnline === false) {
+                    appendLog(`[NET] 네트워크 연결 복구됨 (${next.summaryText || next.transport || 'ONLINE'})`, 'success');
+                    showToast('네트워크 복구됨', 'wifi', next.summaryText || '인터넷 연결이 복구되었습니다.', 'success');
+                    if (!window._isExecutingBatch && !isExecutionBusy?.() && window.AndroidBridge?.pingServerNative && serverConfig?.baseUrl) {
+                        try { window.AndroidBridge.pingServerNative(serverConfig.baseUrl); } catch (_) {}
+                    }
+                } else if (prev && prev.transport && next.transport && prev.transport !== next.transport) {
+                    appendLog(`[NET] 네트워크 전환 감지 (${prev.transport} → ${next.transport})`, 'system');
+                }
+            }
+            window.syncFolioConsole?.();
+        } catch (_) {}
+    };
+
+    if (typeof window !== 'undefined' && !window._tecoNetListenerBound) {
+        window._tecoNetListenerBound = true;
+        window.addEventListener('offline', () => {
+            window.onNetworkStateChanged?.({ isOnline: false, transport: 'OFFLINE', summaryText: '오프라인' });
+        });
+        window.addEventListener('online', () => {
+            if (window.AndroidBridge?.getNetworkStateNative) {
+                try { window.onNetworkStateChanged?.(window.AndroidBridge.getNetworkStateNative()); return; } catch (_) {}
+            }
+            window.onNetworkStateChanged?.({ isOnline: true, transport: 'ONLINE', summaryText: '온라인 복구됨' });
+        });
     }
 
     window.dismissMissedBootBanner = function() {

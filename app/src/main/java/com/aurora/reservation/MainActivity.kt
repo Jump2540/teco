@@ -12,6 +12,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -110,6 +113,43 @@ class MainActivity : AppCompatActivity() {
     private var lastInstallerLaunchMs: Long = 0L
     @Volatile
     private var lastPermissionPromptMs: Long = 0L
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var lastNetworkSnapshotJson: String = ""
+
+    private fun pushNetworkStateToJs(force: Boolean = false) {
+        val snap = runCatching {
+            AndroidRuntimePolicy.inspectNetworkState(this).toJson().toString()
+        }.getOrNull() ?: return
+        if (!force && snap == lastNetworkSnapshotJson) return
+        lastNetworkSnapshotJson = snap
+        if (isPageLoaded) {
+            evalJs("onNetworkStateChanged", snap)
+        }
+    }
+
+    private fun registerNetworkMonitor() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                pushNetworkStateToJs()
+            }
+
+            override fun onLost(network: Network) {
+                pushNetworkStateToJs()
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                pushNetworkStateToJs()
+            }
+        }
+        connectivityCallback = cb
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(cb)
+            }
+        }
+    }
 
     private fun resolvePendingVerifiedApk(): File? {
         val inMem = pendingVerifiedApk
@@ -186,6 +226,7 @@ class MainActivity : AppCompatActivity() {
 
         webView = findViewById(R.id.webView)
         configureWebView()
+        registerNetworkMonitor()
 
         pendingReportJson = savedInstanceState?.getString(STATE_PENDING_REPORT_JSON)
         handleIntentReport(intent)
@@ -270,6 +311,13 @@ class MainActivity : AppCompatActivity() {
         if (instanceRef?.get() === this) {
             instanceRef = null
         }
+        connectivityCallback?.let { cb ->
+            runCatching {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        connectivityCallback = null
         activeBatchCancelFlags.values.forEach { it.set(true) }
         activeBatchCancelFlags.clear()
         ioExecutor.shutdownNow()
@@ -336,6 +384,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 isPageLoaded = true
+                pushNetworkStateToJs(force = true)
                 if (isWebViewRecreatedOnCrash) {
                     isWebViewRecreatedOnCrash = false
                     evalJs("appendLog", "[RECOVERY] WebView 렌더러 프로세스가 자동 복구되었습니다.", "system")
@@ -629,29 +678,33 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun loginNative(accountId: String, idVal: String, pwVal: String) {
             ioExecutor.execute {
-                val vaultKey = CredentialVault.normalizeAccountId(accountId)
-                val cleanUserId = idVal.trim()
-                val effectivePw = pwVal.ifBlank {
-                    vault.getCredentials(vaultKey)?.userPw
-                        ?: vault.getCredentials(accountId)?.userPw.orEmpty()
-                }
+                try {
+                    val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                    val cleanUserId = idVal.trim()
+                    val effectivePw = pwVal.ifBlank {
+                        vault.getCredentials(vaultKey)?.userPw
+                            ?: vault.getCredentials(accountId)?.userPw.orEmpty()
+                    }
 
-                val endpoints = endpointRepo.load()
-                val res = httpClient.login(endpoints, cleanUserId, effectivePw)
-                if (res.success) {
-                    // Only overwrite Vault password/userId after verifying credentials succeeded on server
-                    vault.saveCredentials(
-                        accountId = vaultKey,
-                        userPw = effectivePw.ifBlank { null },
-                        phpsessid = res.phpsessid,
-                        uniqid = res.uniqid,
-                        userId = cleanUserId.ifBlank { null }
-                    )
-                    val maskedPhp = CredentialVault.maskToken(res.phpsessid)
-                    val maskedUniq = CredentialVault.maskToken(res.uniqid)
-                    evalJs("onAutoLoginResult", accountId, true, maskedPhp, maskedUniq, "")
-                } else {
-                    evalJs("onAutoLoginResult", accountId, false, "", "", res.message)
+                    val endpoints = endpointRepo.load()
+                    val res = httpClient.login(endpoints, cleanUserId, effectivePw)
+                    if (res.success) {
+                        // Only overwrite Vault password/userId after verifying credentials succeeded on server
+                        vault.saveCredentials(
+                            accountId = vaultKey,
+                            userPw = effectivePw.ifBlank { null },
+                            phpsessid = res.phpsessid,
+                            uniqid = res.uniqid,
+                            userId = cleanUserId.ifBlank { null }
+                        )
+                        val maskedPhp = CredentialVault.maskToken(res.phpsessid)
+                        val maskedUniq = CredentialVault.maskToken(res.uniqid)
+                        evalJs("onAutoLoginResult", accountId, true, maskedPhp, maskedUniq, "")
+                    } else {
+                        evalJs("onAutoLoginResult", accountId, false, "", "", res.message)
+                    }
+                } catch (t: Throwable) {
+                    evalJs("onAutoLoginResult", accountId, false, "", "", t.message ?: "로그인 처리 오류")
                 }
             }
         }
@@ -659,28 +712,40 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun fetchReservationsNative(accountId: String, phpsessid: String, uniqid: String) {
             ioExecutor.execute {
-                val vaultKey = CredentialVault.normalizeAccountId(accountId)
-                val secrets = vault.getCredentials(vaultKey)
-                if (phpsessid.isNotBlank() && secrets?.hasValidCookies() != true) {
-                    vault.updateCookies(vaultKey, phpsessid, uniqid)
-                }
+                try {
+                    val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                    val secrets = vault.getCredentials(vaultKey)
+                    if (phpsessid.isNotBlank() && secrets?.hasValidCookies() != true) {
+                        vault.updateCookies(vaultKey, phpsessid, uniqid)
+                    }
 
-                val endpoints = endpointRepo.load()
-                val res = httpClient.fetchReservationsWithAutoRelogin(
-                    endpoints = endpoints,
-                    vault = vault,
-                    accountId = vaultKey,
-                    fallbackPhp = phpsessid,
-                    fallbackUniq = uniqid
-                )
-                if (res.success) {
-                    val b64 = Base64.encodeToString(
-                        res.html.toByteArray(StandardCharsets.UTF_8),
+                    val endpoints = endpointRepo.load()
+                    val res = httpClient.fetchReservationsWithAutoRelogin(
+                        endpoints = endpoints,
+                        vault = vault,
+                        accountId = vaultKey,
+                        fallbackPhp = phpsessid,
+                        fallbackUniq = uniqid
+                    )
+                    if (res.success) {
+                        val b64 = Base64.encodeToString(
+                            res.html.toByteArray(StandardCharsets.UTF_8),
+                            Base64.NO_WRAP
+                        )
+                        evalJs("onReservationFetchResult", accountId, true, b64)
+                    } else {
+                        val errB64 = Base64.encodeToString(
+                            res.message.toByteArray(StandardCharsets.UTF_8),
+                            Base64.NO_WRAP
+                        )
+                        evalJs("onReservationFetchResult", accountId, false, errB64)
+                    }
+                } catch (t: Throwable) {
+                    val errB64 = Base64.encodeToString(
+                        (t.message ?: "예약 조회 예외").toByteArray(StandardCharsets.UTF_8),
                         Base64.NO_WRAP
                     )
-                    evalJs("onReservationFetchResult", accountId, true, b64)
-                } else {
-                    evalJs("onReservationFetchResult", accountId, false, res.message)
+                    evalJs("onReservationFetchResult", accountId, false, errB64)
                 }
             }
         }
@@ -688,17 +753,21 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun cancelReservationNative(accountId: String, deleteUrlPath: String, php: String, uniq: String) {
             ioExecutor.execute {
-                val vaultKey = CredentialVault.normalizeAccountId(accountId)
-                val endpoints = endpointRepo.load()
-                val res = httpClient.cancelReservationWithAutoRelogin(
-                    endpoints = endpoints,
-                    vault = vault,
-                    accountId = vaultKey,
-                    deleteUrlPath = deleteUrlPath,
-                    fallbackPhp = php,
-                    fallbackUniq = uniq
-                )
-                evalJs("onCancelResult", accountId, res.success, res.message)
+                try {
+                    val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                    val endpoints = endpointRepo.load()
+                    val res = httpClient.cancelReservationWithAutoRelogin(
+                        endpoints = endpoints,
+                        vault = vault,
+                        accountId = vaultKey,
+                        deleteUrlPath = deleteUrlPath,
+                        fallbackPhp = php,
+                        fallbackUniq = uniq
+                    )
+                    evalJs("onCancelResult", accountId, res.success, res.message)
+                } catch (t: Throwable) {
+                    evalJs("onCancelResult", accountId, false, t.message ?: "취소 요청 처리 오류")
+                }
             }
         }
 
@@ -716,52 +785,70 @@ class MainActivity : AppCompatActivity() {
             totalAttempts: Int
         ) {
             ioExecutor.execute {
-                val endpoints = endpointRepo.load()
-                val effectiveTargetUrl = runCatching {
-                    endpoints.resolveSameHostPath(targetUrl.ifBlank { endpoints.saveUrl })
-                }.getOrDefault(endpoints.saveUrl)
+                try {
+                    val endpoints = endpointRepo.load()
+                    val effectiveTargetUrl = runCatching {
+                        endpoints.resolveSameHostPath(targetUrl.ifBlank { endpoints.saveUrl })
+                    }.getOrDefault(endpoints.saveUrl)
 
-                val origin = runCatching {
-                    val u = Uri.parse(effectiveTargetUrl)
-                    "${u.scheme}://${u.host}${if (u.port != -1) ":${u.port}" else ""}"
-                }.getOrDefault(endpoints.baseUrl)
+                    val origin = runCatching {
+                        val u = Uri.parse(effectiveTargetUrl)
+                        "${u.scheme}://${u.host}${if (u.port != -1) ":${u.port}" else ""}"
+                    }.getOrDefault(endpoints.baseUrl)
 
-                val res = httpClient.sendReservationWithAutoRelogin(
-                    endpoints = endpoints,
-                    vault = vault,
-                    accountId = accountId,
-                    targetUrl = effectiveTargetUrl,
-                    originUrl = origin,
-                    courtNumber = court,
-                    dateStr = date,
-                    time1 = time1,
-                    time2 = time2,
-                    allowRelogin = true
-                )
+                    val res = httpClient.sendReservationWithAutoRelogin(
+                        endpoints = endpoints,
+                        vault = vault,
+                        accountId = accountId,
+                        targetUrl = effectiveTargetUrl,
+                        originUrl = origin,
+                        courtNumber = court,
+                        dateStr = date,
+                        time1 = time1,
+                        time2 = time2,
+                        allowRelogin = true
+                    )
 
-                val label = displayName.ifBlank { court }
-                val prefix = if (res.isSuccess) "[OK]" else "[FAIL]"
-                val level = if (res.isSuccess) "success" else "error"
-                evalJs(
-                    "appendLog",
-                    "$prefix ($attempt/$totalAttempts) $label ($court) — ${res.message} [${res.latencyMs}ms]",
-                    level
-                )
-                evalJs(
-                    "onSendReservationResult",
-                    requestId,
-                    res.isSuccess,
-                    res.statusCode,
-                    res.message,
-                    attempt,
-                    totalAttempts,
-                    res.latencyMs,
-                    res.isSlotUnavailable,
-                    res.isEarlyWindow,
-                    res.isSessionExpired,
-                    res.isPermanentReject,
-                    res.isAmbiguousOutcome
-                )
+                    val label = displayName.ifBlank { court }
+                    val prefix = if (res.isSuccess) "[OK]" else "[FAIL]"
+                    val level = if (res.isSuccess) "success" else "error"
+                    evalJs(
+                        "appendLog",
+                        "$prefix ($attempt/$totalAttempts) $label ($court) — ${res.message} [${res.latencyMs}ms]",
+                        level
+                    )
+                    evalJs(
+                        "onSendReservationResult",
+                        requestId,
+                        res.isSuccess,
+                        res.statusCode,
+                        res.message,
+                        attempt,
+                        totalAttempts,
+                        res.latencyMs,
+                        res.isSlotUnavailable,
+                        res.isEarlyWindow,
+                        res.isSessionExpired,
+                        res.isPermanentReject,
+                        res.isAmbiguousOutcome
+                    )
+                } catch (t: Throwable) {
+                    evalJs(
+                        "onSendReservationResult",
+                        requestId,
+                        false,
+                        -1,
+                        t.message ?: "전송 스레드 예외",
+                        attempt,
+                        totalAttempts,
+                        0L,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false
+                    )
+                }
             }
         }
 
@@ -775,31 +862,47 @@ class MainActivity : AppCompatActivity() {
             time2: String
         ) {
             ioExecutor.execute {
-                val endpoints = endpointRepo.load()
-                val verify = httpClient.verifyBookingOnServerWithAutoRelogin(
-                    endpoints = endpoints,
-                    vault = vault,
-                    accountId = CredentialVault.normalizeAccountId(accountId),
-                    targetDateStr = dateStr,
-                    targetCourt = court,
-                    targetTime1 = time1,
-                    targetTime2 = time2
-                )
-                evalJs("onBookingVerifyResult", requestId, verify.toJson().toString())
+                try {
+                    val endpoints = endpointRepo.load()
+                    val verify = httpClient.verifyBookingOnServerWithAutoRelogin(
+                        endpoints = endpoints,
+                        vault = vault,
+                        accountId = CredentialVault.normalizeAccountId(accountId),
+                        targetDateStr = dateStr,
+                        targetCourt = court,
+                        targetTime1 = time1,
+                        targetTime2 = time2
+                    )
+                    evalJs("onBookingVerifyResult", requestId, verify.toJson().toString())
+                } catch (t: Throwable) {
+                    evalJs(
+                        "onBookingVerifyResult",
+                        requestId,
+                        BookingVerificationResult("UNVERIFIED", false, 0L, "", 0, t.message ?: "조회 오류").toJson().toString()
+                    )
+                }
             }
         }
 
         @JavascriptInterface
         fun fetchDateSlotAvailabilityNative(requestId: String, accountId: String, dateStr: String) {
             ioExecutor.execute {
-                val vaultKey = CredentialVault.normalizeAccountId(accountId)
-                val res = httpClient.fetchDateSlotAvailabilityWithAutoRelogin(
-                    endpoints = endpointRepo.load(),
-                    vault = vault,
-                    accountId = vaultKey,
-                    dateStr = dateStr
-                )
-                evalJs("onDateAvailabilityResult", requestId, res.toJson().toString())
+                try {
+                    val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                    val res = httpClient.fetchDateSlotAvailabilityWithAutoRelogin(
+                        endpoints = endpointRepo.load(),
+                        vault = vault,
+                        accountId = vaultKey,
+                        dateStr = dateStr
+                    )
+                    evalJs("onDateAvailabilityResult", requestId, res.toJson().toString())
+                } catch (t: Throwable) {
+                    evalJs(
+                        "onDateAvailabilityResult",
+                        requestId,
+                        AvailableSlotsResult(false, dateStr, "ERROR", emptyMap(), 0, 0L, t.message ?: "조회 예외").toJson().toString()
+                    )
+                }
             }
         }
 
@@ -830,19 +933,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getNetworkStateNative(): String {
+            return runCatching {
+                AndroidRuntimePolicy.inspectNetworkState(this@MainActivity).toJson().toString()
+            }.getOrDefault("{\"isOnline\":true,\"transport\":\"UNKNOWN\",\"summaryText\":\"\"}")
+        }
+
+        @JavascriptInterface
         fun pingServerNative(rawBaseUrl: String) {
             ioExecutor.execute {
-                val current = endpointRepo.load()
-                val overrideEndpoints = runCatching {
-                    val base = ServerEndpointConfig.normalizeEndpointUrl(rawBaseUrl, current.baseUrl)
-                    current.copy(baseUrl = base, scheduleUrl = "$base/m/sub01_07_01.html")
-                }.getOrDefault(current)
+                try {
+                    val current = endpointRepo.load()
+                    val overrideEndpoints = runCatching {
+                        val base = ServerEndpointConfig.normalizeEndpointUrl(rawBaseUrl, current.baseUrl)
+                        current.copy(baseUrl = base, scheduleUrl = "$base/m/sub01_07_01.html")
+                    }.getOrDefault(current)
 
-                val ping = httpClient.calibrateServerClock(overrideEndpoints)
-                if (ping.success && ping.serverDateEpochMs > 0L) {
-                    endpointRepo.updateClockSkew(ping.clockSkewMs, ping.clockUncertaintyMs)
+                    val ping = httpClient.calibrateServerClock(overrideEndpoints)
+                    if (ping.success && ping.serverDateEpochMs > 0L) {
+                        endpointRepo.updateClockSkew(ping.clockSkewMs, ping.clockUncertaintyMs)
+                    }
+                    evalJs("onServerPingResult", ping.toJson().toString())
+                } catch (t: Throwable) {
+                    evalJs(
+                        "onServerPingResult",
+                        PingResult(false, rawBaseUrl, -1, 0L, 0L, 0L, t.message ?: "서버 핑 오류").toJson().toString()
+                    )
                 }
-                evalJs("onServerPingResult", ping.toJson().toString())
             }
         }
 
@@ -892,22 +1009,34 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun detectServerEndpointsNative(baseUrl: String): String {
-            val result = endpointDetector.detect(baseUrl)
-            if (result.success) {
-                val existing = endpointRepo.load()
-                val nowEpoch = System.currentTimeMillis()
-                endpointRepo.save(
-                    existing.copy(
-                        baseUrl = result.baseUrl,
-                        saveUrl = result.saveUrl,
-                        scheduleUrl = result.scheduleUrl,
-                        lastDetectedTime = result.detectedAt,
-                        lastDetectedEpochMs = nowEpoch
+            return runCatching {
+                val result = endpointDetector.detect(baseUrl)
+                if (result.success) {
+                    val existing = endpointRepo.load()
+                    val nowEpoch = System.currentTimeMillis()
+                    endpointRepo.save(
+                        existing.copy(
+                            baseUrl = result.baseUrl,
+                            saveUrl = result.saveUrl,
+                            scheduleUrl = result.scheduleUrl,
+                            lastDetectedTime = result.detectedAt,
+                            lastDetectedEpochMs = nowEpoch
+                        )
                     )
-                )
-                endpointRepo.updateLastDetectedTime(result.detectedAt, nowEpoch)
+                    endpointRepo.updateLastDetectedTime(result.detectedAt, nowEpoch)
+                }
+                result.toJson().toString()
+            }.getOrElse { e ->
+                ServerEndpointDetector.DetectResult(
+                    success = false,
+                    baseUrl = baseUrl,
+                    saveUrl = "",
+                    scheduleUrl = "",
+                    latencyMs = 0L,
+                    responseCode = -1,
+                    message = e.message ?: "서버 엔드포인트 탐지 예외"
+                ).toJson().toString()
             }
-            return result.toJson().toString()
         }
 
         @JavascriptInterface
@@ -921,7 +1050,7 @@ class MainActivity : AppCompatActivity() {
                 StellaReservationService.getPrefs(this@MainActivity)
                     .edit()
                     .putString(StellaReservationService.KEY_AGENT_CONFIG_JSON, cleanJson)
-                    .apply()
+                    .commit()
                 true
             }.getOrDefault(false)
         }

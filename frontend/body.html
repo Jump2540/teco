@@ -127,6 +127,15 @@
     <button type="button" class="btn btn-tonal btn-sm" onclick="dismissMissedBootBanner()">확인</button>
 </div>
 
+<!-- NETWORK OFFLINE BANNER (#offlineBanner) -->
+<div id="offlineBanner" class="missed-boot-banner is-offline" hidden role="status">
+    <div>
+        <b id="offlineBannerTitle">인터넷 연결 끊김</b>
+        <small id="offlineBannerDesc">현재 오프라인 상태입니다. 네트워크가 복구되면 자동으로 상태를 다시 확인합니다.</small>
+    </div>
+    <button type="button" class="btn btn-tonal btn-sm" onclick="dismissOfflineBanner()">확인</button>
+</div>
+
 <!-- TAB 1: Dashboard Overview (운영 현황) -->
 <section class="tab ax-page" id="tab-dash">
     <div class="ax-heading">

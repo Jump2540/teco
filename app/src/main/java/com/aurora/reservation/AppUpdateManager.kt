@@ -63,7 +63,11 @@ data class AppUpdateConfig(
             existing: AppUpdateConfig = AppUpdateConfig(),
             allowLoopbackHttp: Boolean = false
         ): AppUpdateConfig {
-            val obj = JSONObject(rawJson)
+            val trimmed = rawJson.trimStart()
+        require(trimmed.startsWith("{")) {
+            "매니페스트 응답이 올바른 JSON 객체 형식이 아닙니다."
+        }
+        val obj = JSONObject(rawJson)
             val modeRaw = obj.optString("sourceMode", existing.sourceMode).trim().uppercase()
             val mode = if (modeRaw == SOURCE_CUSTOM_MANIFEST) SOURCE_CUSTOM_MANIFEST else SOURCE_GITHUB_RELEASES
 
@@ -309,6 +313,10 @@ object AppUpdateParser {
         allowLoopbackHttp: Boolean = false,
         sourceLabel: String = "커스텀 매니페스트"
     ): AppUpdateManifest {
+        val trimmed = rawJson.trimStart()
+        require(trimmed.startsWith("{")) {
+            "매니페스트 응답이 올바른 JSON 객체 형식이 아닙니다."
+        }
         val obj = JSONObject(rawJson)
         val versionCode = obj.optInt("versionCode", obj.optInt("buildNumber", 0))
         val versionNameRaw = obj.optString("versionName", obj.optString("version", ""))
@@ -396,6 +404,10 @@ object AppUpdateParser {
         repoLabel: String = AppUpdateConfig.DEFAULT_GITHUB_REPO,
         allowLoopbackHttp: Boolean = false
     ): AppUpdateManifest {
+        val trimmed = releaseJson.trimStart()
+        require(trimmed.startsWith("{")) {
+            "릴리스 정보 응답이 올바른 JSON 형식이 아닙니다."
+        }
         val obj = JSONObject(releaseJson)
         if (obj.optBoolean("draft", false)) {
             throw IllegalStateException("아직 초안(draft) 릴리스만 존재합니다.")
@@ -520,6 +532,16 @@ class AppUpdateHttpClient(
                 errorMessage = "",
                 checkedAtEpochMs = System.currentTimeMillis()
             )
+        } catch (e: org.json.JSONException) {
+            AppUpdateCheckResult(
+                success = false,
+                hasUpdate = false,
+                manual = manual,
+                currentVersionName = currentVersionName,
+                currentVersionCode = currentVersionCode,
+                errorMessage = "업데이트 JSON 파싱 실패 (손상된 응답 데이터)",
+                checkedAtEpochMs = System.currentTimeMillis()
+            )
         } catch (e: Exception) {
             AppUpdateCheckResult(
                 success = false,
@@ -527,7 +549,11 @@ class AppUpdateHttpClient(
                 manual = manual,
                 currentVersionName = currentVersionName,
                 currentVersionCode = currentVersionCode,
-                errorMessage = e.message ?: "업데이트 확인 중 오류가 발생했습니다.",
+                errorMessage = if (e is IllegalStateException || e is IllegalArgumentException || e is SecurityException) {
+                    e.message ?: "업데이트 확인 중 오류가 발생했습니다."
+                } else {
+                    DbgtaHttpClient.classifyNetworkException(e, afterBodySent = false)
+                },
                 checkedAtEpochMs = System.currentTimeMillis()
             )
         }
@@ -679,8 +705,8 @@ class AppUpdateHttpClient(
                     continue
                 }
                 if (code !in 200..299) {
-                    val hint = if (code == 404) " (릴리스 또는 매니페스트 없음)" else if (code == 403) " (요청 제한 또는 권한 거부)" else ""
-                    throw IllegalStateException("업데이트 확인 응답 오류: HTTP $code$hint")
+                    val hint = if (code == 404) " (릴리스 또는 매니페스트 없음)" else if (code == 403 || code == 429) " (요청 제한 또는 권한 거부)" else ""
+                    throw IllegalStateException("업데이트 확인 응답 오류: ${DbgtaHttpClient.classifyHttpStatusMessage(code)}$hint")
                 }
                 val out = ByteArrayOutputStream()
                 conn.inputStream.use { input ->
@@ -770,7 +796,7 @@ class PrefsUpdateConfigRepository(private val prefs: SharedPreferences) {
             .putBoolean(KEY_AUTO_CHECK, config.autoCheckEnabled)
             .putLong(KEY_LAST_CHECK_MS, config.lastCheckEpochMs)
             .putInt(KEY_IGNORED_VERSION_CODE, config.ignoredVersionCode)
-            .apply()
+            .commit()
     }
 
     fun markChecked(epochMs: Long = System.currentTimeMillis()) {
@@ -778,7 +804,7 @@ class PrefsUpdateConfigRepository(private val prefs: SharedPreferences) {
     }
 
     fun setIgnoredVersionCode(versionCode: Int) {
-        prefs.edit().putInt(KEY_IGNORED_VERSION_CODE, versionCode).apply()
+        prefs.edit().putInt(KEY_IGNORED_VERSION_CODE, versionCode).commit()
     }
 
     fun savePendingApk(apkPath: String, expectedSha256: String, awaitUnknownSourcesPermission: Boolean = false) {
@@ -786,7 +812,7 @@ class PrefsUpdateConfigRepository(private val prefs: SharedPreferences) {
             .putString(KEY_PENDING_APK_PATH, apkPath)
             .putString(KEY_PENDING_APK_SHA256, expectedSha256)
             .putBoolean(KEY_AWAIT_INSTALL_PERM, awaitUnknownSourcesPermission)
-            .apply()
+            .commit()
     }
 
     fun getPendingApk(): Triple<String, String, Boolean> {
@@ -801,7 +827,7 @@ class PrefsUpdateConfigRepository(private val prefs: SharedPreferences) {
             .remove(KEY_PENDING_APK_PATH)
             .remove(KEY_PENDING_APK_SHA256)
             .remove(KEY_AWAIT_INSTALL_PERM)
-            .apply()
+            .commit()
     }
 
     companion object {

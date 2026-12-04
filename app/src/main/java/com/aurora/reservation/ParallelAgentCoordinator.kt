@@ -359,14 +359,17 @@ internal class ParallelAgentCoordinator(
             if (remaining.isEmpty()) break
 
             if (attempt < safeRetry && !cancelFlag.get()) {
-                val hasFastRetryTrigger = remaining.any { st ->
+                val maxRetryAfterMs = remaining.maxOfOrNull { it.lastResult?.retryAfterMs ?: 0L } ?: 0L
+                val hasRateLimit = remaining.any { it.lastResult?.isRateLimited == true || it.lastResult?.statusCode == 503 }
+                val hasFastRetryTrigger = !hasRateLimit && remaining.any { st ->
                     val r = st.lastResult
                     r != null && !r.isAmbiguousOutcome && (r.isEarlyWindow || r.statusCode == -1)
                 }
-                val delayMs = if (hasFastRetryTrigger) {
-                    ReservationBatchRunner.EARLY_BURST_RETRY_MS
-                } else {
-                    ReservationBatchRunner.STANDARD_RETRY_MS
+                val delayMs = when {
+                    maxRetryAfterMs > 0L -> maxRetryAfterMs.coerceIn(500L, 10_000L)
+                    hasRateLimit -> 1_500L
+                    hasFastRetryTrigger -> ReservationBatchRunner.EARLY_BURST_RETRY_MS
+                    else -> ReservationBatchRunner.STANDARD_RETRY_MS
                 }
                 sleepInterruptibly(delayMs, cancelFlag)
             }
