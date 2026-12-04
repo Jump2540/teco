@@ -2515,6 +2515,104 @@ test('UI/UX polish: settings fallback, folder filter sync, refresh double-tap gu
     assert.ok(scrollPositions.includes(340), 'Returning to Tasks tab must restore previous scrollY=340');
 });
 
+test('Performance optimization: bulk vault IPC batching, background timer throttling, O(N+M) scaling, and v1.3 fallback work', async () => {
+    let singleVaultCalls = 0;
+    let bulkVaultCalls = 0;
+    let pingCalls = 0;
+    let detectCalls = 0;
+
+    const bulkAccs = [];
+    const bulkTasks = [];
+    for (let i = 0; i < 60; i++) {
+        const id = `perf_acc_${i}`;
+        bulkAccs.push({ id, name: `성능계정_${i}`, userId: `perf_u_${i}`, hasPassword: true, hasSession: true, maskedSession: 'ab••••', sessionStatus: 'VALID' });
+        bulkTasks.push({
+            id: `perf_task_${i}`, accountId: id, userId: `perf_u_${i}`, name: `성능작업_${i}`,
+            folder: `그룹_${i % 6}`, court: `${(i % 4) + 1}코트`, date: '2099-12-20', time1: '10 ~ 11', time2: '선택안함',
+            hasPassword: true, hasSession: true, enabled: i % 2 === 0
+        });
+    }
+
+    const { ctx } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify(bulkAccs),
+            aurora_accounts: JSON.stringify(bulkTasks),
+            aurora_server_config: JSON.stringify({
+                baseUrl: 'https://dbgta.or.kr',
+                saveUrl: 'https://dbgta.or.kr/m/sub01_07_01_save.php',
+                scheduleUrl: 'https://dbgta.or.kr/m/sub01_07_01.html',
+                autoDetect: true,
+                lastDetectedEpochMs: 0
+            })
+        },
+        {
+            getAccountCredentialStatusNative: () => {
+                singleVaultCalls += 1;
+                return JSON.stringify({ hasPassword: true, hasSession: true, maskedSession: 'ab••••' });
+            },
+            getAllAccountCredentialStatusesNative: (idsJson) => {
+                bulkVaultCalls += 1;
+                const map = {};
+                JSON.parse(idsJson || '[]').forEach(id => {
+                    map[id] = { hasPassword: true, hasSession: true, maskedSession: 'ab••••' };
+                });
+                return JSON.stringify(map);
+            },
+            pingServerNative: () => { pingCalls += 1; },
+            detectServerEndpointsNative: (baseUrl) => {
+                detectCalls += 1;
+                return JSON.stringify({ success: true, baseUrl, saveUrl: `${baseUrl}/m/sub01_07_01_save.php`, scheduleUrl: `${baseUrl}/m/sub01_07_01.html`, latencyMs: 10, responseCode: 200, detectedAt: '2026-12-05 08:20:00' });
+            }
+        }
+    );
+
+    // 1. Batch IPC pre-fetch avoids N individual Keystore IPC calls across renders
+    assert.equal(bulkVaultCalls, 1, 'Startup must fetch vault statuses in 1 batch IPC call');
+    assert.equal(singleVaultCalls, 0, 'Cached batch statuses should skip per-account synchronous IPC during render');
+    ctx.renderRegisteredAccounts(true);
+    assert.equal(singleVaultCalls, 0);
+
+    // 2. Fallback version displays v1.3 (build 4)
+    ctx.window.syncAppUpdateUI();
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.3');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 4');
+
+    // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
+    const rows = ctx.window.getExecutionSessionRows();
+    assert.equal(rows.length, 60);
+    assert.ok(rows.every(r => r.tasks.length === 1 && r.tasks[0].t.accountId === r.a.id));
+
+    // 4. Rapid scheduler arm/cancel throttles automatic pingServerNative and preserves clean state
+    ctx.document.getElementById('targetTime').value = '23:59:59';
+    const schedBtn = ctx.document.getElementById('schedBtn');
+    for (let k = 0; k < 5; k++) {
+        ctx.toggleTimerReservation(schedBtn);
+        ctx.toggleTimerReservation(schedBtn);
+    }
+    assert.equal(pingCalls, 1, 'Repeated rapid scheduler toggling within 30s must coalesce automatic pings');
+    assert.equal(detectCalls, 1, 'Fresh detection after first arm must skip duplicate endpoint probes');
+
+    // 5. Hidden background state coarsens countdown polling (>1000ms instead of 250ms) and stops header clock
+    const scheduledDelays = [];
+    const origSetTimeout = ctx.setTimeout;
+    ctx.setTimeout = (fn, delay = 0, ...args) => {
+        scheduledDelays.push(Number(delay));
+        return origSetTimeout(fn, delay, ...args);
+    };
+    try {
+        ctx.document.visibilityState = 'hidden';
+        ctx.window.onAppPaused();
+        ctx.document.getElementById('targetTime').value = '23:59:59';
+        ctx.toggleTimerReservation(schedBtn); // arm while hidden & far from target
+        const maxCountdownDelay = Math.max(...scheduledDelays);
+        assert.ok(maxCountdownDelay >= 1000, `Expected hidden far-future scheduler tick >=1000ms, got ${maxCountdownDelay}`);
+        ctx.toggleTimerReservation(schedBtn); // disarm cleanly
+    } finally {
+        ctx.document.visibilityState = 'visible';
+        ctx.setTimeout = origSetTimeout;
+    }
+});
+
 
 
 

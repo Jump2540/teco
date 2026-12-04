@@ -160,4 +160,49 @@ class CredentialVaultTest {
         assertEquals("pw_ok", saved!!.userPw)
         assertEquals("php_ok", saved.phpsessid)
     }
+
+    @Test
+    fun `status cache stays coherent on direct store writes, delete evicts cache, and bulk status query batches accounts`() {
+        var decryptCount = 0
+        val baseCipher = JvmAesGcmCipher()
+        val countingCipher = object : SecretCipher {
+            override fun encrypt(plainText: String): String = baseCipher.encrypt(plainText)
+            override fun decrypt(cipherPayload: String): String {
+                decryptCount++
+                return baseCipher.decrypt(cipherPayload)
+            }
+        }
+        val store = MemoryVaultStore()
+        val vault = CredentialVault(store, countingCipher)
+
+        vault.saveCredentials("acc_1", "pw1", "php_11111111", "u1", "user1")
+        vault.saveCredentials("acc_2", "", "php_22222222", "u2", "user2")
+        val afterSaveDecrypts = decryptCount
+
+        // Repeated getStatus calls with unchanged ciphertext must hit cache without re-decrypting
+        repeat(20) {
+            val st1 = vault.getStatus("acc_1")
+            assertTrue(st1.hasPassword)
+            assertTrue(st1.hasSession)
+        }
+        assertEquals(afterSaveDecrypts, decryptCount)
+
+        // Direct store mutation invalidates cache coherence automatically because raw ciphertext differs
+        val anotherVault = CredentialVault(store, baseCipher)
+        anotherVault.updateCookies("acc_2", "php_updated_99", "u2_new")
+        val freshStatus = vault.getStatus("acc_2")
+        assertEquals("php••••99", freshStatus.maskedSession)
+
+        // Bulk status JSON covers multiple IDs accurately
+        val bulk = vault.getBulkStatusesJson("""["acc_1","acc_2","acc_missing"]""")
+        assertTrue(bulk.getJSONObject("acc_1").getBoolean("hasPassword"))
+        assertEquals("php••••99", bulk.getJSONObject("acc_2").getString("maskedSession"))
+        assertFalse(bulk.getJSONObject("acc_missing").getBoolean("hasSession"))
+
+        // Deletion evicts status cache cleanly
+        vault.deleteCredentials("acc_1")
+        val deletedStatus = vault.getStatus("acc_1")
+        assertFalse(deletedStatus.hasPassword)
+        assertFalse(deletedStatus.hasSession)
+    }
 }

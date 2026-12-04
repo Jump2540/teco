@@ -110,14 +110,55 @@
         return copy;
     }
 
-    function refreshNativeVaultStatus(accountId, targetObj) {
+    const _nativeVaultStatusCache = Object.create(null);
+    let _uiStateVersion = 1;
+    function bumpUiStateVersion() {
+        _uiStateVersion = (_uiStateVersion + 1) % 2147483647 || 1;
+        return _uiStateVersion;
+    }
+    window.getUiStateVersion = () => _uiStateVersion;
+    window.bumpUiStateVersion = bumpUiStateVersion;
+
+    function invalidateNativeVaultStatus(accountId) {
+        if (!accountId) {
+            for (const k of Object.keys(_nativeVaultStatusCache)) delete _nativeVaultStatusCache[k];
+            return;
+        }
+        delete _nativeVaultStatusCache[String(accountId)];
+    }
+
+    function applyVaultStatusObj(targetObj, st) {
+        if (!targetObj || !st) return;
+        targetObj.hasPassword = !!st.hasPassword;
+        targetObj.hasSession = !!st.hasSession;
+        targetObj.maskedSession = st.maskedSession || '';
+    }
+
+    function prefetchAllNativeVaultStatuses(accountIds) {
+        if (!window.AndroidBridge?.getAllAccountCredentialStatusesNative) return;
+        try {
+            const uniqueIds = Array.from(new Set((accountIds || []).map(x => String(x || '').trim()).filter(Boolean)));
+            if (!uniqueIds.length) return;
+            const rawMap = JSON.parse(window.AndroidBridge.getAllAccountCredentialStatusesNative(JSON.stringify(uniqueIds)) || '{}');
+            if (!rawMap || typeof rawMap !== 'object') return;
+            for (const id of Object.keys(rawMap)) {
+                _nativeVaultStatusCache[id] = rawMap[id];
+            }
+        } catch (_) {}
+    }
+
+    function refreshNativeVaultStatus(accountId, targetObj, forceRefresh = false) {
         if (!accountId || !targetObj) return;
+        const key = String(accountId);
+        if (!forceRefresh && _nativeVaultStatusCache[key]) {
+            applyVaultStatusObj(targetObj, _nativeVaultStatusCache[key]);
+            return;
+        }
         if (window.AndroidBridge && window.AndroidBridge.getAccountCredentialStatusNative) {
             try {
-                const st = JSON.parse(window.AndroidBridge.getAccountCredentialStatusNative(accountId));
-                targetObj.hasPassword = !!st.hasPassword;
-                targetObj.hasSession = !!st.hasSession;
-                targetObj.maskedSession = st.maskedSession || '';
+                const st = JSON.parse(window.AndroidBridge.getAccountCredentialStatusNative(key));
+                _nativeVaultStatusCache[key] = st;
+                applyVaultStatusObj(targetObj, st);
             } catch (_) {}
         }
     }
@@ -307,6 +348,7 @@
     function saveServerConfigState() {
         try {
             safeSetStorageJson('aurora_server_config', serverConfig);
+            bumpUiStateVersion();
             if (window.AndroidBridge && window.AndroidBridge.setServerEndpointsNative) {
                 window.AndroidBridge.setServerEndpointsNative(
                     serverConfig.saveUrl,
@@ -542,7 +584,16 @@
         appendLog('[SERVER] 서버 주소 설정 기본값(dbgta.or.kr) 복원 완료', 'info');
     }
 
-    async function runServerAutoDetection(showToastMsg = true) {
+    let _detectInFlightPromise = null;
+    let _lastAutoDetectFailAt = 0;
+    let _lastAutoPingAt = 0;
+
+    function runServerAutoDetection(showToastMsg = true) {
+        if (_detectInFlightPromise) return _detectInFlightPromise;
+        if (!showToastMsg && _lastAutoDetectFailAt > 0 && (Date.now() - _lastAutoDetectFailAt) < 15000) {
+            return Promise.resolve();
+        }
+        const run = (async () => {
         const btn = document.getElementById('btnAutoDetectServer');
         const badge = document.getElementById('serverDetectStatusBadge');
         const msgEl = document.getElementById('serverDetectMessage');
@@ -569,7 +620,7 @@
                     result = { success: false, message: e.message };
                 }
             } else {
-                await new Promise(r => setTimeout(r, 500));
+                await new Promise(r => setTimeout(r, showToastMsg ? 350 : 120));
                 result = {
                     success: true,
                     baseUrl: serverConfig.baseUrl,
@@ -609,6 +660,7 @@
             }
             appendLog(`[SERVER] 자동 탐지 완료: ${serverConfig.saveUrl} (${serverConfig.lastLatencyMs}ms)`, 'success');
         } else {
+            _lastAutoDetectFailAt = Date.now();
             if (badge) {
                 badge.textContent = '탐지 실패';
                 badge.style.background = 'rgba(239,68,68,0.14)';
@@ -621,6 +673,12 @@
             }
             appendLog(`[SERVER] 자동 탐지 실패: ${result?.message || '네트워크 오류'}`, 'error');
         }
+        })();
+        _detectInFlightPromise = run;
+        Promise.resolve(run).finally(() => {
+            if (_detectInFlightPromise === run) _detectInFlightPromise = null;
+        });
+        return run;
     }
 
     function getReservationSaveUrl() {
@@ -678,15 +736,26 @@
 
     function syncAllCredentialsToNativeVault() {
         normalizeAndRepairLoadedState();
+        const regById = new Map();
+        const regByUid = new Map();
+        const regByCleanName = new Map();
         registeredAccounts.forEach((acc, idx) => {
             if (!acc.id) acc.id = acc.userId ? `uid_${acc.userId.trim()}` : nextUid(`acc${idx}`);
+            if (acc.id && !regById.has(acc.id)) regById.set(acc.id, acc);
+            const uidLow = (acc.userId || '').trim().toLowerCase();
+            if (uidLow && !regByUid.has(uidLow)) regByUid.set(uidLow, acc);
+            if (!isGenericPlaceholderName(acc.name)) {
+                const cn = cleanAccountName(acc.name);
+                if (cn && !regByCleanName.has(cn)) regByCleanName.set(cn, acc);
+            }
         });
         accountsData.forEach((t, idx) => {
-            const m = registeredAccounts.find(r =>
-                (t.accountId && r.id && t.accountId === r.id) ||
-                (t.userId && r.userId && t.userId.toLowerCase() === r.userId.toLowerCase()) ||
-                (!isGenericPlaceholderName(t.name) && !isGenericPlaceholderName(r.name) && cleanAccountName(t.name) === cleanAccountName(r.name))
-            );
+            const uidLow = (t.userId || '').trim().toLowerCase();
+            const cn = !isGenericPlaceholderName(t.name) ? cleanAccountName(t.name) : '';
+            const m = (t.accountId && regById.get(t.accountId))
+                || (uidLow && regByUid.get(uidLow))
+                || (cn && regByCleanName.get(cn))
+                || null;
             if (m && m.id) {
                 t.accountId = m.id;
                 if (!t.userId && m.userId) t.userId = m.userId;
@@ -716,11 +785,14 @@
                 console.error('Vault migration failed:', e);
             }
         }
+        invalidateNativeVaultStatus();
+        prefetchAllNativeVaultStatuses(registeredAccounts.map(a => a && a.id));
     }
 
     function saveRegisteredAccounts() {
         const cleaned = registeredAccounts.map(scrubSecretFieldsForStorage);
         safeSetStorageJson('aurora_registered_accounts', cleaned);
+        bumpUiStateVersion();
     }
 
     function findRegisteredAccount(idOrIdx) {
@@ -827,15 +899,25 @@
 
     /* === Wave & Gradient Ripple Effect === */
     function triggerWaveAnimation(btn) {
-        if (!btn) return;
-        btn.classList.remove('wave-active');
-        void btn.offsetWidth; // trigger reflow
-        btn.classList.add('wave-active');
-        btn.classList.add('gradient-flash');
-        setTimeout(() => { 
-            btn.classList.remove('wave-active');
-            btn.classList.remove('gradient-flash');
-        }, 1200);
+        if (!btn || document.documentElement?.classList?.contains('motion-lite')) return;
+        const prevRaf = Number(btn.dataset.waveRaf || 0);
+        if (prevRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(prevRaf);
+        const prevTid = Number(btn.dataset.waveTid || 0);
+        if (prevTid) clearTimeout(prevTid);
+        btn.classList.remove('wave-active', 'gradient-flash');
+        const applyClasses = () => {
+            delete btn.dataset.waveRaf;
+            btn.classList.add('wave-active', 'gradient-flash');
+            btn.dataset.waveTid = String(setTimeout(() => {
+                btn.classList.remove('wave-active', 'gradient-flash');
+                delete btn.dataset.waveTid;
+            }, 900));
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            btn.dataset.waveRaf = String(requestAnimationFrame(applyClasses));
+        } else {
+            applyClasses();
+        }
     }
 
     /* === Non-Blocking Status Sink & Inline Controls Feedback (Zero Viewport Overlap) === */
@@ -975,16 +1057,16 @@
         try { window.AndroidBridge?.setSystemThemeNative?.(document.documentElement.classList.contains('dark')); } catch (_) {}
     })();
 
-    /* === Dynamic Alert Clock & Approaching Time Detection === */
+    /* === Dynamic Alert Clock & Approaching Time Detection (1Hz Visibility-Aware) === */
     let _lastClockTimeStr = '';
     let _lastClockClassName = 'hdr-clock';
-    setInterval(() => {
+    let _clockTickTid = null;
+    function syncHeaderClockUI() {
         const now = new Date();
         const clockEl = document.getElementById('clock');
         const execClockEl = document.getElementById('exec-clock');
         if (!clockEl && !execClockEl) return;
         const timeStr = now.toTimeString().split(' ')[0];
-        if (timeStr === _lastClockTimeStr && !isTimerWaiting) return;
         if (timeStr !== _lastClockTimeStr) {
             _lastClockTimeStr = timeStr;
             if (clockEl) clockEl.textContent = timeStr;
@@ -994,13 +1076,12 @@
         const sec = now.getSeconds();
         const min = now.getMinutes();
 
-        // Calculate proximity to on-the-hour (:59:xx) or active scheduler target time
         let minDiff = (59 - min) * 60 + (60 - sec);
         if (min === 59) minDiff = 60 - sec;
         else if (min === 0 && sec === 0) minDiff = 0;
 
         if (isTimerWaiting && scheduledTargetTime) {
-            const diffSec = Math.floor((scheduledTargetTime - Date.now()) / 1000);
+            const diffSec = Math.floor((scheduledTargetTime - now.getTime()) / 1000);
             if (diffSec >= 0 && diffSec <= 60) minDiff = diffSec;
         }
 
@@ -1017,8 +1098,28 @@
         }
         const hubDot = document.getElementById('hub-dot');
         const execDot = document.getElementById('exec-dot');
-        if (hubDot && execDot) execDot.dataset.active = hubDot.dataset.active || 'false';
-    }, 250);
+        if (hubDot && execDot) {
+            const nextAct = hubDot.dataset.active || 'false';
+            if (execDot.dataset.active !== nextAct) execDot.dataset.active = nextAct;
+        }
+    }
+    function stopHeaderClockTimer() {
+        if (_clockTickTid) {
+            clearTimeout(_clockTickTid);
+            _clockTickTid = null;
+        }
+    }
+    function scheduleHeaderClockTimer(immediate = false) {
+        stopHeaderClockTimer();
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (immediate) syncHeaderClockUI();
+        const delayMs = Math.max(200, 1015 - (Date.now() % 1000));
+        _clockTickTid = setTimeout(() => scheduleHeaderClockTimer(true), delayMs);
+    }
+    window.syncHeaderClockUI = syncHeaderClockUI;
+    window.pauseBackgroundUiTimers = stopHeaderClockTimer;
+    window.resumeForegroundUiTimers = () => scheduleHeaderClockTimer(true);
+    scheduleHeaderClockTimer(true);
 
     /* === 3 Smart Presets & Target Time Persistence === */
     function updatePresetChipSelection(mode) {
@@ -1122,6 +1223,7 @@
             const pv = document.getElementById('execTimePageValue');
             if (pv) pv.textContent = ti.value;
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
             window.syncExecOptionsUI?.();
             window.syncUnifiedPickers?.();
             rescheduleArmedTimer('시각 직접 변경');
@@ -1199,6 +1301,7 @@
     function setSchedTarget(targetMode) {
         schedTarget = targetMode === 'sel' ? 'sel' : 'all';
         localStorage.setItem('aurora_sched_target', schedTarget);
+        bumpUiStateVersion();
         const optAll = document.getElementById('opt-target-all');
         const optSel = document.getElementById('opt-target-sel');
         if (optAll) optAll.classList.toggle('selected', schedTarget === 'all');
@@ -1210,6 +1313,7 @@
     function setRetryCount(count) {
         retryCount = Math.max(1, Math.min(20, parseInt(count, 10) || 3));
         localStorage.setItem('aurora_retry_count', String(retryCount));
+        bumpUiStateVersion();
         [1, 3, 5, 10].forEach(n => {
             const el = document.getElementById(`rc-${n}`);
             if (el) el.classList.toggle('selected', retryCount === n);
@@ -1738,7 +1842,7 @@
                 }
 
                 // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.2').trim();
+                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.3').trim();
                 safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
                 ctx.fillStyle = '#d4d4d8';
                 ctx.font = '700 13px "Roboto Mono", sans-serif';
@@ -1956,7 +2060,7 @@
 
                 ctx.fillStyle = '#a1a1aa';
                 ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.2'}`, 74, footerY + 18);
+                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.3'}`, 74, footerY + 18);
 
                 const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
                 ctx.fillStyle = '#71717a';
@@ -2226,7 +2330,7 @@
             profileObj.phpsessid = phpVal || (oldProfile ? oldProfile.phpsessid || '' : '');
             profileObj.uniqid = uniqVal || (oldProfile ? oldProfile.uniqid || '' : '');
         } else {
-            refreshNativeVaultStatus(vaultId, profileObj);
+            refreshNativeVaultStatus(vaultId, profileObj, true);
         }
 
         if (!profileObj.hasSession && window._pendingAccountModalSessionVid === vaultId) {
@@ -2290,6 +2394,7 @@
 
         if (acc.id && window.AndroidBridge && window.AndroidBridge.deleteAccountCredentialsNative) {
             window.AndroidBridge.deleteAccountCredentialsNative(acc.id);
+            invalidateNativeVaultStatus(acc.id);
         }
         linked.forEach(t => {
             t.hasPassword = false;
@@ -2859,6 +2964,7 @@
         const cleaned = accountsData.map(scrubSecretFieldsForStorage);
         safeSetStorageJson('aurora_accounts', cleaned);
         safeSetStorageJson('aurora_custom_folders', customFolders);
+        bumpUiStateVersion();
     }
 
     /* === Render Dashboard === */
@@ -2874,9 +2980,12 @@
         const totalAccsEl = document.getElementById('dash-total-accs');
         if (totalAccsEl) totalAccsEl.textContent = baseAccounts.length;
 
-        // Account status summary metrics
-        const activeBooked = baseAccounts.filter(a => hasActiveReservation(a)).length;
-        const available = baseAccounts.filter(a => getAccountReservationStatus(a) === 'available').length;
+        let activeBooked = 0;
+        let available = 0;
+        baseAccounts.forEach(a => {
+            if (hasActiveReservation(a)) activeBooked++;
+            else if (getAccountReservationStatus(a) === 'available') available++;
+        });
         const recent = baseAccounts.length - activeBooked - available;
 
         const bookedEl = document.getElementById('dash-booked-accs');
@@ -2888,10 +2997,21 @@
         const recentEl = document.getElementById('dash-recent-accs');
         if (recentEl) recentEl.textContent = recent;
 
+        const courtCounts = { '1코트': 0, '2코트': 0, '3코트': 0, '4코트': 0 };
+        const folderCounts = new Map();
+        let activeCount = 0;
+        let warnCount = 0;
+        const refNow = new Date();
+        accountsData.forEach(a => {
+            if (a.enabled !== false) activeCount++;
+            if (getTaskValidationWarnings(a, refNow).some(w => w.level === 'error')) warnCount++;
+            if (courtCounts[a.court] !== undefined) courtCounts[a.court]++;
+            const fname = a.folder || '기본 그룹';
+            folderCounts.set(fname, (folderCounts.get(fname) || 0) + 1);
+        });
+
         const readyEl = document.getElementById('dash-ready-summary');
         if (readyEl) {
-            const activeCount = accountsData.filter(t => t.enabled !== false).length;
-            const warnCount = accountsData.filter(t => getTaskValidationWarnings(t).some(w => w.level === 'error')).length;
             if (isTimerWaiting && scheduledTargetTime) {
                 const dt = new Date(scheduledTargetTime);
                 const tStr = `${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}:${String(dt.getSeconds()).padStart(2,'0')}`;
@@ -2905,39 +3025,32 @@
             }
         }
 
-        // Court distribution
-        const courtCounts = { '1코트': 0, '2코트': 0, '3코트': 0, '4코트': 0 };
-        accountsData.forEach(a => {
-            if (courtCounts[a.court] !== undefined) courtCounts[a.court]++;
-        });
-
         const courtBarsContainer = document.getElementById('dash-court-bars');
         if (courtBarsContainer) {
-            courtBarsContainer.innerHTML = '';
             const maxCourt = Math.max(...Object.values(courtCounts), 1);
-
-            ['1코트', '2코트', '3코트', '4코트'].forEach(court => {
+            const courtHtml = ['1코트', '2코트', '3코트', '4코트'].map(court => {
                 const count = courtCounts[court];
                 const pct = Math.round((count / maxCourt) * 100);
-                courtBarsContainer.innerHTML += `
+                return `
                 <div class="dist-row">
                     <span style="width:45px;font-weight:500;">${court}</span>
                     <div class="dist-track"><div class="dist-bar" style="width:${pct}%;"></div></div>
                     <span style="width:30px;text-align:right;font-family:'Roboto Mono';font-weight:600;">${count}건</span>
                 </div>`;
-            });
+            }).join('');
+            if (courtBarsContainer.dataset?.sig !== courtHtml) {
+                courtBarsContainer.innerHTML = courtHtml;
+                if (courtBarsContainer.dataset) courtBarsContainer.dataset.sig = courtHtml;
+            }
         }
 
-        // Folder summary (compact 2-column grid)
         const folderSumContainer = document.getElementById('dash-folder-summary');
         if (folderSumContainer) {
-            folderSumContainer.innerHTML = '';
-            if (!allFolders.length) {
-                folderSumContainer.innerHTML = '<div style="grid-column:1/-1;font-size:11.5px;color:var(--md-on-surface-variant);text-align:center;padding:8px;">생성된 폴더가 없습니다.</div>';
-            } else {
-                allFolders.forEach(f => {
-                    const count = accountsData.filter(a => (a.folder || '기본 그룹') === f).length;
-                    folderSumContainer.innerHTML += `
+            const folderHtml = !allFolders.length
+                ? '<div style="grid-column:1/-1;font-size:11.5px;color:var(--md-on-surface-variant);text-align:center;padding:8px;">생성된 폴더가 없습니다.</div>'
+                : allFolders.map(f => {
+                    const count = folderCounts.get(f) || 0;
+                    return `
                     <div class="folder-mini-item" onclick="switchTab('tasks')">
                         <div style="display:flex;align-items:center;gap:5px;min-width:0;flex:1;">
                             <span class="material-symbols-outlined" style="font-size:15px;color:var(--md-primary);flex-shrink:0;">folder</span>
@@ -2945,7 +3058,10 @@
                         </div>
                         <span style="font-size:10.5px;font-family:'Roboto Mono',monospace;font-weight:700;color:var(--md-primary);flex-shrink:0;">${count}</span>
                     </div>`;
-                });
+                }).join('');
+            if (folderSumContainer.dataset?.sig !== folderHtml) {
+                folderSumContainer.innerHTML = folderHtml;
+                if (folderSumContainer.dataset) folderSumContainer.dataset.sig = folderHtml;
             }
         }
     }
@@ -3040,33 +3156,57 @@
 
     function renderCards() {
         const c = document.getElementById('taskCardList');
-        c.innerHTML = '';
-        document.getElementById('sched-tasks').textContent = accountsData.length;
+        if (!c) return;
+        const schedTasksEl = document.getElementById('sched-tasks');
+        if (schedTasksEl) schedTasksEl.textContent = accountsData.length;
 
         const allFolders = getAllFolders();
         const dl = document.getElementById('folderOptions');
-        dl.innerHTML = allFolders.map(f => `<option value="${escapeAttr(f)}">`).join('');
+        if (dl) {
+            const dlHtml = allFolders.map(f => `<option value="${escapeAttr(f)}">`).join('');
+            if (dl.dataset?.sig !== dlHtml) {
+                dl.innerHTML = dlHtml;
+                if (dl.dataset) dl.dataset.sig = dlHtml;
+            }
+        }
 
         if (!accountsData.length && !allFolders.length) {
-            c.innerHTML = '<div class="empty"><span class="material-symbols-outlined">playlist_add</span><p>등록된 예약 작업이 없습니다.<br>우측 하단의 <strong>+</strong> 버튼으로 작업을 추가하세요.</p></div>';
+            const emptyHtml = '<div class="empty"><span class="material-symbols-outlined">playlist_add</span><p>등록된 예약 작업이 없습니다.<br>우측 하단의 <strong>+</strong> 버튼으로 작업을 추가하세요.</p></div>';
+            if (c.dataset?.sig !== emptyHtml) {
+                c.innerHTML = emptyHtml;
+                if (c.dataset) c.dataset.sig = emptyHtml;
+            }
             return;
         }
 
-        allFolders.forEach(folderName => {
-            const folderTasks = accountsData.map((a, idx) => ({ ...a, originalIndex: idx })).filter(a => (a.folder || '기본 그룹') === folderName);
+        const folderTaskMap = new Map();
+        const refNow = new Date();
+        accountsData.forEach((a, idx) => {
+            const fname = a.folder || '기본 그룹';
+            let list = folderTaskMap.get(fname);
+            if (!list) { list = []; folderTaskMap.set(fname, list); }
+            list.push({ a, originalIndex: idx });
+        });
 
-            let taskItemsHtml = '';
-            folderTasks.forEach(a => {
-                const i = a.originalIndex;
-                const sidStr = (a.phpsessid ? String(a.phpsessid) : '').trim();
-                const sp = a.maskedSession
-                    ? `${a.maskedSession}`
-                    : (a.hasSession ? '보안 세션 보관됨' : (sidStr.length > 8 ? sidStr.substring(0, 6) + '••' : (sidStr || '세션 없음')));
-                const isEnabled = a.enabled !== false;
-                const timeSlots = [a.time1, (a.time2 && a.time2 !== '선택안함') ? a.time2 : ''].filter(Boolean);
-                const timeSummaryHtml = timeSlots.map(s => `<span class="task-slot-token">${escapeHtml(s)}</span>`).join(', ');
+        const collapsedSet = new Set(collapsedFolders);
+        const folderParts = allFolders.map(folderName => {
+            const folderTasks = folderTaskMap.get(folderName) || [];
+            const taskItemsHtml = folderTasks.length
+                ? folderTasks.map(({ a, originalIndex: i }) => {
+                    const sidStr = (a.phpsessid ? String(a.phpsessid) : '').trim();
+                    const sp = a.maskedSession
+                        ? `${a.maskedSession}`
+                        : (a.hasSession ? '보안 세션 보관됨' : (sidStr.length > 8 ? sidStr.substring(0, 6) + '••' : (sidStr || '세션 없음')));
+                    const isEnabled = a.enabled !== false;
+                    const timeSlots = [a.time1, (a.time2 && a.time2 !== '선택안함') ? a.time2 : ''].filter(Boolean);
+                    const timeSummaryHtml = timeSlots.map(s => `<span class="task-slot-token">${escapeHtml(s)}</span>`).join(', ');
+                    const taskWarns = getTaskValidationWarnings(a, refNow);
+                    const warnBadgesHtml = taskWarns.map(w =>
+                        `<span class="badge task-warn-pill ${w.level === 'error' ? 'badge-danger' : ''}">${escapeHtml(w.text)}</span>`
+                    ).join('');
+                    const fbLabel = a.fallbackPolicy === 'NONE' ? '고정' : (a.fallbackPolicy === 'NEAR_TIME_ANY_COURT' ? '인접시간 대체' : '타코트 대체');
 
-                taskItemsHtml += `
+                    return `
                 <div class="task-card">
                     <div class="task-hdr">
                         <div class="task-info">
@@ -3084,28 +3224,17 @@
                             <button class="task-btn" data-task-action="delete" data-task-idx="${i}" title="삭제"><span class="material-symbols-outlined" style="font-size:17px;">delete</span></button>
                         </div>
                     </div>
-                    ${(() => {
-                        const taskWarns = getTaskValidationWarnings(a);
-                        const warnBadgesHtml = taskWarns.map(w =>
-                            `<span class="badge task-warn-pill ${w.level === 'error' ? 'badge-danger' : ''}">${escapeHtml(w.text)}</span>`
-                        ).join('');
-                        const fbLabel = a.fallbackPolicy === 'NONE' ? '고정' : (a.fallbackPolicy === 'NEAR_TIME_ANY_COURT' ? '인접시간 대체' : '타코트 대체');
-                        return `<div class="task-badges">
+                    <div class="task-badges">
                         <span class="badge">${escapeHtml(fbLabel)}</span>
                         <span class="badge badge-time">${escapeHtml(sp)}${a.lastRun ? ' · ' + escapeHtml(a.lastRun) : ''}</span>
                         ${warnBadgesHtml}
-                    </div>`;
-                    })()}
+                    </div>
                 </div>`;
-            });
+                }).join('')
+                : '<div style="font-size:12px;color:var(--md-on-surface-variant);text-align:center;padding:16px;">폴더가 비어 있습니다.</div>';
 
-            if (!folderTasks.length) {
-                taskItemsHtml = '<div style="font-size:12px;color:var(--md-on-surface-variant);text-align:center;padding:16px;">폴더가 비어 있습니다.</div>';
-            }
-
-            const isCollapsed = collapsedFolders.includes(folderName);
-
-            c.innerHTML += `
+            const isCollapsed = collapsedSet.has(folderName);
+            return `
             <div class="folder-card ${isCollapsed ? 'collapsed' : ''}">
                 <div class="folder-header" data-folder-action="collapse" data-folder="${escapeAttr(folderName)}">
                     <div class="folder-title-box">
@@ -3125,6 +3254,12 @@
             </div>`;
         });
 
+        const finalHtml = folderParts.join('');
+        if (c.dataset?.sig !== finalHtml) {
+            c.innerHTML = finalHtml;
+            if (c.dataset) c.dataset.sig = finalHtml;
+        }
+
         if (!c.dataset.delegatedBound) {
             c.dataset.delegatedBound = '1';
             c.addEventListener('change', (e) => {
@@ -3137,6 +3272,7 @@
                         if (typeof renderSchedTargetPreview === 'function') renderSchedTargetPreview();
                         window.renderWorkBoard?.(false);
                         window.syncFolioConsole?.();
+            bumpUiStateVersion();
                     }
                 }
             });
@@ -3236,6 +3372,7 @@
             renderCards();
             window.renderWorkBoard?.(true);
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
             appendLog(`[SYS] 새 폴더 '${trimmed}' 생성 완료.`, 'system');
         } else {
             window.openDetailNotice?.('중복 폴더', `'${trimmed}' 이름의 폴더가 이미 존재합니다.`);
@@ -3615,7 +3752,7 @@
                     if (maskedPhp) r.maskedSession = maskedPhp;
                     r.sessionStatus = 'VALID';
                     if (r.id && targetAcc.id && r.id !== targetAcc.id && window.AndroidBridge && window.AndroidBridge.getAccountCredentialStatusNative) {
-                        refreshNativeVaultStatus(r.id, r);
+                        refreshNativeVaultStatus(r.id, r, true);
                     }
                 }
             });
@@ -3635,6 +3772,7 @@
             window.txRenderSessions?.();
             window.renderAllReservationsView?.();
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
             window.refreshDiagnosticResultsIfOpen?.();
             showToast('세션 갱신 성공!', 'verified_user', `'${targetAcc.name}' 계정 쿠키 자동 갱신 완료`, 'success');
             appendLog(`[AUTH] '${targetAcc.name}' 계정 및 연동 작업 세션이 갱신되었습니다.`, 'success');
@@ -3716,7 +3854,7 @@
 
         if (window.AndroidBridge && window.AndroidBridge.saveAccountCredentialsNative) {
             window.AndroidBridge.saveAccountCredentialsNative(accountId, userPwVal, phpVal, uniqVal, userIdVal || '');
-            refreshNativeVaultStatus(accountId, acc);
+            refreshNativeVaultStatus(accountId, acc, true);
         }
 
         if (!customFolders.includes(folderVal)) customFolders.push(folderVal);
@@ -3833,7 +3971,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.2',
+            version: 'v1.3',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -3846,7 +3984,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.2',
+            version: 'v1.3',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -3859,7 +3997,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.2',
+            version: 'v1.3',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -5273,7 +5411,15 @@
         };
         window.addEventListener('pagehide', persistBeforeHide);
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') persistBeforeHide();
+            if (document.visibilityState === 'hidden') {
+                persistBeforeHide();
+                stopHeaderClockTimer();
+            } else {
+                scheduleHeaderClockTimer(true);
+                if (isTimerWaiting && scheduledTargetTime) {
+                    startSchedulerCountdownInterval(localStorage.getItem('aurora_target_time_val') || '00:00:00');
+                }
+            }
         });
     }
 
@@ -5397,6 +5543,7 @@
         }
 
         window.axSyncStats?.();
+        bumpUiStateVersion();
         // If viewing live, append a single row node cleanly instead of O(N) innerHTML re-parse
         if (currentViewingSessionId === 'live' || currentViewingSessionId === currentLogSessionId) {
             const la = document.getElementById('logArea');
@@ -6117,6 +6264,7 @@
                 syncPostExecutionAccountStates(report.items);
                 renderCards();
                 window.syncFolioConsole?.();
+            bumpUiStateVersion();
                 return;
             }
         }
@@ -6460,6 +6608,7 @@
             window._isExecutingBatch = false;
             window._stopJsBatchRequested = false;
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
         }
     }
 
@@ -6546,6 +6695,7 @@
                 }
             }
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
         } catch (_) {}
     };
 
@@ -6570,6 +6720,7 @@
 
     window.onAppPaused = function() {
         try {
+            stopHeaderClockTimer();
             flushPendingLogSave?.();
             if (typeof saveRegisteredAccounts === 'function') saveRegisteredAccounts();
             if (typeof autoSave === 'function') autoSave();
@@ -6686,6 +6837,7 @@
                 const se = document.getElementById('sched-status');
                 if (se) { se.textContent = '백그라운드 전송 중…'; se.style.color = 'var(--md-primary)'; }
                 window.syncFolioConsole?.();
+            bumpUiStateVersion();
                 window.lfUpdate?.();
             } else if (isTimerWaiting && !nativeStatus.isScheduled && isBgEnabled) {
                 isTimerWaiting = false;
@@ -6701,10 +6853,15 @@
                 const cd = document.getElementById('countdown');
                 if (cd) cd.textContent = '00:00:00.0';
                 window.syncFolioConsole?.();
+            bumpUiStateVersion();
                 window.lfUpdate?.();
             } else if (isTimerWaiting && nativeStatus.isScheduled && nativeStatus.targetTimestamp > Date.now()) {
                 scheduledTargetTime = Number(nativeStatus.targetTimestamp);
                 localStorage.setItem('aurora_scheduled_target_time', String(scheduledTargetTime));
+            }
+            scheduleHeaderClockTimer(true);
+            if (isTimerWaiting && scheduledTargetTime) {
+                startSchedulerCountdownInterval(localStorage.getItem('aurora_target_time_val') || '00:00:00');
             }
             window.syncPermissionStatusUI?.();
         } catch (_) {}
@@ -6799,6 +6956,7 @@
                     btn.className = 'nx-start';
                 }
                 window.syncFolioConsole?.();
+            bumpUiStateVersion();
                 const cd = document.getElementById('countdown');
                 if (cd) cd.textContent = '00:00:00.0';
 
@@ -6808,6 +6966,7 @@
                         const seBg = document.getElementById('sched-status');
                         if (seBg) { seBg.textContent = '백그라운드 전송 중…'; seBg.style.color = 'var(--md-primary)'; }
                         window.syncFolioConsole?.();
+            bumpUiStateVersion();
                         window.lfUpdate?.();
                         appendLog('[SYS] 백그라운드 알람 엔진이 이미 본 예약 회차를 선점 실행 중이므로 중복 전송을 생략합니다.', 'system');
                         return;
@@ -6830,8 +6989,12 @@
                 if (cd.textContent !== nextText) cd.textContent = nextText;
             }
 
-            // Adaptive polling: 250ms while waiting -> 100ms under 60s -> 25ms precision in final 5s
-            const nextDelay = diff <= 5000 ? 25 : (diff <= 60000 ? 100 : 250);
+            // Adaptive polling: pause down to coarse ticks when hidden far from target;
+            // 250ms while visible waiting -> 100ms under 60s -> 25ms precision in final 5s
+            const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+            const nextDelay = isHidden && diff > 45000
+                ? Math.min(15000, Math.max(1000, diff - 40000))
+                : (diff <= 5000 ? 25 : (diff <= 60000 ? 100 : 250));
             schedulerTimerInterval = setTimeout(tick, nextDelay);
         };
 
@@ -6850,6 +7013,7 @@
 
             localStorage.setItem('aurora_scheduler_active', 'false');
             localStorage.removeItem('aurora_scheduled_target_time');
+            bumpUiStateVersion();
 
             btn.innerHTML = '<span class="material-symbols-outlined">play_arrow</span><span>예약 스케줄러 시작</span>';
             btn.className = 'nx-start';
@@ -6862,6 +7026,7 @@
             appendLog('[SYS] 예약 스케줄러 대기가 취소되었습니다.', 'system');
             showToast('스케줄러 중지됨', 'stop', '예약 대기가 취소되었습니다', 'warn');
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
             window.lfUpdate?.();
             return;
         }
@@ -6885,7 +7050,9 @@
         localStorage.setItem('aurora_scheduled_target_time', String(scheduledTargetTime));
         localStorage.setItem('aurora_target_time_val', ts);
         localStorage.setItem('aurora_sched_target', schedTarget);
+        bumpUiStateVersion();
         localStorage.setItem('aurora_retry_count', String(retryCount));
+        bumpUiStateVersion();
 
         btn.innerHTML = '<span class="material-symbols-outlined">stop</span><span>예약 대기 중지</span>';
         btn.className = 'nx-start executing';
@@ -6899,11 +7066,14 @@
 
         const targets = resolveSchedulerTargets();
 
-        // Pre-warm endpoint detection & server clock skew at registration time instead of T=0
+        // Pre-warm endpoint detection & server clock skew at registration time instead of T=0,
+        // throttling automatic pings when toggling scheduler repeatedly within 30s.
         if (serverConfig.autoDetect && !isServerEndpointFresh()) {
             try { runServerAutoDetection(false); } catch (_) {}
         }
-        if (window.AndroidBridge && window.AndroidBridge.pingServerNative) {
+        const nowPingMs = Date.now();
+        if (window.AndroidBridge && window.AndroidBridge.pingServerNative && (nowPingMs - _lastAutoPingAt) >= 30000) {
+            _lastAutoPingAt = nowPingMs;
             try { window.AndroidBridge.pingServerNative(serverConfig.baseUrl); } catch (_) {}
         }
 
@@ -6978,6 +7148,7 @@
             if (schedulerTimerInterval) { clearTimeout(schedulerTimerInterval); schedulerTimerInterval = null; }
             localStorage.setItem('aurora_scheduler_active', 'false');
             localStorage.removeItem('aurora_scheduled_target_time');
+            bumpUiStateVersion();
 
             const schedBtn = document.getElementById('schedBtn');
             if (schedBtn) {
@@ -6999,6 +7170,7 @@
 
             const { totalCnt, succCnt, failCnt, confCnt, unconfCnt } = applySchedStatusFromReport(report);
             window.syncFolioConsole?.();
+            bumpUiStateVersion();
             window.lfUpdate?.();
             window.syncPermissionStatusUI?.();
 
@@ -7105,6 +7277,7 @@
             scheduledTargetTime = null;
             localStorage.setItem('aurora_scheduler_active', 'false');
             localStorage.removeItem('aurora_scheduled_target_time');
+            bumpUiStateVersion();
 
             const btn = document.getElementById('schedBtn');
             if (btn) {
@@ -7307,6 +7480,7 @@
     function saveAgentSwarmConfig() {
         try {
             localStorage.setItem('aurora_agent_swarm_config', JSON.stringify(agentSwarmConfig));
+            bumpUiStateVersion();
         } catch (_) {}
         if (window.AndroidBridge && window.AndroidBridge.setAgentSwarmConfigNative) {
             try { window.AndroidBridge.setAgentSwarmConfigNative(JSON.stringify(agentSwarmConfig)); } catch (_) {}

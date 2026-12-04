@@ -22,6 +22,10 @@ import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -33,6 +37,15 @@ class StellaReservationService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private val preWarmRunning = AtomicBoolean(false)
+    private val httpClient = DbgtaHttpClient()
+    private val endpointDetector = ServerEndpointDetector()
+    private val serviceExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        2,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(8)
+    ).apply { allowCoreThreadTimeOut(true) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,6 +82,8 @@ class StellaReservationService : Service() {
 
     override fun onDestroy() {
         cancelAndReleaseSource("BACKGROUND")
+        preWarmRunning.set(false)
+        serviceExecutor.shutdownNow()
         releaseWakeLock()
         super.onDestroy()
     }
@@ -201,176 +216,181 @@ class StellaReservationService : Service() {
     private fun executePreWarmInBackground() {
         if (!preWarmRunning.compareAndSet(false, true)) return
 
-        Thread {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val preWarmWakeLock = runCatching {
-                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Teco::PreWarmWakeLock").apply {
-                    setReferenceCounted(false)
-                    acquire(35_000L)
-                }
-            }.getOrNull()
-            try {
-                val prefs = getPrefs(this)
-                if (!prefs.getBoolean(KEY_IS_SCHEDULED, false)) {
-                    return@Thread
-                }
-                val snapshotRawTarget = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
-                val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
-                val endpointRepo = PrefsServerEndpointRepository(prefs)
-                val currentEndpoints = endpointRepo.load()
-                val httpClient = DbgtaHttpClient()
+        val submitted = runCatching {
+            serviceExecutor.execute {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                val preWarmWakeLock = runCatching {
+                    pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Teco::PreWarmWakeLock").apply {
+                        setReferenceCounted(false)
+                        acquire(35_000L)
+                    }
+                }.getOrNull()
+                try {
+                    val prefs = getPrefs(this)
+                    if (!prefs.getBoolean(KEY_IS_SCHEDULED, false)) {
+                        return@execute
+                    }
+                    val snapshotRawTarget = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
+                    val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
+                    val endpointRepo = PrefsServerEndpointRepository(prefs)
+                    val currentEndpoints = endpointRepo.load()
 
-                val ping = httpClient.calibrateServerClock(currentEndpoints)
-                if (ping.success && ping.serverDateEpochMs > 0L) {
-                    endpointRepo.updateClockSkew(ping.clockSkewMs, ping.clockUncertaintyMs)
-                }
+                    val ping = httpClient.calibrateServerClock(currentEndpoints)
+                    if (ping.success && ping.serverDateEpochMs > 0L) {
+                        endpointRepo.updateClockSkew(ping.clockSkewMs, ping.clockUncertaintyMs)
+                    }
 
-                val runner = ReservationBatchRunner(
-                    httpClient = httpClient,
-                    endpointDetector = ServerEndpointDetector(),
-                    vault = CredentialVault.create(this)
-                )
-                val updatedEndpoints = runner.preWarmTargets(tasksJson, endpointRepo.load())
-                endpointRepo.save(updatedEndpoints)
-                if (updatedEndpoints.lastDetectedTime.isNotBlank()) {
-                    endpointRepo.updateLastDetectedTime(
-                        updatedEndpoints.lastDetectedTime,
-                        updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    val runner = ReservationBatchRunner(
+                        httpClient = httpClient,
+                        endpointDetector = endpointDetector,
+                        vault = CredentialVault.create(this)
                     )
-                }
+                    val updatedEndpoints = runner.preWarmTargets(tasksJson, endpointRepo.load())
+                    endpointRepo.save(updatedEndpoints)
+                    if (updatedEndpoints.lastDetectedTime.isNotBlank()) {
+                        endpointRepo.updateLastDetectedTime(
+                            updatedEndpoints.lastDetectedTime,
+                            updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    }
 
-                // Tighten the scheduled fire alarm timestamp if precision boundary calibration shifted it
-                // only when the armed schedule still matches the snapshot that started this pre-warm.
-                val rawTargetTs = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
-                if (prefs.getBoolean(KEY_IS_SCHEDULED, false) &&
-                    snapshotRawTarget > 0L &&
-                    rawTargetTs == snapshotRawTarget &&
-                    updatedEndpoints.clockSyncEnabled
-                ) {
-                    val recalibratedTarget = updatedEndpoints.adjustTargetForClockSkew(rawTargetTs)
-                    val prevTarget = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
-                    if (recalibratedTarget > System.currentTimeMillis() + 500L &&
-                        kotlin.math.abs(recalibratedTarget - prevTarget) >= 100L
+                    // Tighten the scheduled fire alarm timestamp if precision boundary calibration shifted it
+                    // only when the armed schedule still matches the snapshot that started this pre-warm.
+                    val rawTargetTs = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
+                    if (prefs.getBoolean(KEY_IS_SCHEDULED, false) &&
+                        snapshotRawTarget > 0L &&
+                        rawTargetTs == snapshotRawTarget &&
+                        updatedEndpoints.clockSyncEnabled
                     ) {
-                        prefs.edit().putLong(KEY_TARGET_TIMESTAMP, recalibratedTarget).apply()
-                        registerAlarm(this, recalibratedTarget)
-                        refreshServiceNotification()
-                        MainActivity.notifyScheduledTargetRecalibrated(recalibratedTarget)
+                        val recalibratedTarget = updatedEndpoints.adjustTargetForClockSkew(rawTargetTs)
+                        val prevTarget = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+                        if (recalibratedTarget > System.currentTimeMillis() + 500L &&
+                            kotlin.math.abs(recalibratedTarget - prevTarget) >= 100L
+                        ) {
+                            prefs.edit().putLong(KEY_TARGET_TIMESTAMP, recalibratedTarget).apply()
+                            registerAlarm(this, recalibratedTarget)
+                            refreshServiceNotification()
+                            MainActivity.notifyScheduledTargetRecalibrated(recalibratedTarget)
+                        }
                     }
-                }
-            } catch (_: Exception) {
-            } finally {
-                preWarmRunning.set(false)
-                runCatching {
-                    if (preWarmWakeLock?.isHeld == true) {
-                        preWarmWakeLock.release()
+                } catch (_: Exception) {
+                } finally {
+                    preWarmRunning.set(false)
+                    runCatching {
+                        if (preWarmWakeLock?.isHeld == true) {
+                            preWarmWakeLock.release()
+                        }
                     }
+                    stopServiceIfIdle(this)
                 }
-                stopServiceIfIdle(this)
             }
-        }.start()
+        }
+        if (submitted.isFailure) {
+            preWarmRunning.set(false)
+        }
     }
 
     private fun executeScheduledBatchInBackground() {
         val bgCancelFlag = AtomicBoolean(false)
         if (!tryAcquireBatchExecution("BACKGROUND", bgCancelFlag)) return
 
-        Thread {
-            acquireWakeLock()
-            try {
-                val prefs = getPrefs(this)
-                val targetTs = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
-                if (targetTs > 0L && !claimScheduledExecution(this, targetTs)) {
-                    return@Thread
-                }
-                if (bgCancelFlag.get()) {
-                    return@Thread
-                }
+        val submitted = runCatching {
+            serviceExecutor.execute {
+                acquireWakeLock()
+                try {
+                    val prefs = getPrefs(this)
+                    val targetTs = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+                    if (targetTs > 0L && !claimScheduledExecution(this, targetTs)) {
+                        return@execute
+                    }
+                    if (bgCancelFlag.get()) {
+                        return@execute
+                    }
 
-                val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
-                val retryCount = prefs.getInt(KEY_RETRY_COUNT, 3)
+                    val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
+                    val retryCount = prefs.getInt(KEY_RETRY_COUNT, 3)
 
-                prefs.edit().putBoolean(KEY_IS_SCHEDULED, false).apply()
+                    prefs.edit().putBoolean(KEY_IS_SCHEDULED, false).apply()
 
-                val endpointRepo = PrefsServerEndpointRepository(prefs)
-                val initialEndpoints = endpointRepo.load()
-                val httpClient = DbgtaHttpClient()
+                    val endpointRepo = PrefsServerEndpointRepository(prefs)
+                    val initialEndpoints = endpointRepo.load()
 
-                // Eliminate OS Doze alarm wake jitter: when awakened via PREFIRE_WAKE_BUFFER_MS,
-                // warm connection within budget and yield cleanly until targetTs or cancellation.
-                val remainAtWake = targetTs - System.currentTimeMillis()
-                if (remainAtWake in 1L..6_000L && !bgCancelFlag.get()) {
-                    if (remainAtWake > 1_100L) {
-                        val budgetMs = (remainAtWake - 450L).coerceIn(250L, 1_000L)
-                        val warmThread = Thread {
-                            runCatching { httpClient.warmUpConnection(initialEndpoints, timeoutMs = budgetMs.toInt()) }
-                        }.apply { isDaemon = true }
-                        runCatching {
-                            warmThread.start()
-                            warmThread.join(budgetMs)
+                    // Eliminate OS Doze alarm wake jitter: when awakened via PREFIRE_WAKE_BUFFER_MS,
+                    // warm connection within budget and yield cleanly until targetTs or cancellation.
+                    val remainAtWake = targetTs - System.currentTimeMillis()
+                    if (remainAtWake in 1L..6_000L && !bgCancelFlag.get()) {
+                        if (remainAtWake > 1_100L) {
+                            val budgetMs = (remainAtWake - 450L).coerceIn(250L, 1_000L)
+                            val warmFuture = serviceExecutor.submit {
+                                runCatching { httpClient.warmUpConnection(initialEndpoints, timeoutMs = budgetMs.toInt()) }
+                            }
+                            runCatching { warmFuture.get(budgetMs, TimeUnit.MILLISECONDS) }
+                        }
+                        if (!awaitTargetTimestampOrCancel(targetTs, bgCancelFlag)) {
+                            return@execute
                         }
                     }
-                    if (!awaitTargetTimestampOrCancel(targetTs, bgCancelFlag)) {
-                        return@Thread
+                    if (bgCancelFlag.get()) {
+                        return@execute
+                    }
+
+                    val vault = CredentialVault.create(this)
+                    val agentConfig = AgentSwarmConfig.fromJson(prefs.getString(KEY_AGENT_CONFIG_JSON, ""))
+                    val runner = ReservationBatchRunner(
+                        httpClient = httpClient,
+                        endpointDetector = endpointDetector,
+                        vault = vault
+                    )
+
+                    val output = runner.runBatch(
+                        tasksJson = tasksJson,
+                        retryCount = retryCount,
+                        initialEndpoints = initialEndpoints,
+                        agentConfig = agentConfig,
+                        cancelFlag = bgCancelFlag
+                    )
+                    endpointRepo.save(output.updatedEndpoints)
+                    if (output.updatedEndpoints.lastDetectedTime.isNotBlank()) {
+                        endpointRepo.updateLastDetectedTime(
+                            output.updatedEndpoints.lastDetectedTime,
+                            output.updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    }
+
+                    prefs.edit()
+                        .putString(KEY_LAST_REPORT_JSON, output.reportJson)
+                        .putString(KEY_LAST_EXECUTION_TIME, SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.KOREA).format(Date()))
+                        .apply()
+
+                    postCompletionNotification(
+                        totalTargets = output.totalTargets,
+                        successCount = output.successCount,
+                        confirmedCount = output.confirmedCount,
+                        recoveredCount = output.recoveredCount,
+                        unconfirmedCount = output.unconfirmedCount,
+                        failCount = output.failCount,
+                        retryCount = retryCount,
+                        reportJson = output.reportJson
+                    )
+                    MainActivity.notifyBackgroundExecutionCompleted(output.reportJson)
+                } finally {
+                    releaseBatchExecution(bgCancelFlag)
+                    releaseWakeLock()
+
+                    val prefs = getPrefs(this)
+                    val stillActive = prefs.getBoolean(KEY_IS_SCHEDULED, false)
+                    if (!stillActive) {
+                        stopForegroundCompat()
+                        stopSelf()
+                    } else {
+                        refreshServiceNotification()
                     }
                 }
-                if (bgCancelFlag.get()) {
-                    return@Thread
-                }
-
-                val vault = CredentialVault.create(this)
-                val agentConfig = AgentSwarmConfig.fromJson(prefs.getString(KEY_AGENT_CONFIG_JSON, ""))
-                val runner = ReservationBatchRunner(
-                    httpClient = httpClient,
-                    endpointDetector = ServerEndpointDetector(),
-                    vault = vault
-                )
-
-                val output = runner.runBatch(
-                    tasksJson = tasksJson,
-                    retryCount = retryCount,
-                    initialEndpoints = initialEndpoints,
-                    agentConfig = agentConfig,
-                    cancelFlag = bgCancelFlag
-                )
-                endpointRepo.save(output.updatedEndpoints)
-                if (output.updatedEndpoints.lastDetectedTime.isNotBlank()) {
-                    endpointRepo.updateLastDetectedTime(
-                        output.updatedEndpoints.lastDetectedTime,
-                        output.updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-                    )
-                }
-
-                prefs.edit()
-                    .putString(KEY_LAST_REPORT_JSON, output.reportJson)
-                    .putString(KEY_LAST_EXECUTION_TIME, SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.KOREA).format(Date()))
-                    .apply()
-
-                postCompletionNotification(
-                    totalTargets = output.totalTargets,
-                    successCount = output.successCount,
-                    confirmedCount = output.confirmedCount,
-                    recoveredCount = output.recoveredCount,
-                    unconfirmedCount = output.unconfirmedCount,
-                    failCount = output.failCount,
-                    retryCount = retryCount,
-                    reportJson = output.reportJson
-                )
-                MainActivity.notifyBackgroundExecutionCompleted(output.reportJson)
-            } finally {
-                releaseBatchExecution(bgCancelFlag)
-                releaseWakeLock()
-
-                val prefs = getPrefs(this)
-                val stillActive = prefs.getBoolean(KEY_IS_SCHEDULED, false)
-                if (!stillActive) {
-                    stopForegroundCompat()
-                    stopSelf()
-                } else {
-                    refreshServiceNotification()
-                }
             }
-        }.start()
+        }
+        if (submitted.isFailure) {
+            releaseBatchExecution(bgCancelFlag)
+        }
     }
 
     private fun postCompletionNotification(
@@ -522,11 +542,17 @@ class StellaReservationService : Service() {
             while (!cancelFlag.get()) {
                 val rem = targetTs - clock()
                 if (rem <= 0L) break
-                if (rem > 15L) {
-                    val step = (rem - 10L).coerceAtMost(100L)
-                    runCatching { sleeper(step) }
-                } else {
-                    Thread.yield()
+                when {
+                    rem > 15L -> {
+                        val step = (rem - 10L).coerceAtMost(100L)
+                        runCatching { sleeper(step) }
+                    }
+                    rem > 3L -> {
+                        runCatching { sleeper((rem - 2L).coerceAtMost(2L)) }
+                    }
+                    else -> {
+                        Thread.yield()
+                    }
                 }
             }
             return !cancelFlag.get()

@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private var isPageLoaded: Boolean = false
     private var isWebViewRecreatedOnCrash: Boolean = false
     private var pendingReportJson: String? = null
+    private var pendingReportRunnable: Runnable? = null
 
     private lateinit var vault: CredentialVault
     private lateinit var endpointRepo: PrefsServerEndpointRepository
@@ -309,6 +310,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+        }
         val prefs = StellaReservationService.getPrefs(this)
         applySystemThemeChrome(isDark = prefs.getBoolean(KEY_UI_DARK_THEME, true))
         if (isPageLoaded) {
@@ -328,6 +332,9 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         if (isPageLoaded) {
             evalJs("onAppPaused")
+        }
+        if (::webView.isInitialized) {
+            webView.onPause()
         }
         runCatching { CookieManager.getInstance().flush() }
         super.onPause()
@@ -359,6 +366,8 @@ class MainActivity : AppCompatActivity() {
         activeBatchCancelFlags.clear()
         ioExecutor.shutdownNow()
         if (::webView.isInitialized) {
+            pendingReportRunnable?.let { r -> runCatching { webView.removeCallbacks(r) } }
+            pendingReportRunnable = null
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.stopLoading()
             webView.removeJavascriptInterface("AndroidBridge")
@@ -507,7 +516,13 @@ class MainActivity : AppCompatActivity() {
 
         intent.removeExtra("OPEN_REPORT")
         if (isPageLoaded) {
-            webView.postDelayed({ dispatchBackgroundReportToJs(reportJson) }, 350L)
+            pendingReportRunnable?.let { prev -> webView.removeCallbacks(prev) }
+            val r = Runnable {
+                pendingReportRunnable = null
+                dispatchBackgroundReportToJs(reportJson)
+            }
+            pendingReportRunnable = r
+            webView.postDelayed(r, 350L)
         } else {
             pendingReportJson = reportJson
         }
@@ -709,6 +724,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAccountCredentialStatusNative(accountId: String): String {
             return vault.getStatus(CredentialVault.normalizeAccountId(accountId)).toJson().toString()
+        }
+
+        @JavascriptInterface
+        fun getAllAccountCredentialStatusesNative(accountIdsJson: String): String {
+            return runCatching {
+                vault.getBulkStatusesJson(accountIdsJson).toString()
+            }.getOrDefault("{}")
         }
 
         @JavascriptInterface

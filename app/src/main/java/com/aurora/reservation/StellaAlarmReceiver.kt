@@ -15,11 +15,20 @@ import android.os.PowerManager
 class StellaAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Teco::AlarmReceiverWakeLock")
+        val action = intent?.action ?: return
+        val needsWakeLock = action == ACTION_EXECUTE_ALARM ||
+            action == ACTION_PREWARM_ALARM ||
+            StellaReservationService.getPrefs(context).getBoolean(StellaReservationService.KEY_IS_SCHEDULED, false)
+        var wakeLock: PowerManager.WakeLock? = null
         try {
-            wakeLock.acquire(30_000L)
-            when (intent?.action) {
+            if (needsWakeLock) {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Teco::AlarmReceiverWakeLock").apply {
+                    setReferenceCounted(false)
+                    acquire(30_000L)
+                }
+            }
+            when (action) {
                 ACTION_EXECUTE_ALARM -> {
                     dispatchServiceAction(context, StellaReservationService.ACTION_EXECUTE_SCHEDULED_BATCH)
                 }
@@ -38,7 +47,7 @@ class StellaAlarmReceiver : BroadcastReceiver() {
             }
         } finally {
             try {
-                if (wakeLock.isHeld) {
+                if (wakeLock?.isHeld == true) {
                     wakeLock.release()
                 }
             } catch (_: Exception) {

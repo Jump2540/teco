@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -64,10 +65,17 @@ class AndroidKeystoreSecretCipher(
     private val alias: String = KEY_ALIAS
 ) : SecretCipher {
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
     private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = ks.getKey(alias, null) as? SecretKey
-        if (existing != null) return existing
+        if (existing != null) {
+            cachedKey = existing
+            return existing
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -80,7 +88,7 @@ class AndroidKeystoreSecretCipher(
             .setRandomizedEncryptionRequired(true)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        return generator.generateKey().also { cachedKey = it }
     }
 
     override fun encrypt(plainText: String): String {
@@ -106,6 +114,7 @@ class AndroidKeystoreSecretCipher(
     }
 
     private fun deleteAliasQuietly() {
+        cachedKey = null
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (ks.containsAlias(alias)) {
@@ -150,6 +159,9 @@ class CredentialVault(
     private val store: VaultStore,
     private val cipher: SecretCipher
 ) {
+    // Cache status keyed by canonical accountId + observed raw encoded payload to avoid
+    // repeated Keystore/AES-GCM decryptions while remaining coherent across direct store updates.
+    private val statusCache = ConcurrentHashMap<String, Pair<String?, AccountSecretStatus>>()
 
     fun saveCredentials(
         accountId: String,
@@ -174,7 +186,13 @@ class CredentialVault(
                 put("uniqid", nextUniq)
                 put("updatedAt", System.currentTimeMillis())
             }
-            store.putString(keyFor(canonicalId), cipher.encrypt(json.toString()))
+            val encrypted = cipher.encrypt(json.toString())
+            store.putString(keyFor(canonicalId), encrypted)
+            statusCache[canonicalId] = encrypted to AccountSecretStatus(
+                hasPassword = nextPw.isNotBlank(),
+                hasSession = nextPhp.isNotBlank(),
+                maskedSession = maskToken(nextPhp)
+            )
         }
     }
 
@@ -251,17 +269,41 @@ class CredentialVault(
     }
 
     fun getStatus(accountId: String): AccountSecretStatus {
-        val secrets = getCredentials(accountId)
-        if (secrets == null) {
-            return AccountSecretStatus(false, false, "")
+        val canonicalId = normalizeAccountId(accountId)
+        if (canonicalId.isBlank()) return AccountSecretStatus(false, false, "")
+        val key = keyFor(canonicalId)
+        val encoded = store.getString(key)
+        val cached = statusCache[canonicalId]
+        if (cached != null && cached.first == encoded) {
+            if (encoded != null || (store.getString(keyFor("account_modal:$canonicalId")) == null && store.getString(keyFor("modal:$canonicalId")) == null)) {
+                return cached.second
+            }
         }
-        val hasPw = secrets.userPw.isNotBlank()
-        val hasSess = secrets.phpsessid.isNotBlank()
-        return AccountSecretStatus(
-            hasPassword = hasPw,
-            hasSession = hasSess,
-            maskedSession = maskToken(secrets.phpsessid)
-        )
+        val secrets = getCredentials(canonicalId)
+        val latestEncoded = store.getString(key)
+        val status = if (secrets == null) {
+            AccountSecretStatus(false, false, "")
+        } else {
+            AccountSecretStatus(
+                hasPassword = secrets.userPw.isNotBlank(),
+                hasSession = secrets.phpsessid.isNotBlank(),
+                maskedSession = maskToken(secrets.phpsessid)
+            )
+        }
+        statusCache[canonicalId] = latestEncoded to status
+        return status
+    }
+
+    fun getBulkStatusesJson(accountIdsJson: String): JSONObject {
+        val out = JSONObject()
+        val ids = runCatching { JSONArray(accountIdsJson) }.getOrNull() ?: return out
+        for (i in 0 until ids.length()) {
+            val rawId = ids.optString(i, "").trim()
+            if (rawId.isNotBlank()) {
+                out.put(rawId, getStatus(rawId).toJson())
+            }
+        }
+        return out
     }
 
     fun deleteCredentials(accountId: String) {
@@ -271,6 +313,7 @@ class CredentialVault(
             store.remove(keyFor(canonicalId))
             store.remove(keyFor("account_modal:$canonicalId"))
             store.remove(keyFor("modal:$canonicalId"))
+            statusCache.remove(canonicalId)
         }
     }
 
