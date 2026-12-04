@@ -21,10 +21,14 @@
    - **Striker (병렬 돌격)**: 설정(`1~4기`, 분산 시차 `0~250ms`)에 따라 독립 소켓으로 동시 요청하고, 선발 에이전트 낙찰 시 `AtomicBoolean` 게이트로 후속 워커를 즉시 중단합니다.
    - **Verifier (실물 검증)**: 응답 후 실서버 예약 목록을 대조 검증해 `CONFIRMED` / `RECOVERED` / `UNCONFIRMED` 상태를 확정합니다.
 
-4. **미니멀리즘 UI 및 3단계 예약 제어 (`app/src/main/assets/tool.html`)**
-   - 5탭 하단 내비게이션(**홈 · 예약 · 작업 · 계정 · 조회**)과 헤더 빠른 로그 접근.
-   - **예약 제어**: `1. 예약 대상 확인 및 인라인 토글` → `2. 지정 시각 대기 / 지금 바로 실행 전환` → `발사 전략(안정 단일 / 고속 권장 / 최대 화력) 및 접이식 세부 설정` → `하단 실행 독`.
-   - 오프라인 환경에서도 깨지지 않도록 모든 아이콘에 인라인 SVG 폴백을 제공합니다.
+4. **미니멀리즘 UI 및 실행·작업·세션 워크스페이스 (`app/src/main/assets/tool.html`)**
+   - 6탭 내비게이션(**실행 · 현황 · 세션 · 작업 · 예약 · 설정**)과 Paper Execution Console, 4단계 작업 등록 위저드, 스마트 배정, 드라이런 시뮬레이터, 실행 결과 PNG 리포트를 제공합니다.
+   - 오프라인 환경에서도 깨지지 않도록 모든 아이콘에 인라인 SVG 폴백을 제공하며, 플로팅 토스트 대신 인라인 라벨·상세 다이얼로그로 상태를 안내합니다.
+
+5. **중앙 자동 업데이트 및 GitHub Releases 자동 배포 (`AppUpdateManager.kt`, `.github/workflows/release.yml`)**
+   - **GitHub Releases (`Jump2540/teco`)** 및 **커스텀 HTTPS `version.json` 매니페스트 URL**을 중앙 소스로 지원합니다.
+   - 앱 실행 시 백그라운드에서 최신 버전을 확인해 새 버전이 감지되면 상단 배너로 먼저 안내하고, 사용자가 **확인 · 설치**를 누르면 APK를 다운로드한 뒤 **SHA-256 체크섬 · 패키지 ID · 서명 키 일치** 검증 후 안드로이드 시스템 설치 창을 실행합니다.
+   - `.github/workflows/release.yml`: 버전 태그(`v1.2`) 푸시 또는 `workflow_dispatch` 실행 시 자동으로 테스트·APK 빌드·`version.json` 생성·GitHub Release 배포를 수행합니다.
 
 ---
 
@@ -36,6 +40,7 @@
 │   ├── src/main/
 │   │   ├── assets/                 # WebView SPA (tool.html) 및 앱 아이콘
 │   │   ├── java/com/aurora/reservation/
+│   │   │   ├── AppUpdateManager.kt # 중앙 업데이트 확인·SHA-256/서명 검증·설치 런처
 │   │   │   ├── CredentialVault.kt
 │   │   │   ├── DbgtaHttpClient.kt
 │   │   │   ├── FileSafety.kt
@@ -49,15 +54,17 @@
 │   │   │   ├── StellaAlarmReceiver.kt
 │   │   │   └── StellaReservationService.kt
 │   │   └── res/
-│   ├── src/test/java/              # Kotlin JUnit 단위 테스트 (7개 스위트, 29건)
+│   ├── src/test/java/              # Kotlin JUnit 단위 테스트
 │   ├── build.gradle.kts
 │   └── proguard-rules.pro
 ├── tests/
-│   └── tool_frontend.test.mjs      # Node.js 프론트엔드/UI 회귀 테스트 (21건)
+│   └── tool_frontend.test.mjs      # Node.js 프론트엔드/UI 회귀 테스트
 ├── docs/
 │   ├── teco_apk_deep_analysis.md           # 초기 v1.0 APK 심층 역공학 분석
 │   └── teco_auto_reservation_analysis.md   # 자동예약 구조 및 개선점 분석
-├── .github/workflows/ci.yml        # GitHub Actions CI (Node + Android Gradle)
+├── .github/workflows/
+│   ├── ci.yml                      # GitHub Actions CI (Node + Android Gradle)
+│   └── release.yml                 # 태그/수동 실행 기반 중앙 APK + version.json 릴리스
 ├── build.gradle.kts
 ├── settings.gradle.kts
 ├── gradle.properties
@@ -82,11 +89,11 @@ sdk.dir=/path/to/Android/Sdk
 
 ### 테스트 · Lint · APK 빌드
 ```bash
-# 프론트엔드 단위 테스트 (21건)
+# 프론트엔드 단위 테스트
 node --test tests/tool_frontend.test.mjs
 
-# Kotlin 단위 테스트 (29건) + Lint + Debug / Release APK 빌드
+# Kotlin 단위 테스트 + Lint + Debug / Release APK 빌드
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon --console=plain
 ```
 
-> **참고**: `app/build.gradle.kts`의 `release` 빌드는 로컬 편의를 위해 `signingConfigs.getByName("debug")`를 사용하도록 설정되어 있습니다. 외부 배포 시 전용 릴리스 키스토어 설정으로 교체하세요.
+> **중앙 자동 업데이트 배포 시 서명 키 주의**: 안드로이드는 **동일한 서명 키**로 빌드된 APK끼리만 기존 앱 위에 덮어쓰기 업데이트를 허용합니다. 로컬 배포와 GitHub Actions(`release.yml`) 간 동일한 서명 키를 유지하려면 GitHub Repository Secrets에 `TECO_KEYSTORE_BASE64`, `TECO_KEYSTORE_PASS`, `TECO_KEY_ALIAS`, `TECO_KEY_PASS`를 등록한 뒤 `git tag v1.2 && git push origin v1.2` 또는 Actions → **Release APK & Central Update Manifest**를 실행하세요.

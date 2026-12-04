@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -41,6 +42,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,7 +51,9 @@ import java.lang.ref.WeakReference
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -79,11 +83,77 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var vault: CredentialVault
     private lateinit var endpointRepo: PrefsServerEndpointRepository
+    private lateinit var updateConfigRepo: PrefsUpdateConfigRepository
     private val httpClient = DbgtaHttpClient()
     private val endpointDetector = ServerEndpointDetector()
+    private val updateHttpClient = AppUpdateHttpClient()
     private val notifCounter = AtomicInteger(10000)
-    private val ioExecutor: ExecutorService = Executors.newCachedThreadPool()
+    private val ioExecutor: ExecutorService = ThreadPoolExecutor(
+        4,
+        16,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(128)
+    ).apply { allowCoreThreadTimeOut(true) }
     private val activeBatchCancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val updateCheckRunning = AtomicBoolean(false)
+    private val updateDownloadRunning = AtomicBoolean(false)
+    private val updateCancelFlag = AtomicBoolean(false)
+    @Volatile
+    private var lastCheckedManifest: AppUpdateManifest? = null
+    @Volatile
+    private var pendingVerifiedApk: File? = null
+    @Volatile
+    private var lastInstallerLaunchMs: Long = 0L
+    @Volatile
+    private var lastPermissionPromptMs: Long = 0L
+
+    private fun resolvePendingVerifiedApk(): File? {
+        val inMem = pendingVerifiedApk
+        if (inMem != null && inMem.exists()) return inMem
+        val (savedPath, expectedSha, _) = updateConfigRepo.getPendingApk()
+        if (savedPath.isBlank()) return null
+        val file = File(savedPath)
+        if (!file.exists()) {
+            updateConfigRepo.clearPendingApk()
+            return null
+        }
+        val shaMatch = expectedSha.isBlank() ||
+            AndroidApkVerifier.computeFileSha256Hex(file).equals(expectedSha, ignoreCase = true)
+        val verify = AndroidApkVerifier.verifyDownloadedApk(this, file, BuildConfig.VERSION_CODE)
+        if (!shaMatch || !verify.valid) {
+            runCatching { file.delete() }
+            updateConfigRepo.clearPendingApk()
+            return null
+        }
+        pendingVerifiedApk = file
+        return file
+    }
+
+    private val unknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val (_, expectedSha, awaitingPerm) = updateConfigRepo.getPendingApk()
+        val apk = resolvePendingVerifiedApk() ?: return@registerForActivityResult
+        if (AndroidApkVerifier.canRequestPackageInstalls(this)) {
+            if (awaitingPerm || (System.currentTimeMillis() - lastInstallerLaunchMs) >= 1_500L) {
+                updateConfigRepo.savePendingApk(apk.absolutePath, expectedSha, false)
+                launchVerifiedApkInstall(apk, fromPermissionResume = true)
+            }
+        } else {
+            val prog = AppUpdateProgress(
+                stage = AppUpdateProgress.STAGE_PERMISSION_REQUIRED,
+                percent = 100,
+                totalBytes = apk.length(),
+                downloadedBytes = apk.length(),
+                fileName = apk.name,
+                sha256Verified = true,
+                signatureVerified = true,
+                message = "알 수 없는 앱 설치 권한이 허용되지 않아 설치를 보류했습니다. 다시 '지금 설치'를 눌러 허용해 주세요."
+            )
+            evalJs("onAppUpdateProgress", prog.toJson().toString())
+        }
+    }
 
     private val assetLoader: WebViewAssetLoader by lazy {
         WebViewAssetLoader.Builder()
@@ -98,9 +168,12 @@ class MainActivity : AppCompatActivity() {
         System.setProperty("http.maxConnections", "16")
         instanceRef = WeakReference(this)
         vault = CredentialVault.create(this)
-        endpointRepo = PrefsServerEndpointRepository(StellaReservationService.getPrefs(this))
+        val prefs = StellaReservationService.getPrefs(this)
+        endpointRepo = PrefsServerEndpointRepository(prefs)
+        updateConfigRepo = PrefsUpdateConfigRepository(prefs)
 
         setContentView(R.layout.activity_main)
+        applySystemThemeChrome(isDark = prefs.getBoolean(KEY_UI_DARK_THEME, true))
         createNotificationChannel()
         requestPostNotificationsIfNeeded()
 
@@ -125,11 +198,15 @@ class MainActivity : AppCompatActivity() {
                             finish()
                         } else {
                             backPressedTime = now
-                            Toast.makeText(
-                                this@MainActivity,
-                                "'뒤로' 버튼을 한번 더 누르시면 종료됩니다.",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            if (isPageLoaded) {
+                                evalJs("showInlineExitHint", "'뒤로' 버튼을 한 번 더 누르면 앱이 종료됩니다.")
+                            } else {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "'뒤로' 버튼을 한번 더 누르시면 종료됩니다.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 }
@@ -141,6 +218,21 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntentReport(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isPageLoaded) {
+            evalJs("onAppResumed")
+        }
+        val (_, expectedSha, awaitingPerm) = updateConfigRepo.getPendingApk()
+        if (awaitingPerm && AndroidApkVerifier.canRequestPackageInstalls(this)) {
+            val restored = resolvePendingVerifiedApk()
+            if (restored != null) {
+                updateConfigRepo.savePendingApk(restored.absolutePath, expectedSha, false)
+                launchVerifiedApkInstall(restored, fromPermissionResume = true)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -162,6 +254,9 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, false)
@@ -265,18 +360,135 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun launchVerifiedApkInstall(verifiedApk: File, fromPermissionResume: Boolean = false) {
+        runOnUiThread {
+            try {
+                if (!verifiedApk.exists()) {
+                    val fail = AppUpdateProgress(
+                        stage = AppUpdateProgress.STAGE_FAILED,
+                        message = "준비된 APK 파일을 찾을 수 없습니다. 다시 다운로드해 주세요."
+                    )
+                    evalJs("onAppUpdateProgress", fail.toJson().toString())
+                    return@runOnUiThread
+                }
+                if (!AndroidApkVerifier.canRequestPackageInstalls(this)) {
+                    val (_, existingSha, _) = updateConfigRepo.getPendingApk()
+                    val shaToKeep = existingSha.ifBlank { AndroidApkVerifier.computeFileSha256Hex(verifiedApk) }
+                    updateConfigRepo.savePendingApk(
+                        apkPath = verifiedApk.absolutePath,
+                        expectedSha256 = shaToKeep,
+                        awaitUnknownSourcesPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    )
+                    val perm = AppUpdateProgress(
+                        stage = AppUpdateProgress.STAGE_PERMISSION_REQUIRED,
+                        percent = 100,
+                        downloadedBytes = verifiedApk.length(),
+                        totalBytes = verifiedApk.length(),
+                        fileName = verifiedApk.name,
+                        sha256Verified = true,
+                        signatureVerified = true,
+                        message = "최초 1회 '이 출처 허용'을 켜시면 자동으로 설치 창이 열립니다."
+                    )
+                    evalJs("onAppUpdateProgress", perm.toJson().toString())
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        unknownSourcesLauncher.launch(AndroidApkVerifier.buildManageUnknownSourcesIntent(this))
+                    }
+                    return@runOnUiThread
+                }
+                val nowMs = System.currentTimeMillis()
+                if (fromPermissionResume && (nowMs - lastInstallerLaunchMs) < 1_500L) {
+                    return@runOnUiThread
+                }
+                lastInstallerLaunchMs = nowMs
+                val intent = AndroidApkVerifier.buildInstallApkIntent(this, verifiedApk)
+                val launched = AppUpdateProgress(
+                    stage = AppUpdateProgress.STAGE_INSTALLER_LAUNCHED,
+                    percent = 100,
+                    downloadedBytes = verifiedApk.length(),
+                    totalBytes = verifiedApk.length(),
+                    fileName = verifiedApk.name,
+                    sha256Verified = true,
+                    signatureVerified = true,
+                    message = "안드로이드 설치 화면을 열었습니다. '설치' 또는 '업데이트'를 눌러 완료하세요."
+                )
+                evalJs("onAppUpdateProgress", launched.toJson().toString())
+                startActivity(intent)
+            } catch (e: Exception) {
+                val fail = AppUpdateProgress(
+                    stage = AppUpdateProgress.STAGE_FAILED,
+                    message = "설치 창 실행 실패: ${e.message ?: "알 수 없는 오류"}"
+                )
+                evalJs("onAppUpdateProgress", fail.toJson().toString())
+            }
+        }
+    }
+
+    private fun applySystemThemeChrome(isDark: Boolean) {
+        runOnUiThread {
+            val barColor = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F6F6F3")
+            window.decorView.setBackgroundColor(barColor)
+            @Suppress("DEPRECATION")
+            window.statusBarColor = barColor
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = barColor
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !isDark
+                isAppearanceLightNavigationBars = !isDark
+            }
+        }
+    }
+
+    private fun cleanupOldReportCache(reportsDir: File) {
+        val cutoffMs = System.currentTimeMillis() - 3_600_000L
+        val files = reportsDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: return
+        files.forEachIndexed { idx, file ->
+            if (idx >= 10 || file.lastModified() < cutoffMs) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     private fun evalJs(functionName: String, vararg args: Any?) {
         val script = JsBridgeSerializer.buildCall(functionName, *args)
         runOnUiThread {
-            webView.evaluateJavascript(script, null)
+            if (!isDestroyed && !isFinishing && ::webView.isInitialized) {
+                webView.evaluateJavascript(script, null)
+            }
         }
     }
 
     private fun requestPostNotificationsIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                StellaReservationService.getPrefs(this).edit().putBoolean(KEY_NOTIF_PROMPTED, true).apply()
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), POST_NOTIF_REQUEST_CODE)
             }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == POST_NOTIF_REQUEST_CODE && isPageLoaded) {
+            evalJs("syncPermissionStatusUI")
+        }
+    }
+
+    private fun openNotificationSettingsPage() {
+        runOnUiThread {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            }
+            startActivity(intent)
         }
     }
 
@@ -291,7 +503,7 @@ class MainActivity : AppCompatActivity() {
             description = "예약 상태 및 파일 저장 알림"
             enableVibration(true)
             enableLights(true)
-            lightColor = Color.parseColor("#00E676")
+            lightColor = Color.parseColor("#FFFFFF")
         }
         nm.createNotificationChannel(channel)
     }
@@ -303,14 +515,17 @@ class MainActivity : AppCompatActivity() {
             accountId: String,
             userPw: String,
             phpsessid: String,
-            uniqid: String
+            uniqid: String,
+            userId: String
         ): Boolean {
             return runCatching {
+                val canonicalId = CredentialVault.normalizeAccountId(accountId)
                 vault.saveCredentials(
-                    accountId = accountId,
+                    accountId = canonicalId,
                     userPw = userPw.ifBlank { null },
-                    phpsessid = phpsessid,
-                    uniqid = uniqid
+                    phpsessid = phpsessid.ifBlank { null },
+                    uniqid = uniqid.ifBlank { null },
+                    userId = userId.ifBlank { null }
                 )
                 true
             }.getOrDefault(false)
@@ -318,7 +533,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getAccountCredentialStatusNative(accountId: String): String {
-            return vault.getStatus(accountId).toJson().toString()
+            return vault.getStatus(CredentialVault.normalizeAccountId(accountId)).toJson().toString()
         }
 
         @JavascriptInterface
@@ -331,7 +546,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun deleteAccountCredentialsNative(accountId: String): Boolean {
             return runCatching {
-                vault.deleteCredentials(accountId)
+                vault.deleteCredentials(CredentialVault.normalizeAccountId(accountId))
                 true
             }.getOrDefault(false)
         }
@@ -339,23 +554,24 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun loginNative(accountId: String, idVal: String, pwVal: String) {
             ioExecutor.execute {
+                val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                val cleanUserId = idVal.trim()
                 val effectivePw = pwVal.ifBlank {
-                    vault.getCredentials(accountId)?.userPw.orEmpty()
-                }
-                if (pwVal.isNotBlank() || idVal.isNotBlank()) {
-                    vault.saveCredentials(
-                        accountId = accountId,
-                        userPw = pwVal.ifBlank { null },
-                        phpsessid = null,
-                        uniqid = null,
-                        userId = idVal.ifBlank { null }
-                    )
+                    vault.getCredentials(vaultKey)?.userPw
+                        ?: vault.getCredentials(accountId)?.userPw.orEmpty()
                 }
 
                 val endpoints = endpointRepo.load()
-                val res = httpClient.login(endpoints, idVal, effectivePw)
+                val res = httpClient.login(endpoints, cleanUserId, effectivePw)
                 if (res.success) {
-                    vault.updateCookies(accountId, res.phpsessid, res.uniqid)
+                    // Only overwrite Vault password/userId after verifying credentials succeeded on server
+                    vault.saveCredentials(
+                        accountId = vaultKey,
+                        userPw = effectivePw.ifBlank { null },
+                        phpsessid = res.phpsessid,
+                        uniqid = res.uniqid,
+                        userId = cleanUserId.ifBlank { null }
+                    )
                     val maskedPhp = CredentialVault.maskToken(res.phpsessid)
                     val maskedUniq = CredentialVault.maskToken(res.uniqid)
                     evalJs("onAutoLoginResult", accountId, true, maskedPhp, maskedUniq, "")
@@ -368,15 +584,20 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun fetchReservationsNative(accountId: String, phpsessid: String, uniqid: String) {
             ioExecutor.execute {
-                val secrets = vault.getCredentials(accountId)
-                val effectivePhp = secrets?.phpsessid?.ifBlank { null } ?: phpsessid
-                val effectiveUniq = secrets?.uniqid?.ifBlank { null } ?: uniqid
+                val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                val secrets = vault.getCredentials(vaultKey)
                 if (phpsessid.isNotBlank() && secrets?.hasValidCookies() != true) {
-                    vault.updateCookies(accountId, phpsessid, uniqid)
+                    vault.updateCookies(vaultKey, phpsessid, uniqid)
                 }
 
                 val endpoints = endpointRepo.load()
-                val res = httpClient.fetchReservations(endpoints, effectivePhp, effectiveUniq)
+                val res = httpClient.fetchReservationsWithAutoRelogin(
+                    endpoints = endpoints,
+                    vault = vault,
+                    accountId = vaultKey,
+                    fallbackPhp = phpsessid,
+                    fallbackUniq = uniqid
+                )
                 if (res.success) {
                     val b64 = Base64.encodeToString(
                         res.html.toByteArray(StandardCharsets.UTF_8),
@@ -392,40 +613,18 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun cancelReservationNative(accountId: String, deleteUrlPath: String, php: String, uniq: String) {
             ioExecutor.execute {
-                val secrets = vault.getCredentials(accountId)
-                val effectivePhp = secrets?.phpsessid?.ifBlank { null } ?: php
-                val effectiveUniq = secrets?.uniqid?.ifBlank { null } ?: uniq
-
+                val vaultKey = CredentialVault.normalizeAccountId(accountId)
                 val endpoints = endpointRepo.load()
-                val res = httpClient.cancelReservation(endpoints, deleteUrlPath, effectivePhp, effectiveUniq)
+                val res = httpClient.cancelReservationWithAutoRelogin(
+                    endpoints = endpoints,
+                    vault = vault,
+                    accountId = vaultKey,
+                    deleteUrlPath = deleteUrlPath,
+                    fallbackPhp = php,
+                    fallbackUniq = uniq
+                )
                 evalJs("onCancelResult", accountId, res.success, res.message)
             }
-        }
-
-        @JavascriptInterface
-        fun sendReservationNative(
-            requestId: String,
-            accountId: String,
-            targetUrl: String,
-            name: String,
-            date: String,
-            time1: String,
-            time2: String,
-            attempt: Int,
-            totalAttempts: Int
-        ) {
-            sendReservationNative(
-                requestId = requestId,
-                accountId = accountId,
-                targetUrl = targetUrl,
-                court = name,
-                displayName = name,
-                date = date,
-                time1 = time1,
-                time2 = time2,
-                attempt = attempt,
-                totalAttempts = totalAttempts
-            )
         }
 
         @JavascriptInterface
@@ -444,12 +643,12 @@ class MainActivity : AppCompatActivity() {
             ioExecutor.execute {
                 val endpoints = endpointRepo.load()
                 val effectiveTargetUrl = runCatching {
-                    ServerEndpointConfig.normalizeEndpointUrl(targetUrl, endpoints.saveUrl)
+                    endpoints.resolveSameHostPath(targetUrl.ifBlank { endpoints.saveUrl })
                 }.getOrDefault(endpoints.saveUrl)
 
                 val origin = runCatching {
                     val u = Uri.parse(effectiveTargetUrl)
-                    "${u.scheme}://${u.host}"
+                    "${u.scheme}://${u.host}${if (u.port != -1) ":${u.port}" else ""}"
                 }.getOrDefault(endpoints.baseUrl)
 
                 val res = httpClient.sendReservationWithAutoRelogin(
@@ -485,7 +684,8 @@ class MainActivity : AppCompatActivity() {
                     res.isSlotUnavailable,
                     res.isEarlyWindow,
                     res.isSessionExpired,
-                    res.isPermanentReject
+                    res.isPermanentReject,
+                    res.isAmbiguousOutcome
                 )
             }
         }
@@ -500,14 +700,11 @@ class MainActivity : AppCompatActivity() {
             time2: String
         ) {
             ioExecutor.execute {
-                val secrets = vault.getCredentials(accountId)
-                val php = secrets?.phpsessid.orEmpty()
-                val uniq = secrets?.uniqid.orEmpty()
                 val endpoints = endpointRepo.load()
-                val verify = httpClient.verifyBookingOnServer(
+                val verify = httpClient.verifyBookingOnServerWithAutoRelogin(
                     endpoints = endpoints,
-                    phpsessid = php,
-                    uniqid = uniq,
+                    vault = vault,
+                    accountId = CredentialVault.normalizeAccountId(accountId),
                     targetDateStr = dateStr,
                     targetCourt = court,
                     targetTime1 = time1,
@@ -518,11 +715,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun fetchDateSlotAvailabilityNative(requestId: String, dateStr: String) {
+        fun fetchDateSlotAvailabilityNative(requestId: String, accountId: String, dateStr: String) {
             ioExecutor.execute {
-                val res = httpClient.fetchDateSlotAvailability(endpointRepo.load(), dateStr)
+                val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                val res = httpClient.fetchDateSlotAvailabilityWithAutoRelogin(
+                    endpoints = endpointRepo.load(),
+                    vault = vault,
+                    accountId = vaultKey,
+                    dateStr = dateStr
+                )
                 evalJs("onDateAvailabilityResult", requestId, res.toJson().toString())
             }
+        }
+
+        @JavascriptInterface
+        fun setSystemThemeNative(isDark: Boolean) {
+            StellaReservationService.getPrefs(this@MainActivity)
+                .edit()
+                .putBoolean(KEY_UI_DARK_THEME, isDark)
+                .apply()
+            applySystemThemeChrome(isDark)
         }
 
         @JavascriptInterface
@@ -649,6 +861,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun isAnyExecutionActiveNative(): Boolean =
+            StellaReservationService.isBatchRunning() || activeBatchCancelFlags.isNotEmpty()
+
+        @JavascriptInterface
         fun runMultiAgentBatchNative(
             batchId: String,
             tasksJson: String,
@@ -656,41 +872,68 @@ class MainActivity : AppCompatActivity() {
             configJson: String
         ) {
             val cancelFlag = AtomicBoolean(false)
+            if (!StellaReservationService.tryAcquireBatchExecution("FOREGROUND", cancelFlag)) {
+                val busyReport = JSONObject().apply {
+                    put("totalTargets", 0)
+                    put("successCount", 0)
+                    put("failCount", 1)
+                    put("busyConflict", true)
+                    put("error", "이미 예약 실행(${StellaReservationService.getActiveExecutionSource()})이 진행 중입니다.")
+                    put("items", JSONArray())
+                }.toString()
+                evalJs("onMultiAgentBatchCompleted", batchId, busyReport)
+                return
+            }
             activeBatchCancelFlags[batchId] = cancelFlag
-            ioExecutor.execute {
-                try {
-                    val agentConfig = AgentSwarmConfig.fromJson(configJson)
-                    val endpoints = endpointRepo.load()
-                    val runner = ReservationBatchRunner(httpClient, endpointDetector, vault)
-                    var lastEmitMs = 0L
-                    val output = runner.runBatch(
-                        tasksJson = tasksJson,
-                        retryCount = retryCount,
-                        initialEndpoints = endpoints,
-                        agentConfig = agentConfig,
-                        cancelFlag = cancelFlag,
-                        onProgress = { snapshot ->
-                            val nowMs = System.currentTimeMillis()
-                            if (snapshot.phase != "EXECUTING" || (nowMs - lastEmitMs) >= 60L) {
-                                lastEmitMs = nowMs
-                                evalJs("onAgentSwarmProgress", batchId, snapshot.toJson().toString())
+            val submitted = runCatching {
+                ioExecutor.execute {
+                    try {
+                        val agentConfig = AgentSwarmConfig.fromJson(configJson)
+                        val endpoints = endpointRepo.load()
+                        val runner = ReservationBatchRunner(httpClient, endpointDetector, vault)
+                        var lastEmitMs = 0L
+                        val output = runner.runBatch(
+                            tasksJson = tasksJson,
+                            retryCount = retryCount,
+                            initialEndpoints = endpoints,
+                            agentConfig = agentConfig,
+                            cancelFlag = cancelFlag,
+                            onProgress = { snapshot ->
+                                val nowMs = System.currentTimeMillis()
+                                if (snapshot.phase != "EXECUTING" || (nowMs - lastEmitMs) >= 60L) {
+                                    lastEmitMs = nowMs
+                                    evalJs("onAgentSwarmProgress", batchId, snapshot.toJson().toString())
+                                }
                             }
-                        }
-                    )
-                    endpointRepo.save(output.updatedEndpoints)
-                    evalJs("onMultiAgentBatchCompleted", batchId, output.reportJson)
-                } catch (e: Exception) {
-                    val errReport = JSONObject().apply {
-                        put("totalTargets", 0)
-                        put("successCount", 0)
-                        put("failCount", 1)
-                        put("error", e.message ?: "멀티 에이전트 실행 오류")
-                        put("items", JSONArray())
-                    }.toString()
-                    evalJs("onMultiAgentBatchCompleted", batchId, errReport)
-                } finally {
-                    activeBatchCancelFlags.remove(batchId)
+                        )
+                        endpointRepo.save(output.updatedEndpoints)
+                        evalJs("onMultiAgentBatchCompleted", batchId, output.reportJson)
+                    } catch (e: Exception) {
+                        val errReport = JSONObject().apply {
+                            put("totalTargets", 0)
+                            put("successCount", 0)
+                            put("failCount", 1)
+                            put("error", e.message ?: "멀티 에이전트 실행 오류")
+                            put("items", JSONArray())
+                        }.toString()
+                        evalJs("onMultiAgentBatchCompleted", batchId, errReport)
+                    } finally {
+                        activeBatchCancelFlags.remove(batchId)
+                        StellaReservationService.releaseBatchExecution(cancelFlag)
+                    }
                 }
+            }.isSuccess
+            if (!submitted) {
+                activeBatchCancelFlags.remove(batchId)
+                StellaReservationService.releaseBatchExecution(cancelFlag)
+                val errReport = JSONObject().apply {
+                    put("totalTargets", 0)
+                    put("successCount", 0)
+                    put("failCount", 1)
+                    put("error", "실행 스레드 큐에 작업을 등록하지 못했습니다.")
+                    put("items", JSONArray())
+                }.toString()
+                evalJs("onMultiAgentBatchCompleted", batchId, errReport)
             }
         }
 
@@ -702,24 +945,15 @@ class MainActivity : AppCompatActivity() {
                     flag.set(true)
                     any = true
                 }
+                if (StellaReservationService.cancelActiveBatchExecution()) {
+                    any = true
+                }
                 return any
             }
             val flag = activeBatchCancelFlags[batchId] ?: return false
             flag.set(true)
             return true
         }
-
-        @JavascriptInterface
-        fun scheduleReservationNative(timestampMs: Long, tasksJson: String, retryCount: Int): Boolean =
-            scheduleReservationNative(timestampMs, tasksJson, retryCount, true, "")
-
-        @JavascriptInterface
-        fun scheduleReservationNative(
-            timestampMs: Long,
-            tasksJson: String,
-            retryCount: Int,
-            bgEnabled: Boolean
-        ): Boolean = scheduleReservationNative(timestampMs, tasksJson, retryCount, bgEnabled, "")
 
         @JavascriptInterface
         fun scheduleReservationNative(
@@ -738,30 +972,105 @@ class MainActivity : AppCompatActivity() {
                     bgEnabled = bgEnabled,
                     agentConfigJson = agentConfigJson
                 )
-                promptBatteryOptimizationAndExactAlarmIfNeeded()
+                if (bgEnabled) {
+                    promptBatteryOptimizationAndExactAlarmIfNeeded()
+                }
                 true
             } catch (_: Exception) {
                 false
             }
         }
 
-        private fun promptBatteryOptimizationAndExactAlarmIfNeeded() {
-            runOnUiThread {
-                try {
-                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                    if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+        @JavascriptInterface
+        fun requestBatteryOptimizationNative(): Boolean {
+            return runCatching {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                    runOnUiThread {
+                        @SuppressLint("BatteryLife")
                         val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                             data = Uri.parse("package:$packageName")
                         }
                         startActivity(intent)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                        if (!am.canScheduleExactAlarms()) {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:$packageName")
-                            }
-                            startActivity(intent)
+                    }
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun requestNotificationPermissionNative(): Boolean {
+            return runCatching {
+                val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
+                }
+                if (granted) return false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val prefs = StellaReservationService.getPrefs(this@MainActivity)
+                    val promptedBefore = prefs.getBoolean(KEY_NOTIF_PROMPTED, false)
+                    val canShowPrompt = !promptedBefore ||
+                        shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                    if (canShowPrompt) {
+                        prefs.edit().putBoolean(KEY_NOTIF_PROMPTED, true).apply()
+                        runOnUiThread {
+                            requestPermissions(
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                POST_NOTIF_REQUEST_CODE
+                            )
                         }
+                    } else {
+                        openNotificationSettingsPage()
+                    }
+                } else {
+                    openNotificationSettingsPage()
+                }
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun requestExactAlarmPermissionNative(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+            return runCatching {
+                val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                if (!am.canScheduleExactAlarms()) {
+                    runOnUiThread {
+                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    }
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+        }
+
+        private fun promptBatteryOptimizationAndExactAlarmIfNeeded() {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastPermissionPromptMs < 300_000L) return
+            lastPermissionPromptMs = nowMs
+            runOnUiThread {
+                try {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    val exactNeeded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()
+                    if (exactNeeded) {
+                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    } else if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                        @SuppressLint("BatteryLife")
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
                     }
                 } catch (_: Exception) {
                 }
@@ -782,8 +1091,22 @@ class MainActivity : AppCompatActivity() {
                 val prefs = StellaReservationService.getPrefs(this@MainActivity)
                 val rawTasks = prefs.getString(StellaReservationService.KEY_TASKS_JSON, "[]") ?: "[]"
                 val safeTasks = vault.scrubTasksJson(rawTasks)
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
+                val exactAlarmOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.canScheduleExactAlarms()
+                } else {
+                    true
+                }
+                val notificationsOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
+                }
                 JSONObject().apply {
                     put("isScheduled", prefs.getBoolean(StellaReservationService.KEY_IS_SCHEDULED, false))
+                    put("isRunning", StellaReservationService.isBatchRunning())
                     put("bgEnabled", prefs.getBoolean(StellaReservationService.KEY_BG_ENABLED, false))
                     put("targetTimestamp", prefs.getLong(StellaReservationService.KEY_TARGET_TIMESTAMP, 0L))
                     put("tasksJson", safeTasks)
@@ -791,6 +1114,9 @@ class MainActivity : AppCompatActivity() {
                     put("agentConfigJson", prefs.getString(StellaReservationService.KEY_AGENT_CONFIG_JSON, ""))
                     put("lastReportJson", prefs.getString(StellaReservationService.KEY_LAST_REPORT_JSON, ""))
                     put("lastExecutionTime", prefs.getString(StellaReservationService.KEY_LAST_EXECUTION_TIME, ""))
+                    put("batteryOptimizationIgnored", batteryOk)
+                    put("canScheduleExactAlarms", exactAlarmOk)
+                    put("canPostNotifications", notificationsOk)
                 }.toString()
             }.getOrDefault("{}")
         }
@@ -860,20 +1186,30 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     @Suppress("DEPRECATION")
                     val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                    val destFile = FileSafety.resolveWithinDirectory(downloadsDir, safeFileName)
-                    destFile.writeBytes(bytes)
+                    val targetDir = runCatching {
+                        if (!downloadsDir.exists()) downloadsDir.mkdirs()
+                        val testFile = FileSafety.resolveWithinDirectory(downloadsDir, safeFileName)
+                        testFile.writeBytes(bytes)
+                        downloadsDir
+                    }.getOrElse {
+                        val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                        if (!fallbackDir.exists()) fallbackDir.mkdirs()
+                        FileSafety.resolveWithinDirectory(fallbackDir, safeFileName).writeBytes(bytes)
+                        fallbackDir
+                    }
+                    if (targetDir !== downloadsDir) {
+                        evalJs("appendLog", "[IO] 공용 다운로드 권한 제한으로 앱 전용 폴더(${targetDir.name})에 저장했습니다: $safeFileName", "system")
+                    }
                 }
 
                 runOnUiThread {
                     showSystemNotification("다운로드 완료", "다운로드 폴더에 $safeFileName 파일이 저장되었습니다.")
-                    Toast.makeText(this@MainActivity, "다운로드 폴더에 '$safeFileName' 저장 완료!", Toast.LENGTH_LONG).show()
                     evalJs("appendLog", "[IO] 다운로드 폴더에 $safeFileName 파일이 성공적으로 저장되었습니다.", "success")
                 }
                 true
             } catch (_: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this@MainActivity, "파일 저장 실패", Toast.LENGTH_SHORT).show()
+                    evalJs("appendLog", "[ERR] 파일 저장 실패: $fileName", "error")
                 }
                 false
             }
@@ -914,9 +1250,14 @@ class MainActivity : AppCompatActivity() {
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
                         "TecoReports"
                     )
-                    if (!picDir.exists()) picDir.mkdirs()
-                    val destFile = FileSafety.resolveWithinDirectory(picDir, safeFileName, ".png")
-                    destFile.writeBytes(bytes)
+                    val destFile = runCatching {
+                        if (!picDir.exists()) picDir.mkdirs()
+                        FileSafety.resolveWithinDirectory(picDir, safeFileName, ".png").also { it.writeBytes(bytes) }
+                    }.getOrElse {
+                        val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: File(cacheDir, "reports")
+                        if (!fallbackDir.exists()) fallbackDir.mkdirs()
+                        FileSafety.resolveWithinDirectory(fallbackDir, safeFileName, ".png").also { it.writeBytes(bytes) }
+                    }
                     android.media.MediaScannerConnection.scanFile(
                         this@MainActivity,
                         arrayOf(destFile.absolutePath),
@@ -941,6 +1282,7 @@ class MainActivity : AppCompatActivity() {
                 val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
                 val reportsDir = File(cacheDir, "reports")
                 if (!reportsDir.exists()) reportsDir.mkdirs()
+                cleanupOldReportCache(reportsDir)
 
                 val safeFile = FileSafety.resolveWithinDirectory(reportsDir, fileName, ".png", "teco_report")
                 safeFile.writeBytes(bytes)
@@ -967,18 +1309,31 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun shareFileNative(fileName: String, content: String) {
             val safeName = FileSafety.sanitizeFileName(fileName, null, "teco_export.txt")
-            runOnUiThread {
+            val mimeType = if (safeName.endsWith(".json", ignoreCase = true)) "application/json" else "text/plain"
+            ioExecutor.execute {
                 try {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        action = Intent.ACTION_SEND
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, content)
-                        putExtra(Intent.EXTRA_SUBJECT, safeName)
-                        putExtra(Intent.EXTRA_TITLE, safeName)
+                    val reportsDir = File(cacheDir, "reports")
+                    if (!reportsDir.exists()) reportsDir.mkdirs()
+                    cleanupOldReportCache(reportsDir)
+                    val outFile = FileSafety.resolveWithinDirectory(reportsDir, safeName, null, "teco_export.txt")
+                    outFile.writeText(content, StandardCharsets.UTF_8)
+                    val uri = FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "${packageName}.fileprovider",
+                        outFile
+                    )
+                    runOnUiThread {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = mimeType
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, safeName)
+                            putExtra(Intent.EXTRA_TITLE, safeName)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(intent, "파일 저장 / 공유 ($safeName)"))
                     }
-                    startActivity(Intent.createChooser(intent, "파일 저장 / 공유 ($safeName)"))
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "공유 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+                    evalJs("appendLog", "[ERR] 공유 실패: ${e.message ?: "알 수 없는 오류"}", "error")
                 }
             }
         }
@@ -994,7 +1349,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "페이지 열기 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+                    evalJs("appendLog", "[ERR] 외부 브라우저 열기 실패: ${e.message ?: "알 수 없는 오류"}", "error")
                 }
             }
         }
@@ -1022,7 +1377,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val builder = NotificationCompat.Builder(this@MainActivity, CHANNEL_ID)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_stat_teco)
+                    .setColor(Color.parseColor("#171717"))
                     .setContentTitle(title)
                     .setContentText(message)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -1035,9 +1391,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun showToast(msg: String) {
-            runOnUiThread {
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-            }
+            evalJs("appendLog", "[SYS] $msg", "system")
         }
 
         @JavascriptInterface
@@ -1062,6 +1416,192 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getAppVersionInfoNative(): String {
+            return runCatching {
+                val cfg = updateConfigRepo.load()
+                cfg.toJson().apply {
+                    put("versionName", BuildConfig.VERSION_NAME)
+                    put("versionCode", BuildConfig.VERSION_CODE)
+                    put("packageName", packageName)
+                    put("canRequestPackageInstalls", AndroidApkVerifier.canRequestPackageInstalls(this@MainActivity))
+                }.toString()
+            }.getOrDefault("{}")
+        }
+
+        @JavascriptInterface
+        fun setAppUpdateConfigNative(configJson: String): Boolean {
+            return runCatching {
+                val normalized = AppUpdateConfig.normalizeConfig(configJson, updateConfigRepo.load())
+                updateConfigRepo.save(normalized)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun checkForAppUpdateNative(manual: Boolean) {
+            if (!updateCheckRunning.compareAndSet(false, true)) return
+            ioExecutor.execute {
+                try {
+                    val cfg = updateConfigRepo.load()
+                    val result = updateHttpClient.checkForUpdate(
+                        config = cfg,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        manual = manual
+                    )
+                    if (result.success) {
+                        updateConfigRepo.markChecked(result.checkedAtEpochMs)
+                        lastCheckedManifest = result.manifest
+                    }
+                    evalJs("onAppUpdateCheckResult", result.toJson().toString())
+                } catch (e: Exception) {
+                    val fail = AppUpdateCheckResult(
+                        success = false,
+                        manual = manual,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        errorMessage = e.message ?: "업데이트 확인 실패"
+                    )
+                    evalJs("onAppUpdateCheckResult", fail.toJson().toString())
+                } finally {
+                    updateCheckRunning.set(false)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun startAppUpdateDownloadNative(manifestJson: String) {
+            if (!updateDownloadRunning.compareAndSet(false, true)) return
+            updateCancelFlag.set(false)
+            ioExecutor.execute {
+                try {
+                    val cfg = updateConfigRepo.load()
+                    val baseForRelative = if (cfg.sourceMode == AppUpdateConfig.SOURCE_CUSTOM_MANIFEST &&
+                        cfg.customManifestUrl.isNotBlank()
+                    ) {
+                        cfg.customManifestUrl
+                    } else {
+                        "${cfg.githubApiBaseUrl.trimEnd('/')}/repos/${cfg.githubRepo}/releases/latest"
+                    }
+                    val parsed = AppUpdateParser.parseManifestJson(
+                        rawJson = manifestJson,
+                        manifestBaseUrl = baseForRelative,
+                        sourceMode = cfg.sourceMode,
+                        allowLoopbackHttp = false,
+                        sourceLabel = if (cfg.sourceMode == AppUpdateConfig.SOURCE_CUSTOM_MANIFEST) {
+                            cfg.customManifestUrl
+                        } else {
+                            "GitHub Releases (${cfg.githubRepo})"
+                        }
+                    )
+                    val checked = lastCheckedManifest
+                    val effectiveManifest = if (checked != null &&
+                        checked.apkUrl == parsed.apkUrl &&
+                        checked.sha256.isNotBlank()
+                    ) {
+                        parsed.copy(sha256 = checked.sha256)
+                    } else {
+                        parsed
+                    }
+
+                    val updatesDir = File(cacheDir, "updates")
+                    val downloadedApk = updateHttpClient.downloadAndVerifyApk(
+                        manifest = effectiveManifest,
+                        updatesDir = updatesDir,
+                        sourceMode = cfg.sourceMode,
+                        cancelFlag = updateCancelFlag,
+                        userAgentVersion = BuildConfig.VERSION_NAME
+                    ) { pct, doneBytes, totalBytes ->
+                        val prog = AppUpdateProgress(
+                            stage = AppUpdateProgress.STAGE_DOWNLOADING,
+                            percent = pct,
+                            downloadedBytes = doneBytes,
+                            totalBytes = totalBytes,
+                            message = "업데이트 APK 다운로드 중 ($pct%)"
+                        )
+                        evalJs("onAppUpdateProgress", prog.toJson().toString())
+                    }
+
+                    val verifyingProg = AppUpdateProgress(
+                        stage = AppUpdateProgress.STAGE_VERIFYING,
+                        percent = 100,
+                        downloadedBytes = downloadedApk.length(),
+                        totalBytes = downloadedApk.length(),
+                        fileName = downloadedApk.name,
+                        sha256Verified = effectiveManifest.sha256.isNotBlank(),
+                        message = "패키지 및 서명 키 일치 검증 중..."
+                    )
+                    evalJs("onAppUpdateProgress", verifyingProg.toJson().toString())
+
+                    val verify = AndroidApkVerifier.verifyDownloadedApk(
+                        context = this@MainActivity,
+                        apkFile = downloadedApk,
+                        currentVersionCode = BuildConfig.VERSION_CODE
+                    )
+                    if (!verify.valid) {
+                        runCatching { downloadedApk.delete() }
+                        pendingVerifiedApk = null
+                        val fail = AppUpdateProgress(
+                            stage = AppUpdateProgress.STAGE_FAILED,
+                            message = verify.errorMessage.ifBlank { "APK 검증 실패" }
+                        )
+                        evalJs("onAppUpdateProgress", fail.toJson().toString())
+                        return@execute
+                    }
+
+                    pendingVerifiedApk = downloadedApk
+                    updateConfigRepo.savePendingApk(
+                        apkPath = downloadedApk.absolutePath,
+                        expectedSha256 = effectiveManifest.sha256,
+                        awaitUnknownSourcesPermission = false
+                    )
+                    val ready = AppUpdateProgress(
+                        stage = AppUpdateProgress.STAGE_READY_TO_INSTALL,
+                        percent = 100,
+                        downloadedBytes = downloadedApk.length(),
+                        totalBytes = downloadedApk.length(),
+                        fileName = downloadedApk.name,
+                        sha256Verified = effectiveManifest.sha256.isNotBlank(),
+                        signatureVerified = verify.signatureVerified,
+                        message = "무결성·서명 검증 완료"
+                    )
+                    evalJs("onAppUpdateProgress", ready.toJson().toString())
+                    launchVerifiedApkInstall(downloadedApk)
+                } catch (e: Throwable) {
+                    val fail = AppUpdateProgress(
+                        stage = AppUpdateProgress.STAGE_FAILED,
+                        message = e.message ?: "업데이트 다운로드 실패"
+                    )
+                    evalJs("onAppUpdateProgress", fail.toJson().toString())
+                } finally {
+                    updateDownloadRunning.set(false)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun cancelAppUpdateDownloadNative(): Boolean {
+            updateCancelFlag.set(true)
+            return true
+        }
+
+        @JavascriptInterface
+        fun installPendingUpdateNative(): Boolean {
+            val apk = resolvePendingVerifiedApk() ?: return false
+            if (!apk.exists()) return false
+            launchVerifiedApkInstall(apk)
+            return true
+        }
+
+        @JavascriptInterface
+        fun skipAppUpdateVersionNative(versionCode: Int): Boolean {
+            return runCatching {
+                updateConfigRepo.setIgnoredVersionCode(versionCode.coerceAtLeast(0))
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
         fun exitApp() {
             runOnUiThread {
                 StellaReservationService.stopServiceIfIdle(this@MainActivity)
@@ -1072,6 +1612,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val CHANNEL_ID = "stella_alerts"
+        private const val KEY_UI_DARK_THEME = "key_ui_dark_theme"
+        private const val KEY_NOTIF_PROMPTED = "key_notif_prompted"
         private const val FILE_CHOOSER_REQUEST_CODE = 1001
         private const val POST_NOTIF_REQUEST_CODE = 1002
         private const val ASSET_HOST = "appassets.androidplatform.net"
@@ -1084,6 +1626,13 @@ class MainActivity : AppCompatActivity() {
             val activity = instanceRef?.get() ?: return
             if (!activity.isFinishing && !activity.isDestroyed) {
                 activity.dispatchBackgroundReportToJs(reportJson)
+            }
+        }
+
+        fun notifyScheduledTargetRecalibrated(targetTimestampMs: Long) {
+            val activity = instanceRef?.get() ?: return
+            if (!activity.isFinishing && !activity.isDestroyed && targetTimestampMs > 0L) {
+                activity.evalJs("onScheduledTargetRecalibrated", targetTimestampMs)
             }
         }
     }

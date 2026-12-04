@@ -665,4 +665,270 @@ class DbgtaHttpClientAndBatchRunnerTest {
         assertEquals("선택안함", cands[1].time2)
         assertTrue(ReservationBatchRunner.buildFallbackCandidates("2코트", "09 ~ 10", "10 ~ 11", avail, "NONE").isEmpty())
     }
+
+    @Test
+    fun `live dbgta unauthenticated response triggers relogin, history_back is rejected, and NO-col tables verify cleanly`() {
+        val euc = Charset.forName("EUC-KR")
+
+        // 1. Live dbgta.or.kr unauthenticated response MUST trigger session-expired relogin
+        val liveNoSession = "<script>alert('로그인한 회원만 예약가능합니다.');document.location='/m/sub01_07_01.html';</script>"
+        val sessAnalysis = DbgtaHttpClient.analyzeServerFailure(liveNoSession)
+        assertTrue("Expected non-null failure analysis for live login alert", sessAnalysis != null)
+        assertTrue("Expected isSessionExpired = true for '로그인한 회원만 예약가능합니다.'", sessAnalysis!!.isSessionExpired)
+
+        // 2. Unseen alert paired with history.back() must NEVER succeed
+        val unknownHistoryBack = "<script>alert('이용 제한 안내입니다.');history.back();</script>"
+        val rejectAnalysis = DbgtaHttpClient.analyzeServerFailure(unknownHistoryBack)
+        assertTrue("Expected history.back() to be rejected", rejectAnalysis != null && !rejectAnalysis.isSessionExpired)
+        assertEquals("이용 제한 안내입니다.", rejectAnalysis!!.message)
+
+        // 3. Date with weekday suffix & compact time range normalize to exact server format
+        val fields = DbgtaHttpClient.buildReservationFieldList("1코트", "2026-12-05 (토)", "07~08", "선택안함")
+        val fieldMap = fields.groupBy({ it.first }, { it.second })
+        assertEquals(listOf("2026"), fieldMap["year"])
+        assertEquals(listOf("12"), fieldMap["month"])
+        assertEquals(listOf("05"), fieldMap["day_c"])
+        assertEquals(listOf("07 ~ 08,"), fieldMap["c1_t1_value"])
+        assertEquals(listOf("07 ~ 08"), fieldMap["c1_t1"])
+
+        // 4. Table with NO column 0 and date in column 1 must parse and match
+        val rows = DbgtaHttpClient.parseReservationRowsFromHtml(
+            "<table><tr><td>NO</td><td>날짜</td><td>코트</td><td>시간</td></tr>" +
+                "<tr><td>1</td><td>2026.12.05 (토)</td><td>1코트</td><td>07 ~ 08</td><td><a href='del.php'>취소</a></td></tr></table>"
+        )
+        assertEquals(1, rows.size)
+        assertTrue(DbgtaHttpClient.matchesBookingRow(rows[0], "2026-12-05", "1코트", "07 ~ 08", "선택안함"))
+
+        // 5. Full integration: stale session receives live '로그인한 회원만 예약가능합니다.', auto-relogins, and succeeds
+        LocalTestHttpServer().use { server ->
+            server.route("/m/login.php") {
+                LocalTestHttpServer.TestResponse(
+                    statusCode = 200,
+                    headers = mapOf("Set-Cookie" to listOf("PHPSESSID=fresh_live_php; path=/", "uniq_id=fresh_u; path=/")),
+                    body = "login".toByteArray(euc)
+                )
+            }
+            server.route("/m/login_check.php") {
+                LocalTestHttpServer.TestResponse(statusCode = 200, body = "OK".toByteArray(euc))
+            }
+            server.route("/m/index.html") {
+                LocalTestHttpServer.TestResponse(statusCode = 200, body = "<html><a href='login.php'>login</a></html>".toByteArray(euc))
+            }
+            server.route("/m/sub01_07_02.html") { req ->
+                val ck = req.headers["cookie"].orEmpty()
+                val html = if (ck.contains("fresh_live_php")) {
+                    "<html><table><tr><td>1</td><td>2026-12-05</td><td>1코트 07 ~ 08</td></tr></table></html>"
+                } else {
+                    "<script>alert('로그인 후 사용하세요.');history.back();</script>"
+                }
+                LocalTestHttpServer.TestResponse(
+                    statusCode = 200,
+                    headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
+                    body = html.toByteArray(euc)
+                )
+            }
+            server.route("/m/sub01_07_01_save.php") { req ->
+                val ck = req.headers["cookie"].orEmpty()
+                val body = if (ck.contains("fresh_live_php")) {
+                    "<script>alert('예약이 완료되었습니다.');</script>"
+                } else {
+                    liveNoSession
+                }
+                LocalTestHttpServer.TestResponse(
+                    statusCode = 200,
+                    headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
+                    body = body.toByteArray(euc)
+                )
+            }
+            server.start()
+
+            val base = "http://127.0.0.1:${server.port}"
+            val vault = CredentialVault(MemStore(), TestCipher())
+            vault.saveCredentials("acc_live_test", "pw_ok", "expired_php", "u0", userId = "hong_user")
+            val endpoints = ServerEndpointConfig(
+                baseUrl = base,
+                saveUrl = "$base/m/sub01_07_01_save.php",
+                scheduleUrl = "$base/m/sub01_07_01.html",
+                autoDetect = false
+            )
+            val runner = ReservationBatchRunner(
+                httpClient = DbgtaHttpClient(allowLoopbackHttp = true),
+                endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
+                vault = vault
+            )
+            val tasksJson = """[{"accountId":"acc_live_test","name":"테스터","userId":"hong_user","court":"1코트","date":"2026-12-05","time1":"07 ~ 08","time2":"선택안함"}]"""
+            val out = runner.runBatch(tasksJson, retryCount = 1, initialEndpoints = endpoints)
+            assertEquals(1, out.successCount)
+            assertEquals(1, out.confirmedCount)
+            assertEquals("fresh_live_php", vault.getCredentials("acc_live_test")!!.phpsessid)
+        }
+    }
+
+    @Test
+    fun `parseScheduleAvailability detects AUTH_REQUIRED and custom fallback candidates exclude prohibited 4court early slots`() {
+        val authRes = DbgtaHttpClient.parseScheduleAvailability(
+            "<script>alert('로그인한 회원만 예약가능합니다.');</script>",
+            "2026-12-06"
+        )
+        assertEquals("AUTH_REQUIRED", authRes.dateStatus)
+        assertTrue(authRes.success)
+        assertTrue(authRes.message.contains("세션 만료"))
+
+        val cands = ReservationBatchRunner.buildFallbackCandidates(
+            requestedCourt = "2코트",
+            requestedTime1 = "09 ~ 10",
+            requestedTime2 = "선택안함",
+            availability = null,
+            fallbackPolicy = ReservationBatchRunner.FALLBACK_NONE,
+            customFallbacks = listOf(
+                ReservationBatchRunner.FallbackCandidate("4코트", "07 ~ 08", "선택안함", ""),
+                ReservationBatchRunner.FallbackCandidate("4코트", "08 ~ 09", "선택안함", ""),
+                ReservationBatchRunner.FallbackCandidate("3코트", "10 ~ 11", "선택안함", "")
+            )
+        )
+        assertEquals(1, cands.size)
+        assertEquals("3코트", cands[0].court)
+        assertEquals("10 ~ 11", cands[0].time1)
+    }
+
+    @Test
+    fun `fetchReservations and cancelReservation reject 302 login redirects and auto-relogin recovers`() {
+        val euc = Charset.forName("EUC-KR")
+        val loginHits = AtomicInteger(0)
+
+        LocalTestHttpServer().use { server ->
+            server.route("/m/login.php") {
+                LocalTestHttpServer.TestResponse(
+                    statusCode = 200,
+                    headers = mapOf(
+                        "Set-Cookie" to listOf(
+                            "PHPSESSID=fresh_relogin_php; path=/",
+                            "uniq_id=fresh_relogin_uniq; path=/"
+                        )
+                    ),
+                    body = "login page".toByteArray(euc)
+                )
+            }
+            server.route("/m/login_check.php") { req ->
+                val body = req.body.toString(euc)
+                assertTrue(body.contains("passwd=goodpw"))
+                loginHits.incrementAndGet()
+                LocalTestHttpServer.TestResponse(200, body = "OK".toByteArray(euc))
+            }
+            server.route("/m/index.html") {
+                LocalTestHttpServer.TestResponse(200, body = "<a href='logout.php'>로그아웃</a>".toByteArray(euc))
+            }
+            server.route("/m/sub01_07_02.html") { req ->
+                val ck = req.headers["cookie"].orEmpty()
+                if (!ck.contains("fresh_relogin_php")) {
+                    LocalTestHttpServer.TestResponse(
+                        statusCode = 302,
+                        headers = mapOf("Location" to listOf("/m/login.php")),
+                        body = ByteArray(0)
+                    )
+                } else {
+                    LocalTestHttpServer.TestResponse(
+                        statusCode = 200,
+                        headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
+                        body = "<html><table><tr><td>1</td><td>2026-12-07</td><td>2코트 09 ~ 10</td></tr></table></html>".toByteArray(euc)
+                    )
+                }
+            }
+            server.route("/m/sub01_07_02_save.php") { req ->
+                val ck = req.headers["cookie"].orEmpty()
+                if (!ck.contains("fresh_relogin_php")) {
+                    LocalTestHttpServer.TestResponse(
+                        statusCode = 302,
+                        headers = mapOf("Location" to listOf("/m/login.php")),
+                        body = ByteArray(0)
+                    )
+                } else {
+                    LocalTestHttpServer.TestResponse(
+                        statusCode = 200,
+                        headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
+                        body = "<script>alert('예약이 취소되었습니다.');</script>".toByteArray(euc)
+                    )
+                }
+            }
+            server.start()
+
+            val base = "http://127.0.0.1:${server.port}"
+            val endpoints = ServerEndpointConfig(
+                baseUrl = base,
+                saveUrl = "$base/m/sub01_07_01_save.php",
+                scheduleUrl = "$base/m/sub01_07_01.html",
+                autoDetect = false
+            )
+            val client = DbgtaHttpClient(allowLoopbackHttp = true)
+
+            // Direct calls with stale cookie must detect 302 redirect to login.php as expired session
+            val expiredFetch = client.fetchReservations(endpoints, "stale_php", "stale_uniq")
+            assertFalse(expiredFetch.success)
+            assertTrue(expiredFetch.isSessionExpired)
+
+            val expiredCancel = client.cancelReservation(endpoints, "./sub01_07_02_save.php?idx=10", "stale_php", "stale_uniq")
+            assertFalse(expiredCancel.success)
+            assertTrue(expiredCancel.isSessionExpired)
+
+            // With Vault credentials, auto-relogin recovers seamlessly for both fetch and cancel
+            val vault = CredentialVault(MemStore(), TestCipher())
+            vault.saveCredentials("acc_relogin", "goodpw", "stale_php", "stale_uniq", userId = "hong_user")
+
+            val recoveredFetch = client.fetchReservationsWithAutoRelogin(endpoints, vault, "acc_relogin")
+            assertTrue(recoveredFetch.success)
+            assertFalse(recoveredFetch.isSessionExpired)
+            assertTrue(recoveredFetch.html.contains("2026-12-07"))
+
+            // Force another expired session before cancel auto-relogin test
+            vault.saveCredentials("acc_relogin", "goodpw", "stale_php2", "stale_uniq2", userId = "hong_user")
+            val recoveredCancel = client.cancelReservationWithAutoRelogin(endpoints, vault, "acc_relogin", "./sub01_07_02_save.php?idx=10")
+            assertTrue(recoveredCancel.success)
+            assertFalse(recoveredCancel.isSessionExpired)
+            assertEquals("fresh_relogin_php", vault.getCredentials("acc_relogin")!!.phpsessid)
+            assertTrue(loginHits.get() >= 2)
+        }
+    }
+
+    @Test
+    fun `parseReservationRowsFromHtml handles single-digit hours, leading index col, excludes cancelled rows, and formats referer`() {
+        val html = """
+            <html><table>
+              <tr><td>1</td><td>2026-12-20</td><td>7 ~ 8</td><td></td><td></td><td></td><td>취소완료</td></tr>
+              <tr><td>2</td><td>2026-12-21</td><td></td><td>7 ~ 8</td><td></td><td></td><td><a href="sub01_07_02_save.php?ptype=del&idx=88">취소</a></td></tr>
+            </table></html>
+        """.trimIndent()
+        val rows = DbgtaHttpClient.parseReservationRowsFromHtml(html)
+        assertEquals(2, rows.size)
+        assertTrue(rows[0].isCancelled)
+        assertEquals(listOf("07 ~ 08"), rows[0].courtTimes["1코트"])
+        assertFalse(rows[1].isCancelled)
+        assertTrue(rows[1].hasCancelLink)
+        assertEquals(listOf("07 ~ 08"), rows[1].courtTimes["2코트"])
+
+        LocalTestHttpServer().use { server ->
+            server.route("/m/sub01_07_02.html") {
+                LocalTestHttpServer.TestResponse(200, body = html.toByteArray(StandardCharsets.UTF_8))
+            }
+            server.start()
+            val base = "http://127.0.0.1:${server.port}"
+            val endpoints = ServerEndpointConfig(
+                baseUrl = base,
+                saveUrl = "$base/m/sub01_07_01_save.php",
+                scheduleUrl = "$base/m/sub01_07_01.html?keep=1",
+                autoDetect = false
+            )
+            val client = DbgtaHttpClient(allowLoopbackHttp = true)
+
+            val cancelledVerify = client.verifyBookingOnServer(endpoints, "p1", "", "2026-12-20", "1코트", "07 ~ 08", "")
+            assertEquals("UNCONFIRMED", cancelledVerify.status)
+            assertFalse(cancelledVerify.confirmedOnServer)
+
+            val activeVerify = client.verifyBookingOnServer(endpoints, "p1", "", "2026-12-21", "2코트", "07 ~ 08", "")
+            assertEquals("CONFIRMED", activeVerify.status)
+            assertTrue(activeVerify.confirmedOnServer)
+
+            val ref = DbgtaHttpClient.buildScheduleReferer(endpoints.scheduleUrl, "2026-12-21")
+            assertEquals("$base/m/sub01_07_01.html?keep=1&ptype=list&code=schedule&year=2026&month=12&day_c=21&", ref)
+        }
+    }
 }

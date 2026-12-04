@@ -41,7 +41,7 @@ class ServerEndpointDetector(
         }
     }
 
-    fun detect(rawBaseUrl: String): DetectResult {
+    fun detect(rawBaseUrl: String, cookieHeader: String = ""): DetectResult {
         val started = System.currentTimeMillis()
         val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA).format(Date())
 
@@ -68,6 +68,9 @@ class ServerEndpointDetector(
                 readTimeout = 4500
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", DbgtaHttpClient.USER_AGENT)
+                if (cookieHeader.isNotBlank()) {
+                    setRequestProperty("Cookie", cookieHeader)
+                }
             }
             val code = htmlConn.responseCode
             val stream = if (code < 400) htmlConn.inputStream else htmlConn.errorStream
@@ -96,6 +99,9 @@ class ServerEndpointDetector(
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", DbgtaHttpClient.USER_AGENT)
                 setRequestProperty("Referer", scheduleUrl)
+                if (cookieHeader.isNotBlank()) {
+                    setRequestProperty("Cookie", cookieHeader)
+                }
             }
             val probeCode = probeConn.responseCode
             probeConn.disconnect()
@@ -132,12 +138,31 @@ class ServerEndpointDetector(
     }
 
     private fun extractFormAction(html: String): String {
+        val candidates = mutableListOf<Pair<String, String>>()
         for (match in FORM_ACTION_REGEX.findAll(html)) {
+            val tag = match.value
             val action = match.groupValues[1].trim()
-            if (action.contains("_save.php", ignoreCase = true) || action.contains(".php", ignoreCase = true)) {
-                return action
+            if (action.isBlank() ||
+                action.contains("login", ignoreCase = true) ||
+                action.contains("search", ignoreCase = true)
+            ) {
+                continue
             }
+            candidates.add(tag to action)
         }
+        // Prefer the reservation schedule form (name="frm" or _save.php) over any other form on the page
+        candidates.firstOrNull { (tag, action) ->
+            action.contains("_save.php", ignoreCase = true) && tag.contains("name=\"frm\"", ignoreCase = true)
+        }?.let { return it.second }
+        candidates.firstOrNull { (_, action) ->
+            action.contains("_save.php", ignoreCase = true)
+        }?.let { return it.second }
+        candidates.firstOrNull { (tag, action) ->
+            action.contains(".php", ignoreCase = true) && tag.contains("name=\"frm\"", ignoreCase = true)
+        }?.let { return it.second }
+        candidates.firstOrNull { (_, action) ->
+            action.contains(".php", ignoreCase = true)
+        }?.let { return it.second }
         return ""
     }
 

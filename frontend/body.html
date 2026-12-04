@@ -1,0 +1,1837 @@
+<!-- SLEEK PROGRESS SPLASH SCREEN -->
+<div class="splash" id="splash">
+    <img alt="테코 로고" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:76px;height:76px;border-radius:20px;margin-bottom:12px;background:var(--md-surface);padding:4px;object-fit:contain;"/>
+    <div class="splash-logo">테코</div>
+    <div class="splash-sub">DBGTA Tennis Automation</div>
+    <div class="splash-progress-track"><div class="splash-progress-bar" id="splashBar"></div></div>
+    <div class="splash-status" id="splashText">Initializing...</div>
+</div>
+
+<!-- IN-MEMORY STATUS SINK (never overlaps viewport) -->
+<div class="toast" id="toastBox" hidden role="status" aria-live="polite">
+    <div class="toast-icon-wrap"><span class="material-symbols-outlined" id="toastIcon">check_circle</span></div>
+    <div class="toast-text"><span class="toast-title" id="toastMsg"></span><span class="toast-sub" id="toastSub"></span></div>
+</div>
+<div class="exit-hint-pill" id="exitHintPill" role="status" aria-live="polite" hidden></div>
+
+<!-- GLOBAL LOADING OVERLAY -->
+<div class="loading-overlay" id="globalLoadingOverlay">
+    <div class="loading-card">
+        <div class="loading-ring">
+            <div class="loading-ring-bg"></div>
+            <div class="loading-ring-spin"></div>
+            <span class="material-symbols-outlined loading-icon" id="loadingOverlayIcon">key_visualizer</span>
+        </div>
+        <div class="loading-title" id="loadingOverlayTitle">처리 중...</div>
+        <div class="loading-sub" id="loadingOverlaySub">잠시만 기다려 주세요</div>
+        <div class="loading-prog-track"><div class="loading-prog-bar" id="loadingOverlayBar"></div></div>
+    </div>
+</div>
+
+<!-- UNIVERSAL CONFIRM DIALOG MODAL -->
+<div class="confirm-modal-bg" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" onclick="if(event.target===this)resolveConfirmModal(false)">
+    <div class="confirm-modal-card" onclick="event.stopPropagation()">
+        <div class="confirm-modal-icon" id="confirmModalIcon"><span class="material-symbols-outlined">info</span></div>
+        <div class="confirm-modal-title" id="confirmModalTitle">확인</div>
+        <div class="confirm-modal-desc" id="confirmModalDesc">계속하시겠습니까?</div>
+        <div class="confirm-modal-btns" id="confirmModalBtns">
+            <button class="confirm-btn-cancel" type="button" onclick="resolveConfirmModal(false)">취소</button>
+            <button class="confirm-btn-ok" id="confirmModalOkBtn" type="button" onclick="resolveConfirmModal(true)">확인</button>
+            <button class="confirm-btn-extra" id="confirmModalExtraBtn" type="button" hidden onclick="resolveConfirmModal('extra')">기존 비우고 교체</button>
+        </div>
+    </div>
+</div>
+
+<!-- DETAIL NOTICE DIALOG -->
+<dialog id="detailNotice" aria-labelledby="detailNoticeTitle" aria-describedby="detailNoticeText">
+    <div class="detail-notice-body">
+        <div class="detail-notice-symbol" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.5" stroke-linecap="round"/></svg>
+        </div>
+        <h2 id="detailNoticeTitle">확인 필요</h2>
+        <p id="detailNoticeText" hidden></p>
+        <button type="button" autofocus onclick="const d=document.getElementById('detailNotice');if(d.close)d.close();else d.removeAttribute('open')">확인</button>
+    </div>
+</dialog>
+
+<!-- NON-BLOCKING TEXT INPUT MODAL (Folder / Label Edit) -->
+<div class="confirm-modal-bg" id="inputModal" onclick="if(event.target===this)resolveInputModal(null)">
+    <div class="confirm-modal-card input-modal-card" role="dialog" aria-modal="true" aria-labelledby="inputModalTitle" onclick="event.stopPropagation()">
+        <div class="confirm-modal-icon" id="inputModalIcon"><span class="material-symbols-outlined">folder</span></div>
+        <div class="confirm-modal-title" id="inputModalTitle">폴더 이름 입력</div>
+        <div class="confirm-modal-desc" id="inputModalDesc">이름을 입력해주세요.</div>
+        <div class="md-f input-modal-field-wrap">
+            <input type="text" id="inputModalField" autocomplete="off" maxlength="40" placeholder="폴더 이름 입력" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInputModal();}else if(event.key==='Escape'){event.preventDefault();resolveInputModal(null);}"/>
+        </div>
+        <div class="confirm-modal-btns">
+            <button class="confirm-btn-cancel" type="button" onclick="resolveInputModal(null)">취소</button>
+            <button class="confirm-btn-ok" id="inputModalOkBtn" type="button" onclick="submitInputModal()">저장</button>
+        </div>
+    </div>
+</div>
+
+<!-- HIDDEN FILE INPUTS -->
+<input type="file" id="accountImportInput" accept=".json,application/json" style="display:none" onchange="handleAccountImport(this)"/>
+<input type="file" id="taskImportInput" accept=".json,application/json" style="display:none" onchange="handleTaskImport(this)"/>
+
+<!-- COMPACT COMPATIBILITY HEADER (visually hidden on monochrome surface) -->
+<header class="app-header">
+    <div class="topbar">
+        <div style="display:flex;align-items:center;gap:7px;">
+            <button class="icon-btn" id="hdrBackBtn" onclick="appGoBack()" aria-label="뒤로가기" title="뒤로가기" style="display:none;width:34px;height:34px;">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+            <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
+            <span class="app-logo">TECO</span>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.1</button>
+        </div>
+        <div class="hdr-actions">
+            <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
+        </div>
+    </div>
+    <div class="utility-nav" aria-label="운영 도구">
+        <span class="utility-label">운영 도구</span>
+        <button class="nav-item" id="nav-plugins" onclick="switchTab('plugins')">
+            <div class="nav-pill"><span class="material-symbols-outlined">extension</span></div>
+            <span class="nav-lbl">확장 기능</span>
+        </button>
+        <button class="nav-item" id="nav-logs" onclick="switchTab('logs')">
+            <div class="nav-pill"><span class="material-symbols-outlined">terminal</span></div>
+            <span class="nav-lbl">실행 로그</span>
+        </button>
+    </div>
+</header>
+
+<!-- MAIN CONTENT (8 TABS) -->
+<div class="main">
+
+<!-- CENTRAL APP UPDATE BANNER (#appUpdateBanner) -->
+<div id="appUpdateBanner" class="update-banner" hidden role="region" aria-label="새 버전 업데이트 알림">
+    <div class="update-banner-copy">
+        <span class="update-banner-kicker">UPDATE AVAILABLE</span>
+        <b id="updateBannerTitle">TECO 새 버전 출시</b>
+        <small id="updateBannerSub">중앙 저장소에서 새 버전이 감지되었습니다.</small>
+    </div>
+    <div class="update-banner-actions">
+        <button type="button" class="btn btn-tonal btn-sm" onclick="dismissAppUpdateBanner()">나중에</button>
+        <button type="button" class="btn btn-filled btn-sm" onclick="openAppUpdateModal()">확인 · 설치</button>
+    </div>
+</div>
+
+<!-- MISSED ALARM NOTICE BANNER (#missedBootBanner) -->
+<div id="missedBootBanner" class="missed-boot-banner" hidden role="status">
+    <div>
+        <b id="missedBootTitle">예약 시각 경과 안내</b>
+        <small id="missedBootDesc">기기 재부팅 또는 앱 업데이트 도중 예약 목표 시각이 지나 자동 대기 상태가 해제되었습니다.</small>
+    </div>
+    <button type="button" class="btn btn-tonal btn-sm" onclick="dismissMissedBootBanner()">확인</button>
+</div>
+
+<!-- TAB 1: Dashboard Overview (운영 현황) -->
+<section class="tab ax-page" id="tab-dash">
+    <div class="ax-heading">
+        <div><span>운영 워크스페이스</span><h1>운영 현황</h1></div>
+        <button class="ax-small" type="button" onclick="switchTab('sched')">실행 화면 ↗</button>
+    </div>
+    <div class="ax-dashboard-status">
+        <div class="ax-section-label">
+            <span><span class="hub-dot" id="hub-dot"></span> <b id="hub-state">스케줄러 대기 전</b></span>
+            <span id="hub-clock-slot"><span class="hdr-clock" id="clock">00:00:00</span></span>
+        </div>
+        <div class="ax-dashboard-time">
+            <div><small id="hub-time-label">목표 실행 시각</small><b id="hub-time">--:--:--</b></div>
+            <div><small>실행 범위</small><strong id="hub-desc">대상 확인</strong></div>
+        </div>
+        <svg hidden><circle id="hub-arc" r="24" cx="29" cy="29"/></svg>
+    </div>
+    <div class="ax-segments" role="group" aria-label="현황 보기">
+        <button type="button" class="selected" id="hub-sessions-tab" onclick="hubView('sessions')">세션 현황</button>
+        <button type="button" id="hub-overview-tab" onclick="hubView('overview')">운영 통계</button>
+        <button type="button" id="hub-tools-tab" onclick="hubView('tools')">운영 도구</button>
+    </div>
+    <div class="hub-metrics ax-hub-metrics" id="ax-hub-counts">
+        <button type="button" onclick="hubFilter('all')"><span>전체 세션</span><strong id="hub-total">0</strong></button>
+        <button type="button" onclick="hubFilter('ready')"><span>준비 가능</span><strong id="hub-ready">0</strong></button>
+        <button type="button" onclick="hubFilter('waiting')"><span>대기 대상</span><strong id="hub-waiting">0</strong></button>
+        <button type="button" onclick="hubFilter('check')"><span>점검 필요</span><strong id="hub-check">0</strong></button>
+    </div>
+    <div id="hub-sessions">
+        <div class="hub-list-head">
+            <div><strong>세션별 상태</strong><small id="hub-list-count">0개</small></div>
+            <select id="hub-filter" aria-label="세션 상태 필터" onchange="hubFilter(this.value)">
+                <option value="all">전체</option>
+                <option value="ready">준비 가능</option>
+                <option value="waiting">대기 대상</option>
+                <option value="check">점검 필요</option>
+            </select>
+        </div>
+        <div class="hub-table-label"><span>세션 / 작업</span><span>예약 이력</span><span>실행 상태</span></div>
+        <div class="flow-continuous" id="hub-session-list" tabindex="0"></div>
+        <div class="hub-pager" hidden><button type="button" id="hub-prev" aria-label="이전 세션 목록" onclick="hubPage(-1)"><span class="material-symbols-outlined">chevron_left</span></button><span id="hub-page-label">1 / 1</span><button type="button" id="hub-next" aria-label="다음 세션 목록" onclick="hubPage(1)"><span class="material-symbols-outlined">chevron_right</span></button></div>
+        <p class="hub-note">예약 상태는 실서버 조회 결과 · 실행 조건은 현재 스웜·스케줄 설정 기준</p>
+    </div>
+    <div id="hub-overview" hidden>
+        <div class="overview-metrics">
+            <div class="stat-card"><div class="stat-label">총 예약 작업</div><div class="stat-val" id="dash-total-tasks">0</div></div>
+            <div class="stat-card"><div class="stat-label">분류 폴더</div><div class="stat-val" id="dash-total-folders">0</div></div>
+            <div class="stat-card"><div class="stat-label">운용 계정</div><div class="stat-val" id="dash-total-accs">0</div></div>
+            <div class="stat-card"><div class="stat-label">서버 상태</div><div class="stat-val" id="dash-server-status">미확인</div></div>
+        </div>
+        <div class="card account-summary" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div class="card-title" style="margin-bottom:0;font-size:13.5px;">
+                    <span class="material-symbols-outlined">how_to_reg</span>실시간 계정 예약 현황 요약
+                </div>
+                <button class="btn btn-tonal btn-sm" type="button" onclick="switchTab('resv')" style="font-size:11px;padding:3px 8px;">상세보기 ➔</button>
+            </div>
+            <div style="display:flex;justify-content:space-around;text-align:center;padding:10px 6px;">
+                <div><div style="font-size:10px;font-weight:700;">예약중</div><div id="dash-booked-accs" style="font-size:17px;font-weight:800;">0</div></div>
+                <div style="width:1px;background:var(--md-outline-variant);"></div>
+                <div><div style="font-size:10px;font-weight:700;">확보 없음</div><div id="dash-avail-accs" style="font-size:17px;font-weight:800;">0</div></div>
+                <div style="width:1px;background:var(--md-outline-variant);"></div>
+                <div><div style="font-size:10px;font-weight:600;">최근 이력</div><div id="dash-recent-accs" style="font-size:17px;font-weight:800;">0</div></div>
+            </div>
+            <p class="hub-note">조회 기록 없는 세션: <span id="hub-unknown-resv">0</span>개 · 서버 조회 기준</p>
+        </div>
+        <div class="card distribution-panel" style="margin-bottom:12px;">
+            <div class="card-title" style="margin-bottom:12px;font-size:13.5px;"><span class="material-symbols-outlined">sports_tennis</span>코트별 예약 작업 분포</div>
+            <div id="dash-court-bars"></div>
+        </div>
+        <div class="card folder-summary">
+            <div class="card-title" style="margin-bottom:12px;font-size:13.5px;"><span class="material-symbols-outlined">folder_open</span>폴더별 현황 요약</div>
+            <div id="dash-folder-summary" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+    </div>
+    <div id="hub-tools" hidden>
+        <div class="ax-section-label">운영 작업</div>
+        <div class="ax-tool-list">
+            <button type="button" onclick="openModal(-1)"><span class="ax-num">01</span><span><b>새 예약 작업</b><small>예약 조건 및 대체 후보 등록</small></span><span>›</span></button>
+            <button type="button" onclick="openSmartBookingModal()"><span class="ax-num">02</span><span><b>스마트 자동 배정</b><small>미예약 계정 우선 균등 배정</small></span><span>›</span></button>
+            <button type="button" onclick="openSessionDiagnosticModal()"><span class="ax-num">03</span><span><b>세션 무결성 진단</b><small>Keystore 볼트 및 쿠키 상태 점검</small></span><span>›</span></button>
+            <button type="button" onclick="openStatsAnalyticsModal()"><span class="ax-num">04</span><span><b>회전율 통계 분석</b><small>작업·예약 데이터 통계</small></span><span>›</span></button>
+            <button type="button" onclick="openReportModal('last')"><span class="ax-num">05</span><span><b>실행 결과 리포트 (PNG)</b><small>고해상도 결과 이미지 생성·공유</small></span><span>›</span></button>
+            <button type="button" onclick="openRunCenter('history')"><span class="ax-num">06</span><span><b>실행 센터 · 기록</b><small>실서버 검증 결과 및 문제 해결</small></span><span>›</span></button>
+            <button type="button" onclick="switchTab('logs')"><span class="ax-num">07</span><span><b>실행 로그</b><small>이벤트 타임라인 검색 및 관리</small></span><span>›</span></button>
+            <button type="button" onclick="switchTab('plugins')"><span class="ax-num">08</span><span><b>확장 기능</b><small>내장 도구 및 샌드박스 스크립트</small></span><span>›</span></button>
+            <button type="button" onclick="switchTab('settings');settingsView('engine')"><span class="ax-num">09</span><span><b>실행·서버 설정</b><small>멀티 에이전트 스웜 · 시계 동기화</small></span><span>›</span></button>
+        </div>
+    </div>
+</section>
+
+<!-- TAB 2: Sessions Management Center (세션 관리) -->
+<section class="tab" id="tab-accounts">
+    <div class="mg-shell">
+        <div class="rv-top">
+            <div><span class="rv-overline">SESSIONS · KEYSTORE VAULT</span><h1>세션 관리</h1></div>
+            <div class="rv-top-actions">
+                <button type="button" aria-label="세션 진단" class="rv-icon" onclick="openSessionDiagnosticModal()"><span class="material-symbols-outlined">health_and_safety</span></button>
+                <button type="button" aria-label="세션 다중 삭제" class="bd-entry" id="bd-session-entry" onclick="bdOpen('sessions')">선택 삭제</button>
+                <button type="button" class="mg-primary" onclick="openAccountProfileModal(-1)">+ 등록</button>
+            </div>
+        </div>
+        <div class="mg-metrics">
+            <button type="button" onclick="smFilter('all')"><small>전체 세션</small><b id="acc-stat-total">0</b></button>
+            <button type="button" onclick="smFilter('VALID')"><small>인증 정상</small><b id="acc-stat-valid">0</b></button>
+            <button type="button" onclick="smFilter('EXPIRED')"><small>만료</small><b id="sm-expired">0</b></button>
+            <button type="button" onclick="smFilter('UNKNOWN')"><small>미확인</small><b id="sm-unknown">0</b></button>
+        </div>
+        <span hidden id="acc-stat-expired">0</span>
+        <div class="mg-actions">
+            <button type="button" onclick="autoRefreshAllRegisteredAccountSessions()"><span class="material-symbols-outlined">key_visualizer</span> 일괄 갱신</button>
+            <button type="button" onclick="openSessionDiagnosticModal()"><span class="material-symbols-outlined">health_and_safety</span> 정밀 진단</button>
+            <button type="button" onclick="document.getElementById('sm-data').open=!document.getElementById('sm-data').open">백업·데이터</button>
+        </div>
+        <details class="data-fold" id="sm-data">
+            <summary>계정 데이터 관리</summary>
+            <div class="mg-actions">
+                <button type="button" onclick="exportAccounts()">내보내기 (비밀정보 제외)</button>
+                <button type="button" onclick="document.getElementById('accountImportInput').click()">가져오기</button>
+            </div>
+        </details>
+        <div class="mg-filters">
+            <input type="search" id="sm-search" aria-label="세션 검색" oninput="smQuery()" placeholder="세션명 · 계정 ID 검색"/>
+            <select id="sm-filter" aria-label="인증 상태" onchange="smQuery()">
+                <option value="all">전체 상태</option>
+                <option value="VALID">정상</option>
+                <option value="EXPIRED">만료</option>
+                <option value="UNKNOWN">미확인</option>
+            </select>
+        </div>
+        <div class="mg-section">
+            <div><b>등록 세션</b> <small id="sm-count"></small></div>
+            <button type="button" id="sm-sort" onclick="smSort()">점검 우선 ↕</button>
+        </div>
+        <div class="mg-table">
+            <div class="mg-head sm-columns"><span></span><span>계정 / ID</span><span>작업 / 예약</span><span>인증</span><span></span></div>
+            <div class="flow-continuous" id="registeredAccountsList" tabindex="0"></div>
+        </div>
+        <div class="mg-pager" hidden id="sm-pager"><button id="sm-prev" onclick="smPage(-1)">이전</button><span id="sm-page"></span><button id="sm-next" onclick="smPage(1)">다음</button></div>
+        <div class="mg-foot">인증 비밀번호와 세션 토큰은 Android Keystore(AES-256-GCM)에 암호화 저장됩니다.</div>
+    </div>
+</section>
+
+<!-- TAB 3 (DEFAULT ACTIVE): Scheduler / Execution Console (실행 제어) -->
+<section class="tab active" id="tab-sched">
+    <div class="folio nx-exec" data-state="ready" id="folioExec">
+        <div class="nx-top">
+            <div class="nx-env">
+                <span class="nx-dot" id="exec-dot"></span>
+                <span id="sched-env-label">실시간 연동</span>
+                <time class="exec-clock" id="exec-clock">--:--:--</time>
+            </div>
+            <button type="button" aria-label="실행 센터" class="nx-history folio-history" onclick="openRunCenter('auto')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span id="runEntryLabel">실행 센터</span>
+                <i id="runEntryDot" hidden></i>
+            </button>
+        </div>
+
+        <div class="folio-paper nx-console">
+            <div class="nx-console-head">
+                <div class="folio-message">
+                    <h1 id="folio-headline">실행 준비</h1>
+                    <p id="folio-description">예약 작업과 실행 시각을 확인하세요.</p>
+                </div>
+                <div class="nd-entry">
+                    <span class="nx-phase" id="folio-index">01 / STANDBY</span>
+                    <button type="button" id="nd-settings" aria-label="세부 실행 설정" onclick="openExecMore('execOptionsPage')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6" stroke-linecap="round"/></svg>
+                        <span>세부 설정</span>
+                        <span class="nd-arrow" aria-hidden="true">›</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="nx-time-row">
+                <div class="nx-time-main">
+                    <div class="nx-field-label">목표 시각 <b id="polish-target-day">--</b></div>
+                    <div class="folio-time-field">
+                        <span id="folio-time-text" aria-hidden="true">--:--:--</span>
+                        <input type="time" id="targetTime" aria-label="목표 실행 시각" step="1" value="00:00:00" onchange="onTimeInputChange()"/>
+                    </div>
+                </div>
+                <button type="button" class="nx-adjust" aria-label="정밀 시간 설정" onclick="openExecMore('execTimePage')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 17h16M9 4v6m6 4v6" stroke-linecap="round"/></svg>
+                    <span>시간 조정</span>
+                </button>
+            </div>
+
+            <div class="nx-state-slot">
+                <div class="nx-countline"><span id="folio-rem-label">남은 시간</span><b id="countdown">00:00:00.0</b></div>
+                <div id="lf-mini" hidden>
+                    <div class="lf-mini-head"><span id="lf-mini-stage">처리 준비</span><b id="lf-mini-progress">0 / 0</b></div>
+                    <div class="lf-track" role="progressbar" aria-label="작업 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="lf-mini-fill"></i></div>
+                    <div class="lf-mini-foot"><span id="lf-mini-task">—</span><button type="button" id="lf-mini-next" hidden onclick="lfNext()">다음 설정 ›</button><button type="button" onclick="openRunCenter('auto')">결과 ›</button></div>
+                </div>
+            </div>
+
+            <button type="button" class="nx-start" id="schedBtn" onclick="toggleTimerReservation(this)">
+                <span class="material-symbols-outlined">play_arrow</span><span>예약 스케줄러 시작</span>
+            </button>
+        </div>
+
+        <div class="rp-slot" id="rp-slot">
+            <div class="rp-slot-clip">
+                <button type="button" class="result-preview" id="resultPreviewCard" hidden onclick="openLatestResult()" aria-label="최근 예약 실행 결과 상세 보기">
+                    <span class="rp-head"><span class="rp-label"><span id="rp-new" hidden>NEW</span> 최근 예약 결과</span><span id="rp-time"></span><span class="rp-arrow" aria-hidden="true">›</span></span>
+                    <span class="rp-body">
+                        <span class="rp-status" id="rp-status"></span>
+                        <span class="rp-counts"><span><b id="rp-done">0</b><small>성공</small></span><span><b id="rp-failed">0</b><small>실패</small></span><span><b id="rp-canceled">0</b><small>중지</small></span></span>
+                    </span>
+                    <span class="rp-track" id="rp-track" aria-hidden="true"></span>
+                </button>
+            </div>
+        </div>
+
+        <!-- LIVE MULTI-AGENT SWARM MONITOR (Shown during Native Swarm Runs) -->
+        <div id="multiAgentLiveCard" style="display:none">
+            <div class="swarm-head">
+                <div class="swarm-head-title">
+                    <span class="material-symbols-outlined" style="font-size:16px">hub</span>
+                    <span>병렬 에이전트 스웜 현황</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="swarm-badge" id="agentSwarmPhaseBadge">대기 중</span>
+                    <button type="button" id="btnStopSwarm" class="ax-small" style="min-height:28px;padding:3px 8px;display:none" onclick="cancelActiveMultiAgentBatch()">중지</button>
+                </div>
+            </div>
+            <div id="agentSwarmSummary" style="font-size:10.5px;color:var(--md-on-surface-variant);margin-bottom:6px;"></div>
+            <div class="swarm-grid" id="multiAgentLiveGrid"></div>
+        </div>
+
+        <div class="nx-controls">
+            <div class="nx-control-header"><span>실행 구성</span><small id="nd-config-status">현재 설정 기준</small></div>
+            <div class="nx-target">
+                <button type="button" class="nx-target-info" onclick="openExecMore('execWorkPage')">
+                    <span><b>실행 대상</b><small id="folio-target-summary">전체 작업</small></span>
+                    <strong><span id="exec-target-count">0</span><small>건</small></strong>
+                    <span class="nx-chevron">›</span>
+                </button>
+                <div class="nx-scope">
+                    <button type="button" class="selected" id="opt-target-all" onclick="setSchedTarget('all')">전체</button>
+                    <button type="button" id="opt-target-sel" onclick="openExecMore('execWorkPage')">직접 지정</button>
+                </div>
+            </div>
+            <div class="nx-sessions">
+                <button type="button" class="nx-session-head" onclick="openExecMore('execSessionPage')">
+                    <b>세션 상태</b><small id="folio-session-summary" hidden>저장된 인증 상태</small>
+                    <span><b id="folio-session-total">0</b>개 세션 <span class="nx-chevron">›</span></span>
+                </button>
+                <div class="nx-dist" aria-hidden="true"><i id="tx-bar-ready"></i><i id="tx-bar-waiting"></i><i id="tx-bar-check"></i><i id="tx-bar-idle"></i></div>
+                <div class="nx-metrics">
+                    <button type="button" onclick="polishOpenSession('ready')"><i></i><span>준비</span><b id="tx-ready">0</b></button>
+                    <button type="button" onclick="polishOpenSession('waiting')"><i></i><span>대기</span><b id="tx-waiting">0</b></button>
+                    <button type="button" onclick="polishOpenSession('check')"><i></i><span>점검</span><b id="tx-check">0</b></button>
+                    <button type="button" onclick="polishOpenSession('idle')"><i></i><span>제외</span><b id="tx-idle">0</b></button>
+                </div>
+            </div>
+            <button type="button" class="nx-config nd-config upgrade-condition" onclick="openExecMore('execOptionsPage')">
+                <span>실행 조건 · 스웜</span>
+                <small id="folio-option-summary">에이전트 ×1 · 재시도 3회</small>
+                <span aria-hidden="true">›</span>
+            </button>
+        </div>
+
+        <div class="nx-now">
+            <span class="nx-now-caption">즉시 실행 <small id="nx-now-sub">실서버 즉시 전송</small></span>
+            <div>
+                <button type="button" id="btnRunAll" onclick="handleRunExecution(this,false)">전체 <span>↗</span></button>
+                <button type="button" id="btnRunSel" onclick="handleRunExecution(this,true)">선택 <span>↗</span></button>
+            </div>
+        </div>
+
+        <!-- Hidden / Synced Legacy Engine Mirrors -->
+        <div hidden aria-hidden="true">
+            <span id="mx-time-value"></span>
+            <span id="exec-state"></span>
+            <span id="exec-total-count"></span>
+            <span id="exec-ready">0</span>
+            <span id="exec-waiting">0</span>
+            <span id="exec-check">0</span>
+            <span id="polish-idle">0</span>
+            <span id="exec-session-note"></span>
+            <span id="work-preview-count">0</span>
+            <span id="sched-tasks">0</span>
+            <span id="sched-status">실행 전</span>
+            <span id="exec-mode"></span>
+            <span id="sched-option-summary"></span>
+            <span id="work-preview-meta"></span>
+            <span id="schedReportCard"></span>
+            <button id="work-preview-tab"></button>
+            <button id="work-session-tab"></button>
+            <div id="work-preview"></div>
+            <div id="work-session-content"></div>
+            <div id="exec-session-list"></div>
+            <div class="timer-motion" data-active="false"><div class="timer-track"><span class="timer-fill"></span></div><span class="timer-label"></span></div>
+            <svg><circle id="exec-arc" r="27"/></svg>
+        </div>
+    </div>
+</section>
+
+<!-- TAB 4: Tasks & Folder Management (예약 작업) -->
+<section class="tab" id="tab-tasks">
+    <div class="mg-shell">
+        <div class="rv-top">
+            <div><span class="rv-overline">WORK QUEUE</span><h1>예약 작업</h1></div>
+            <div class="rv-top-actions">
+                <button type="button" aria-label="작업 도구" class="rv-icon" onclick="document.getElementById('mg-work-tools').open=!document.getElementById('mg-work-tools').open"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg></button>
+                <button type="button" aria-label="작업 다중 삭제" class="bd-entry" id="bd-task-entry" onclick="bdOpen('tasks')">선택 삭제</button>
+                <button type="button" class="mg-primary" onclick="openModal(-1)">+ 작업</button>
+            </div>
+        </div>
+        <details class="mg-tools" id="mg-work-tools">
+            <summary>작업 도구</summary>
+            <button type="button" class="btn btn-tonal" onclick="openSmartBookingModal()" style="width:100%;margin:6px 0;min-height:40px">스마트 간편 자동 배정 ›</button>
+            <div class="action-toolbar">
+                <div style="display:flex;gap:4px;">
+                    <button type="button" aria-label="모든 폴더 접기/펼치기" class="icon-btn" onclick="toggleAllFoldersCollapse()" title="모든 폴더 접기/펼치기"><span class="material-symbols-outlined" id="toggleAllFoldersIcon" style="font-size:20px;">unfold_less</span></button>
+                    <button type="button" aria-label="새 폴더 생성" class="icon-btn" onclick="addNewFolderPrompt()" title="새 폴더 생성"><span class="material-symbols-outlined" style="font-size:20px;">create_new_folder</span></button>
+                    <button type="button" aria-label="내보내기" class="icon-btn" onclick="exportTasks()" title="내보내기"><span class="material-symbols-outlined" style="font-size:20px;">upload</span></button>
+                    <button type="button" aria-label="가져오기" class="icon-btn" onclick="triggerImport()" title="가져오기"><span class="material-symbols-outlined" style="font-size:20px;">download</span></button>
+                </div>
+            </div>
+            <details class="data-fold">
+                <summary>데이터 가져오기 · 내보내기</summary>
+                <div class="io-toolbar">
+                    <span class="io-label"><span class="material-symbols-outlined" style="font-size:14px;">folder_zip</span>작업 데이터 I/O</span>
+                    <button type="button" class="io-btn io-btn-export" onclick="exportTasks()"><span class="material-symbols-outlined" style="font-size:14px;">upload</span>전체 내보내기</button>
+                    <button type="button" class="io-btn io-btn-import" onclick="document.getElementById('taskImportInput').click()"><span class="material-symbols-outlined" style="font-size:14px;">download</span>불러오기</button>
+                </div>
+            </details>
+        </details>
+
+        <div class="work-board">
+            <div class="work-summary mg-work-summary">
+                <div><b id="work-total">0</b><span>등록 작업</span></div>
+                <div><b id="work-selected">0</b><span>선택 작업</span></div>
+                <div><b id="work-target">0</b><span>현재 실행 범위</span></div>
+            </div>
+            <div class="wl-control">
+                <input type="search" id="work-search" aria-label="작업 검색" oninput="workFilter()" placeholder="작업·계정·날짜 검색"/>
+                <select id="wl-view" aria-label="작업 보기 방식" onchange="workView(this.value)">
+                    <option value="list">목록형</option>
+                    <option value="cards">카드형</option>
+                    <option value="timeline">시간표형</option>
+                    <option value="courts">코트형</option>
+                    <option value="calendar">달력형</option>
+                    <option value="matrix">매트릭스형</option>
+                    <option value="folders">폴더형</option>
+                </select>
+            </div>
+            <div class="work-toggle work-view-grid wl-old-view" aria-label="작업 보기 방식">
+                <button type="button" data-work-view="list" onclick="workView('list')">목록</button>
+                <button type="button" data-work-view="cards" onclick="workView('cards')">카드</button>
+                <button type="button" data-work-view="timeline" onclick="workView('timeline')">시간표</button>
+                <button type="button" data-work-view="courts" onclick="workView('courts')">코트</button>
+                <button type="button" data-work-view="calendar" onclick="workView('calendar')">달력</button>
+                <button type="button" data-work-view="matrix" onclick="workView('matrix')">매트릭스</button>
+                <button type="button" data-work-view="folders" onclick="workView('folders')">폴더</button>
+            </div>
+            <div class="polish-filter-bar">
+                <button type="button" aria-expanded="false" id="polish-filter-toggle" onclick="polishToggleFilters()">필터 <span id="polish-filter-count">전체</span> <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button type="button" hidden id="polish-filter-reset" onclick="polishResetWork()">초기화</button>
+                <span id="polish-selection-label"></span>
+            </div>
+            <div class="work-filters" id="work-filters">
+                <select id="work-court-filter" aria-label="코트 필터" onchange="workFilter()"><option value="all">모든 코트</option></select>
+                <select id="work-state-filter" aria-label="작업 상태" onchange="workFilter()">
+                    <option value="all">전체 상태</option>
+                    <option value="준비 가능">준비 가능</option>
+                    <option value="대기 범위">대기 범위</option>
+                    <option value="점검 필요">점검 필요</option>
+                    <option value="제외">제외</option>
+                </select>
+            </div>
+            <div class="work-actions" id="work-actions">
+                <button type="button" class="btn btn-tonal" onclick="workSelectVisible(true)">결과 전체 선택</button>
+                <button type="button" class="btn btn-tonal" onclick="workSelectVisible(false)">선택 해제</button>
+                <button type="button" class="btn btn-tonal" onclick="polishGoSelected()">선택 실행 설정 ›</button>
+            </div>
+            <div class="work-state-strip" id="work-state-strip" aria-label="작업 상태 분포"></div>
+            <div id="work-note" style="font-size:10px;color:var(--hub-muted);margin-top:8px;line-height:1.5"></div>
+            <div id="work-visual">
+                <div id="work-court-box" hidden></div>
+                <div class="mg-section work-list-head">
+                    <div><b>등록 작업</b> <small id="mg-work-count"></small></div>
+                    <button type="button" id="mg-work-sort" onclick="workSort()">날짜순 ↕</button>
+                </div>
+                <div class="mg-head work-columns" id="mg-work-head"><span></span><span>이용일</span><span>작업 / 코트 · 시간</span><span>상태</span></div>
+                <div class="work-list flow-continuous" id="work-list" tabindex="0"></div>
+                <div class="work-pager" hidden id="work-pager"><button id="work-prev" onclick="workPage(-1)">이전</button><span id="work-page-label"></span><button id="work-next" onclick="workPage(1)">다음</button></div>
+            </div>
+        </div>
+        <div id="taskCardList" hidden></div>
+    </div>
+</section>
+
+<!-- TAB 5: Plugins (확장 기능) -->
+<section class="tab ax-page" id="tab-plugins">
+    <div class="ax-heading">
+        <div><span>도구 라이브러리</span><h1>확장 기능</h1></div>
+        <div class="ax-heading-actions">
+            <button type="button" class="ax-small" onclick="switchTab('settings')">설정 ↗</button>
+            <button type="button" class="ax-primary" onclick="openCustomPluginModal()">+ 확장 추가</button>
+        </div>
+    </div>
+    <div class="ax-plugin-intro">
+        <span>내장 도구와 사용자 샌드박스 스크립트를 실행하고 관리합니다.</span>
+    </div>
+    <div class="ax-segments" role="group" aria-label="확장 기능 필터">
+        <button type="button" data-axplugin="all" onclick="axPluginFilter('all')">전체</button>
+        <button type="button" data-axplugin="built" onclick="axPluginFilter('built')">내장</button>
+        <button type="button" data-axplugin="custom" onclick="axPluginFilter('custom')">사용자</button>
+    </div>
+    <div id="pluginListContainer"></div>
+    <div class="ax-foot">사용자 스크립트는 격리된 iframe 샌드박스(allow-scripts)에서 안전하게 실행됩니다.</div>
+</section>
+
+<!-- TAB 6: Reservations Inspection & Cancel (예약 관리) -->
+<section class="tab" id="tab-resv">
+    <div class="rx-head">
+        <div><span class="rx-eyebrow">예약 관리 · DBGTA LIVE</span><h1>예약</h1></div>
+        <button type="button" class="rx-icon" id="rv-refresh" aria-label="실서버 예약 내역 새로고침" onclick="rvRefresh()">
+            <span class="material-symbols-outlined">sync</span>
+        </button>
+    </div>
+    <div class="rx-overview" id="rx-next"></div>
+    <div class="rs-actions">
+        <button type="button" id="rs-entry" onclick="rsOpen()"><span><b>예약 시뮬레이션</b><small>실제 서버 전송 없는 드라이런</small></span><span class="rs-arrow">›</span></button>
+        <button type="button" onclick="openRunCenter('history')"><span><b>실행 기록</b><small>대기 · 실패 · 실서버 검증</small></span><span class="rs-arrow">›</span></button>
+    </div>
+    <button type="button" id="rs-receipt" class="rs-receipt" hidden onclick="rsResult()">
+        <span><b id="rs-receipt-title">드라이런 처리 중</b><small id="rs-receipt-sub"></small></span>
+        <span class="rs-arrow">›</span>
+    </button>
+    <div class="rx-metrics">
+        <button type="button" onclick="rvStatus('active')"><span>확정 일정</span><b id="rv-n-active">0</b></button>
+        <button type="button" onclick="rvStatus('done')"><span>이용완료</span><b id="rv-n-done">0</b></button>
+        <button type="button" onclick="rvStatus('cancel')"><span>취소</span><b id="rv-n-cancel">0</b></button>
+    </div>
+    <div class="rx-tabs" role="group" aria-label="예약 보기">
+        <button type="button" id="rv-mode-resv" onclick="rvMode('resv')">확정 일정</button>
+        <button type="button" id="rv-mode-history" onclick="rvMode('history')">지난 내역</button>
+        <button type="button" id="rv-mode-accounts" onclick="rvMode('accounts')">세션별</button>
+    </div>
+    <div class="rx-tools">
+        <div class="rx-search">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="flex:none"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input type="search" id="rv-query" aria-label="예약 검색" oninput="rvFilter()" placeholder="예약 검색"/>
+        </div>
+        <button type="button" class="rx-filter-button" id="rx-filter-toggle" aria-expanded="false" onclick="rxToggle()">필터 <span id="rx-filter-count"></span><span class="material-symbols-outlined">tune</span></button>
+    </div>
+    <div class="rx-scopebar">
+        <button type="button" aria-label="조회 세션 변경" onclick="rxToggle()"><span class="material-symbols-outlined">manage_accounts</span><b id="rx-scope-name">전체 세션</b><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button type="button" id="rx-scope-clear" hidden onclick="rvScope(-2)">전체로 복귀 ×</button>
+        <div id="rx-active-filters" hidden></div>
+    </div>
+    <div class="rx-filters" id="rv-filter" hidden>
+        <div id="resvAccountChips">
+            <label for="rv-account">세션</label>
+            <select id="rv-account" aria-label="조회 계정" onchange="rvScope(this.value)"><option value="-2">전체 계정</option></select>
+        </div>
+        <div id="rx-court-wrap">
+            <label for="rx-court">코트</label>
+            <select id="rx-court" onchange="rvFilter()">
+                <option value="all">전체 코트</option>
+                <option value="1코트">1코트</option>
+                <option value="2코트">2코트</option>
+                <option value="3코트">3코트</option>
+                <option value="4코트">4코트</option>
+            </select>
+        </div>
+        <div id="rx-date-wrap"><label for="rx-date">이용일</label><input type="date" id="rx-date" onchange="rvFilter()"/></div>
+        <div id="rx-auth-wrap" hidden>
+            <label for="rx-auth">조회 상태</label>
+            <select id="rx-auth" onchange="rvFilter()">
+                <option value="all">전체</option>
+                <option value="checked">조회 기록 있음</option>
+                <option value="check">점검 필요</option>
+            </select>
+        </div>
+        <button type="button" class="rx-clear" onclick="rxReset()">필터 초기화</button>
+    </div>
+    <div class="rx-history" id="rv-history-filters" hidden>
+        <button type="button" data-status="history" onclick="rvStatus('history')">전체</button>
+        <button type="button" data-status="done" onclick="rvStatus('done')">이용완료</button>
+        <button type="button" data-status="cancel" onclick="rvStatus('cancel')">취소</button>
+    </div>
+    <div class="rx-listhead">
+        <div><strong id="rv-list-title">이용 예정</strong> <span id="rv-count">0건</span></div>
+        <button type="button" id="rv-sort" onclick="rvSort()">가까운 순</button>
+    </div>
+    <div class="rv-list flow-continuous rx-list" id="resvStatusBox" aria-live="polite"></div>
+    <div id="rv-pager" hidden><button id="rv-prev" onclick="rvPage(-1)"></button><span id="rv-page-label"></span><button id="rv-next" onclick="rvPage(1)"></button></div>
+    <div class="rx-footer">
+        <span id="rv-source">DBGTA 실서버 조회 연동</span>
+        <button type="button" onclick="openReportModal('live')">이미지 리포트 ›</button>
+        <button type="button" id="rv-check-count" onclick="rvMode('accounts')">계정 상태</button>
+    </div>
+</section>
+
+<!-- TAB 7: Logs (실행 로그) -->
+<section class="tab ax-page" id="tab-logs">
+    <div class="ax-heading">
+        <div><span>활동 기록 · LOGS</span><h1>실행 로그</h1></div>
+        <button type="button" class="ax-small" onclick="openRunCenter('history')">실행 이력 ↗</button>
+    </div>
+    <div class="ax-log-session">
+        <div class="ax-section-label">기록 세션 <span id="ax-log-live">현재 세션</span></div>
+        <select id="logSessionSelect" aria-label="실행 로그 세션 선택" onchange="onSelectLogSession(this.value)"><option value="live">현재 세션</option></select>
+        <div class="ax-inline">
+            <button type="button" onclick="returnToLiveLogSession()">현재 기록</button>
+            <button type="button" onclick="axNewLog()">＋ 새 세션</button>
+            <button type="button" onclick="axLogTools()">관리 ···</button>
+        </div>
+    </div>
+    <div id="pastLogNoticeBanner" style="display:none"><span id="pastLogNoticeText"></span></div>
+    <div class="ax-log-stats">
+        <button type="button" data-logfilter="all" onclick="polishLogFilter('all')"><span>전체</span><b id="ax-log-all">0</b></button>
+        <button type="button" data-logfilter="success" onclick="polishLogFilter('success')"><span>성공</span><b id="ax-log-success">0</b></button>
+        <button type="button" data-logfilter="error" onclick="polishLogFilter('error')"><span>오류</span><b id="ax-log-error">0</b></button>
+        <button type="button" data-logfilter="system" onclick="polishLogFilter('system')"><span>시스템</span><b id="ax-log-system">0</b></button>
+    </div>
+    <div class="ax-log-search">
+        <input type="search" id="ax-log-query" aria-label="로그 검색" oninput="axLogRefresh()" placeholder="내용 또는 시간 검색"/>
+        <button type="button" id="ax-log-order" onclick="axLogOrder()">최근 순 ↓</button>
+    </div>
+    <div class="ax-section-label ax-log-listhead"><strong>이벤트 타임라인</strong><span id="polish-log-count">0개 기록</span></div>
+    <div class="ax-log-list" id="logArea"></div>
+    <div class="ax-empty" id="ax-log-empty" hidden>표시할 기록이 없습니다.</div>
+    <div class="ax-foot">실행 로그 · 세션당 최대 250건 저장</div>
+</section>
+
+<!-- TAB 8: Settings (설정) -->
+<section class="tab ax-page" id="tab-settings">
+    <div class="ax-heading">
+        <div><span>환경 및 데이터</span><h1>설정</h1></div>
+        <button type="button" class="ax-small" onclick="openAboutModal()">앱 정보 ↗</button>
+    </div>
+    <div class="settings-tabs ax-segments">
+        <button type="button" class="selected" data-settings="display" onclick="settingsView('display')">일반</button>
+        <button type="button" data-settings="engine" onclick="settingsView('engine')">실행·서버</button>
+        <button type="button" data-settings="data" onclick="settingsView('data')">데이터</button>
+    </div>
+    <div id="settings-display">
+        <div class="setting-group">
+            <div class="setting-caption">화면 및 인터랙션</div>
+            <button type="button" class="setting-link" onclick="toggleTheme();syncSettings()"><span><strong>다크 모드</strong><small>검정 기반 고대비 무채색 테마</small></span><span class="setting-toggle" id="theme-toggle" role="switch" aria-label="다크 모드"></span></button>
+            <button type="button" class="setting-link" onclick="toggleMotionMode()"><span><strong>모션 효과</strong><small>화면 전환 및 상태 애니메이션</small></span><span class="setting-toggle" id="motion-toggle" role="switch" aria-label="모션 효과"></span></button>
+        </div>
+        <div class="setting-group">
+            <div class="setting-caption">앱 중앙 업데이트</div>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.1</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
+            <div class="update-config-card">
+                <div class="md-f" id="update-repo-wrap">
+                    <label for="update-github-repo">GitHub 저장소 (owner/repo)</label>
+                    <input type="text" id="update-github-repo" value="Jump2540/teco" placeholder="Jump2540/teco"/>
+                </div>
+                <div class="md-f" id="update-custom-wrap" hidden>
+                    <label for="update-custom-url">커스텀 매니페스트 URL (HTTPS)</label>
+                    <input type="url" id="update-custom-url" placeholder="https://example.com/teco/version.json"/>
+                </div>
+                <div class="update-config-actions">
+                    <button type="button" class="btn btn-tonal btn-sm" id="btnSaveUpdateConfig" onclick="saveAppUpdateConfig(this)">소스 저장</button>
+                    <button type="button" class="btn btn-filled btn-sm" id="btnCheckAppUpdate" onclick="checkForAppUpdateManual(this)">지금 업데이트 확인</button>
+                </div>
+                <div class="update-status-note" id="update-status-note" role="status">중앙 배포 채널 연결 준비됨</div>
+            </div>
+        </div>
+        <div class="setting-group">
+            <div class="setting-caption">시스템 · 도구</div>
+            <button type="button" class="setting-link" onclick="openAboutModal()"><span>앱 정보 및 아키텍처</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="openReportModal('last')"><span>실행 결과 이미지 리포트 (PNG)</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="switchTab('plugins')"><span>확장 기능</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="openRunCenter('history')"><span>실행 센터 · 기록 및 점검</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="switchTab('logs')"><span>실행 로그</span><b>›</b></button>
+        </div>
+    </div>
+    <div id="settings-engine" hidden>
+        <div class="setting-group">
+            <div class="setting-caption">스웜 전략 &amp; 예약 실행</div>
+            <button type="button" class="setting-link" onclick="openExecMore('execOptionsPage')"><span><strong>통합 실행·스웜 옵션</strong><small id="settings-swarm-summary">에이전트 · 시차 분산 · 정찰 · 대체 전략</small></span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="setClockSyncMode(!serverConfig.clockSyncEnabled);syncSettings()"><span><strong>서버 시계 자동 보정 (HTTP Date Skew)</strong><small id="settings-skew-desc">핑/예열 시 서버 표준시 오차 자동 반영</small></span><span class="setting-toggle" id="clock-sync-toggle" role="switch" aria-label="서버 시계 자동 보정"></span></button>
+            <button type="button" class="setting-link" onclick="setBgDaemonMode(!isBgEnabled);syncSettings()"><span><strong>백그라운드 알람 (Foreground Engine)</strong><small>앱 종료 상태에서도 T-35s 예열 및 정각 실행</small></span><span class="setting-toggle" id="bg-toggle" role="switch" aria-label="백그라운드 알람"></span></button>
+            <div class="setting-link"><span>최대 재시도 횟수</span><select id="setting-retry" aria-label="최대 재시도 횟수" onchange="setRetryCount(Number(this.value));syncSettings()"><option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></div>
+            <button type="button" class="setting-link" onclick="switchTab('sched')"><span>시간 및 실행 대상 설정</span><b>›</b></button>
+        </div>
+        <div class="setting-group">
+            <div class="setting-caption">안드로이드 실행 · 알림 권한</div>
+            <div class="setting-perm-wrap">
+                <div class="eo-server eo-perm-card">
+                    <div><small>예약 완료 · 백그라운드 알림</small><b id="settings-perm-notif-state">확인 중...</b></div>
+                    <button type="button" class="eo-perm-btn" id="settings-perm-notif-btn" onclick="requestNotificationPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server eo-perm-card">
+                    <div><small>배터리 최적화 제외</small><b id="settings-perm-battery-state">확인 중...</b></div>
+                    <button type="button" class="eo-perm-btn" id="settings-perm-battery-btn" onclick="requestBatteryPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server eo-perm-card">
+                    <div><small>정확한 알람 (AlarmManager)</small><b id="settings-perm-exact-state">확인 중...</b></div>
+                    <button type="button" class="eo-perm-btn" id="settings-perm-exact-btn" onclick="requestExactAlarmPermissionUI()">권한 허용</button>
+                </div>
+            </div>
+        </div>
+        <div id="setting-server-slot">
+            <details class="sl-settings-fold" open>
+                <summary><span><b>DBGTA 예약 서버 정보 &amp; 통신</b><small>엔드포인트 탐지 · 핑 지연 측정</small></span><i>›</i></summary>
+                <div class="card card-e server-panel" style="margin-bottom:12px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:20px;">dns</span>
+                            <div style="font-size:13.5px;font-weight:700;">DBGTA 예약 서버 정보 &amp; 통신 상태</div>
+                        </div>
+                        <div style="display:flex;gap:6px;">
+                            <button type="button" class="btn btn-tonal btn-sm" onclick="openServerConfigModal()"><span class="material-symbols-outlined" style="font-size:14px;">settings</span>서버 설정/탐지</button>
+                            <button type="button" class="btn btn-tonal btn-sm" onclick="testDbgtaPing()"><span class="material-symbols-outlined" style="font-size:14px;">speed</span>핑 테스트</button>
+                        </div>
+                    </div>
+                    <div style="padding:10px 12px;margin-bottom:10px;font-size:11.5px;display:flex;flex-direction:column;gap:7px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>호스트 서버 주소</span><span id="dash-server-host" style="font-weight:700;">dbgta.or.kr</span></div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>예약 전송 엔드포인트</span><span id="dash-server-endpoint" style="font-weight:600;">/m/sub01_07_01_save.php</span></div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>응답 지연시간 (Latency)</span><span id="dash-ping-val" style="font-weight:700;">미측정</span></div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>서버 시계 오차 (Skew)</span><span id="dash-clock-sync-val" style="font-weight:600;text-align:right;">자동 동기화 대기</span></div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <span class="plugin-tag" id="dash-server-mode-tag">● 자동 감지 ON</span>
+                        <span class="plugin-tag" id="dash-conn-badge">● 대기 중</span>
+                        <span class="plugin-tag">HTTPS / EUC-KR</span>
+                        <span class="plugin-tag">HttpURLConnection Keep-Alive</span>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </div>
+    <div id="settings-data" hidden>
+        <div class="setting-group">
+            <div class="setting-caption">계정 및 예약 작업</div>
+            <button type="button" class="setting-link" onclick="exportAccounts()"><span>계정 내보내기 (Keystore 비밀 제외)</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="document.getElementById('accountImportInput').click()"><span>계정 가져오기</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="exportTasks()"><span>작업 내보내기</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="document.getElementById('taskImportInput').click()"><span>작업 가져오기</span><b>›</b></button>
+        </div>
+        <div class="setting-group">
+            <div class="setting-caption">진단 및 기록</div>
+            <button type="button" class="setting-link" onclick="openSessionDiagnosticModal()"><span>세션 무결성 진단</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="openStatsAnalyticsModal()"><span>회전율 통계 분석</span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="switchTab('logs')"><span>로그 및 실행 기록 관리</span><b>›</b></button>
+        </div>
+        <div class="setting-group">
+            <div class="setting-caption">복원 및 초기화</div>
+            <button type="button" class="setting-link" onclick="resetAppPreferencesPrompt()"><span><strong>실행 · UI 설정 기본값 복원</strong><small>테마·스웜·알람·시계보정 옵션을 기본값으로 되돌립니다 (계정·작업 보존)</small></span><b>›</b></button>
+            <button type="button" class="setting-link" onclick="resetAllAppDataPrompt()"><span style="color:var(--contrast-danger);"><strong>전체 앱 데이터 초기화</strong><small>등록 계정·예약 작업·실행 로그·보안 저장소를 모두 지웁니다</small></span><b>›</b></button>
+        </div>
+    </div>
+</section>
+
+</div><!-- /.main -->
+
+<!-- FAB (Add Task) -->
+<button class="fab" id="fab" type="button" aria-label="새 작업 추가" onclick="openModal(-1)"><span class="material-symbols-outlined" style="font-size:28px;">add</span></button>
+
+<!-- NAVIGATION (Mobile 6-Tab Bottom Nav + Desktop Left Rail) -->
+<nav class="bnav" aria-label="주 메뉴">
+    <div class="upgrade-brand" aria-hidden="true"><b>TECO<span>.</span></b><small>DBGTA AUTOMATION</small></div>
+    <div class="upgrade-rail-caption">워크스페이스</div>
+    <button type="button" class="nav-item active" id="nav-sched" onclick="switchTab('sched')">
+        <div class="nav-pill"><span class="material-symbols-outlined">schedule</span></div>
+        <span class="nav-lbl">실행</span>
+    </button>
+    <button type="button" class="nav-item" id="nav-dash" onclick="switchTab('dash')">
+        <div class="nav-pill"><span class="material-symbols-outlined">dashboard</span></div>
+        <span class="nav-lbl">현황</span>
+    </button>
+    <button type="button" class="nav-item" id="nav-accounts" onclick="switchTab('accounts')">
+        <div class="nav-pill"><span class="material-symbols-outlined">manage_accounts</span></div>
+        <span class="nav-lbl">세션</span>
+    </button>
+    <button type="button" class="nav-item" id="nav-tasks" onclick="switchTab('tasks')">
+        <div class="nav-pill"><span class="material-symbols-outlined">folder</span></div>
+        <span class="nav-lbl">작업</span>
+    </button>
+    <button type="button" class="nav-item" id="nav-resv" onclick="switchTab('resv')">
+        <div class="nav-pill"><span class="material-symbols-outlined">event_available</span></div>
+        <span class="nav-lbl">예약</span>
+    </button>
+    <button type="button" class="nav-item" id="nav-settings" onclick="switchTab('settings')">
+        <div class="nav-pill"><span class="material-symbols-outlined">settings</span></div>
+        <span class="nav-lbl">설정</span>
+    </button>
+    <div class="upgrade-rail-caption upgrade-tools-caption">운영 도구</div>
+    <button type="button" class="nav-item upgrade-desktop-only" data-up-tab="plugins" onclick="switchTab('plugins')">
+        <div class="nav-pill"><span class="material-symbols-outlined">extension</span></div>
+        <span class="nav-lbl">확장 기능</span>
+    </button>
+    <button type="button" class="nav-item upgrade-desktop-only" data-up-tab="logs" onclick="switchTab('logs')">
+        <div class="nav-pill"><span class="material-symbols-outlined">terminal</span></div>
+        <span class="nav-lbl">실행 로그</span>
+    </button>
+    <div class="upgrade-rail-bottom">
+        <span id="rail-conn-status"><i></i> DBGTA 실시간 엔진</span>
+        <small>Keystore AES-256-GCM</small>
+        <button type="button" onclick="toggleTheme()">테마 전환</button>
+    </div>
+</nav>
+
+<!-- ==================== MODALS & FULL PAGES ==================== -->
+
+<!-- ACCOUNT PROFILE MODAL -->
+<div class="modal-bg page-full" id="accountProfileModal" onclick="handleAccountProfileOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="인증 정보 관리" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">인증 정보 관리</span>
+                <h3 class="flow-sheet-title" id="accModalTitle" style="margin:0;">계정 프로필 등록</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeAccountProfileModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div class="md-f"><label>계정 명칭 / 성함</label><input type="text" id="ap_name" placeholder="예: 홍길동 (메인계정)"/></div>
+            <div style="background:var(--md-surface-container-low);border:1px solid var(--md-outline-variant);border-radius:12px;padding:10px 12px;margin-bottom:12px;">
+                <div style="font-size:11.5px;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:4px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">key</span>자동 로그인 세션 쿠키 발급 정보
+                </div>
+                <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:8px;">
+                    <div class="md-f" style="margin-bottom:0;min-width:0;"><label>아이디 (ID)</label><input type="text" id="ap_user_id" placeholder="예: dbgta_id"/></div>
+                    <div class="md-f" style="margin-bottom:0;min-width:0;"><label>비밀번호 (PW)</label><input type="password" id="ap_user_pw" placeholder="비밀번호"/></div>
+                </div>
+                <button type="button" class="btn btn-tonal btn-sm" onclick="autoFetchCookieForAccountModal()" style="width:100%;justify-content:center;">
+                    <span class="material-symbols-outlined" style="font-size:15px;">key_visualizer</span>로그인 후 세션 쿠키 자동 발급/갱신
+                </button>
+            </div>
+            <div class="md-f"><label>PHPSESSID (세션 토큰)</label><input type="text" id="ap_php" placeholder="로그인 세션 쿠키 값 (Keystore 암호화 저장)"/></div>
+            <div class="md-f"><label>uniq_id (고유 식별자)</label><input type="text" id="ap_uniq" placeholder="사용자 고유 ID 값 (선택)"/></div>
+        </div>
+        <div class="btn-grid flow-footer">
+            <button type="button" class="btn btn-tonal" onclick="closeAccountProfileModal()">취소</button>
+            <button type="button" class="btn btn-filled" onclick="saveAccountProfile()">저장하기</button>
+        </div>
+    </div>
+</div>
+
+<!-- TASK MODAL (4-Step Wizard with DBGTA Rules, Live Availability & Custom Fallbacks) -->
+<div class="modal-bg page-full" id="modal" onclick="handleOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="예약 작업 설정" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">작업 관리</span>
+                <h3 class="flow-sheet-title" id="modalTitle">새 예약 작업</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body tw-body" tabindex="0">
+            <div class="tw-progress" aria-label="작업 설정 단계">
+                <div class="tw-progress-label"><span id="tw-step-count">01 / 04</span><span id="tw-progress-caption">세션 선택</span></div>
+                <div class="tw-track"><i id="tw-fill"></i></div>
+                <div class="tw-stepnav">
+                    <button type="button" data-tw-go="0" onclick="twGo(0)"><span>01</span>세션</button>
+                    <button type="button" data-tw-go="1" onclick="twGo(1)"><span>02</span>예약 조건</button>
+                    <button type="button" data-tw-go="2" onclick="twGo(2)"><span>03</span>작업 정보</button>
+                    <button type="button" data-tw-go="3" onclick="twGo(3)"><span>04</span>확인</button>
+                </div>
+            </div>
+
+            <!-- Step 1: Account & Auth -->
+            <section class="tw-step" data-tw-step="0">
+                <div class="tw-intro"><h2>어떤 세션으로 <br/>예약할까요?</h2><p>등록된 계정을 연결하거나 인증 정보를 직접 입력하세요.</p></div>
+                <div class="tw-field">
+                    <label for="m_account_picker">연결 세션</label>
+                    <select id="m_account_picker" onchange="onAccountPickerSelect(this.value);twSync()">
+                        <option value="new">+ 새 계정 직접 입력하기</option>
+                    </select>
+                </div>
+                <div class="tw-status">
+                    <div class="tw-status-icon"><span class="material-symbols-outlined">verified</span></div>
+                    <div><b id="tw-session-name">세션 선택 필요</b><small id="tw-session-desc">인증 정보를 확인하세요.</small></div>
+                    <span class="badge" id="m_acc_status_badge">미확인</span>
+                </div>
+                <details class="tw-details" id="tw-credentials">
+                    <summary><span><b>인증 정보</b><small>아이디 · 비밀번호 · 세션 토큰 (Keystore)</small></span><span class="tw-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary>
+                    <div class="tw-credentials-body">
+                        <div class="tw-field"><label for="m_user_id">아이디</label><input type="text" id="m_user_id" autocomplete="off" placeholder="DBGTA 계정 아이디"/></div>
+                        <div class="tw-field"><label for="m_user_pw">비밀번호</label><input type="password" id="m_user_pw" autocomplete="off" placeholder="비밀번호 (Keystore 저장)"/></div>
+                        <button type="button" class="tw-outline" onclick="autoFetchCookieForModal()">실서버 로그인 및 세션 쿠키 자동 발급 <span>↗</span></button>
+                        <div class="tw-field"><label for="m_php">PHPSESSID</label><input type="password" id="m_php" autocomplete="off" placeholder="세션 토큰"/></div>
+                        <div class="tw-field"><label for="m_uniq">uniq_id</label><input type="password" id="m_uniq" autocomplete="off" placeholder="고유 식별자 (선택)"/></div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- Step 2: Date, Court, Operating Hours (07~18), Live Availability, Fallbacks -->
+            <section class="tw-step" data-tw-step="1" hidden>
+                <div class="tw-intro"><h2>예약 조건을 <br/>지정하세요.</h2><p>DBGTA 운영시간(07~18시) 및 4코트 오전 마감 규칙이 자동 적용됩니다.</p></div>
+                <div class="tw-rule-box" id="m_rule_warning" hidden></div>
+                <div class="tw-field"><label for="m_date">이용 날짜</label><input type="date" id="m_date" onchange="onModalDateChange();twSync()"/></div>
+                <div class="chip-group tw-date-chips" id="m_date_chips">
+                    <button type="button" class="chip" onclick="setModalDatePreset('tomorrow');twSync()">내일</button>
+                    <button type="button" class="chip" onclick="setModalDatePreset('this_sun');twSync()">이번주 일요일</button>
+                    <button type="button" class="chip" onclick="setModalDatePreset('next_week_sat');twSync()">다음주 토요일</button>
+                    <button type="button" class="chip" onclick="setModalDatePreset('next_week_sun');twSync()">다음주 일요일</button>
+                </div>
+                <div class="tw-avail-box">
+                    <div class="tw-avail-head">
+                        <b>실서버 잔여 코트 실시간 조회</b>
+                        <button type="button" class="tw-avail-btn" onclick="checkModalDateAvailability()">잔여석 확인</button>
+                    </div>
+                    <div class="tw-avail-result" id="m_live_availability_box">선택한 날짜의 현재 예약 가능 시간대를 서버에서 조회할 수 있습니다.</div>
+                </div>
+                <div class="tw-field">
+                    <label>예약 코트</label>
+                    <div class="chip-group tw-chips" id="m_court_chips">
+                        <button type="button" class="chip" onclick="selectModalCourt('1코트');twSync()">1코트</button>
+                        <button type="button" class="chip selected" onclick="selectModalCourt('2코트');twSync()">2코트</button>
+                        <button type="button" class="chip" onclick="selectModalCourt('3코트');twSync()">3코트</button>
+                        <button type="button" class="chip" onclick="selectModalCourt('4코트');twSync()">4코트</button>
+                    </div>
+                    <input type="hidden" id="m_court" value="2코트"/>
+                </div>
+                <div class="tw-field">
+                    <div class="tw-labelrow"><label>첫 번째 시간대 (07 ~ 18시)</label><span id="tw-time1-label">07 ~ 08</span></div>
+                    <div class="chip-group tw-chips" id="m_time1_chips"></div>
+                    <input type="hidden" id="m_time1" value="07 ~ 08"/>
+                </div>
+                <details class="tw-details" id="tw-extra">
+                    <summary><span><b>추가 시간대 (선택)</b><small id="tw-extra-summary">선택 안 함 · 최대 2타임</small></span><span class="tw-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary>
+                    <div class="tw-credentials-body">
+                        <div class="chip-group tw-chips" id="m_time2_chips"></div>
+                        <input type="hidden" id="m_time2" value="선택안함"/>
+                    </div>
+                </details>
+                <details class="tw-details fb-panel" id="fb-panel">
+                    <summary><span><b>대체 예약 전략 &amp; 지정 후보 <span class="fb-optional">선택</span></b><small id="fb-summary">자동 타코트 대체 · 1순위 우선</small></span><span class="tw-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary>
+                    <div class="tw-credentials-body">
+                        <div class="tw-field">
+                            <label for="m_fallback_policy">마감 시 자동 폴백 정책</label>
+                            <select id="m_fallback_policy" onchange="twSync()">
+                                <option value="SAME_TIME_OTHER_COURT">동일 시간 타코트 · 1타임 구제</option>
+                                <option value="NEAR_TIME_ANY_COURT">인접 시간 · 전 코트 자동 탐색</option>
+                                <option value="NONE">자동 폴백 안 함 (지정 후보만 시도)</option>
+                            </select>
+                        </div>
+                        <p class="fb-explain">1순위가 마감되면 아래 직접 지정 후보를 2→4순위 순으로 먼저 시도한 뒤, 필요 시 위 자동 폴백 정책을 따릅니다.</p>
+                        <div id="fb-list"></div>
+                        <button type="button" class="tw-outline" id="fb-add" onclick="fbAdd()">지정 대체 후보 추가 <span>＋</span></button>
+                    </div>
+                </details>
+            </section>
+
+            <!-- Step 3: Name & Folder -->
+            <section class="tw-step" data-tw-step="2" hidden>
+                <div class="tw-intro"><h2>작업을 <br/>정리하세요.</h2><p>목록에서 쉽게 식별할 수 있도록 작업 이름과 폴더를 지정하세요.</p></div>
+                <div class="tw-field"><label for="m_name">작업 이름</label><input type="text" id="m_name" autocomplete="off" placeholder="예: 주말 오전 복식"/></div>
+                <div class="tw-field"><label for="m_folder">분류 폴더</label><input id="m_folder" list="folderOptions" placeholder="폴더 이름"/><datalist id="folderOptions"></datalist></div>
+                <button type="button" class="tw-outline" onclick="twAutoFolder()">이용 날짜로 폴더 이름 만들기 <span>↗</span></button>
+                <div class="tw-preview-label">목록 미리보기</div>
+                <div class="tw-preview"><div><b id="tw-preview-name">새 예약 작업</b><small id="tw-preview-sub">이용일 · 코트</small></div><strong id="tw-preview-time">—</strong></div>
+            </section>
+
+            <!-- Step 4: Final Review -->
+            <section class="tw-step" data-tw-step="3" hidden>
+                <div class="tw-intro"><h2>마지막으로 <br/>확인하세요.</h2><p>등록 내용을 검토하고 저장하세요. 저장만으로는 서버에 요청되지 않습니다.</p></div>
+                <div class="tw-review" id="tw-review"></div>
+            </section>
+            <div id="tw-error" role="alert" hidden></div>
+        </div>
+        <div class="btn-grid flow-footer tw-footer">
+            <button type="button" class="btn btn-tonal" id="tw-prev" onclick="twPrev()">취소</button>
+            <button type="button" class="btn btn-filled" id="tw-next" onclick="twNext()">다음 단계 <span aria-hidden="true">›</span></button>
+        </div>
+    </div>
+</div>
+
+<!-- MOVE TO FOLDER MODAL -->
+<div class="modal-bg" id="moveModal" onclick="handleMoveOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="분류 변경" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">분류 변경</span>
+                <h3 class="flow-sheet-title" style="margin:0;">작업 폴더 이동</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeMoveModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div class="md-f"><label>이동할 대상 폴더</label><input type="text" id="move_target_folder" list="folderOptions" placeholder="폴더명 입력 또는 선택"/></div>
+        </div>
+        <div class="btn-grid flow-footer">
+            <button type="button" class="btn btn-tonal" onclick="closeMoveModal()">취소</button>
+            <button type="button" class="btn btn-filled" onclick="confirmMoveFolder()">이동 완료</button>
+        </div>
+    </div>
+</div>
+
+<!-- ABOUT MODAL (Accurate Native Architecture) -->
+<div class="modal-bg page-full" id="aboutModal" onclick="handleAboutOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="about-title" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">SYSTEM ARCHITECTURE</span>
+                <h3 class="flow-sheet-title" id="about-title" style="margin:0;">앱 정보 및 시스템 아키텍처</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeAboutModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body about-content">
+            <section class="about-section" aria-labelledby="about-general">
+                <h4 id="about-general">앱 정보</h4>
+                <dl>
+                    <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.1</dd></div>
+                    <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
+                    <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
+                    <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
+                    <div><dt>개발 총괄</dt><dd>민서 (minseo)</dd></div>
+                    <div><dt>개발 기여자</dt><dd>신철우</dd></div>
+                </dl>
+            </section>
+            <section class="about-section" aria-labelledby="about-architecture">
+                <details class="sl-about-fold" open>
+                    <summary><h4 id="about-architecture">멀티 에이전트 스웜 아키텍처</h4><span>접기</span></summary>
+                    <div class="about-layer"><h5>Scout 정찰 에이전트</h5><p>목표 날짜의 1~4코트 오픈 슬롯(07~18시)을 병렬 파싱하여 대체 코트 전환 지연을 최소화합니다.</p></div>
+                    <div class="about-layer"><h5>Strikers 동시 타격 워커 (1~4개)</h5><p>작업당 시차 분산된 병렬 HTTP POST를 발사하고, 원자적 승자 게이트로 중복 전송을 즉시 차단합니다.</p></div>
+                    <div class="about-layer"><h5>Verifier 실서버 검증기</h5><p>POST 200 응답에 그치지 않고 /m/sub01_07_02.html 예약 목록 대조 조회로 최종 확정을 판정합니다.</p></div>
+                    <div class="about-layer"><h5>보안 저장소 (Keystore Vault)</h5><p>비밀번호와 세션 쿠키는 Android Keystore AES-256-GCM에 암호화 저장되며 JSON 내보내기에서 제외됩니다.</p></div>
+                </details>
+            </section>
+            <section class="about-section" aria-labelledby="about-native">
+                <details class="sl-about-fold">
+                    <summary><h4 id="about-native">네이티브 기술 구성</h4><span>더보기 ›</span></summary>
+                    <dl>
+                        <div><dt>언어 / 런타임</dt><dd>Kotlin · Java HttpURLConnection Keep-Alive</dd></div>
+                        <div><dt>인코딩 / 쿠키</dt><dd>EUC-KR · PHPSESSID / uniq_id 세션 풀링</dd></div>
+                        <div><dt>정밀 타이밍</dt><dd>AlarmManager 정확 알람 + T-35s 예열 + HTTP Date 스큐 보정</dd></div>
+                        <div><dt>확장 스크립트</dt><dd>iframe sandbox (allow-scripts) + 메시지 RPC 브릿지</dd></div>
+                    </dl>
+                </details>
+            </section>
+        </div>
+    </div>
+</div>
+
+<!-- CUSTOM SCRIPT PLUGIN MODAL -->
+<div class="modal-bg page-full" id="customPluginModal" onclick="handleCustomPluginOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="플러그인 편집" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">플러그인 편집</span>
+                <h3 class="flow-sheet-title" style="margin:0;">커스텀 플러그인 등록</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeCustomPluginModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div class="md-f"><label>플러그인 이름</label><input type="text" id="cp_name" placeholder="예: 2코트 오전 우선 필터"/></div>
+            <div class="md-f"><label>설명</label><input type="text" id="cp_desc" placeholder="예: 등록된 작업 중 주말 오전만 요약"/></div>
+            <div class="md-f">
+                <label>JavaScript 스크립트 (샌드박스 Stella API 지원)</label>
+                <textarea id="cp_code" placeholder="// await Stella.getAccounts(); Stella.toast('완료'); Stella.log('...');" style="width:100%;height:140px;font-family:ui-monospace,monospace;font-size:12px;padding:10px;border-radius:12px;"></textarea>
+            </div>
+        </div>
+        <div class="flow-footer">
+            <button type="button" class="btn btn-tonal" onclick="closeCustomPluginModal()">취소</button>
+            <button type="button" class="btn btn-tonal" onclick="testRunCustomPlugin()">테스트 실행</button>
+            <button type="button" class="btn btn-filled" onclick="saveCustomPlugin()">플러그인 저장</button>
+        </div>
+    </div>
+</div>
+
+<!-- SESSION DIAGNOSTIC MODAL -->
+<div class="modal-bg page-full" id="sessionDiagnosticModal" onclick="handleSessionModalOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="인증 및 연결 검사" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">인증 및 연결 검사</span>
+                <h3 class="flow-sheet-title" style="margin:0;">세션 무결성 정밀 진단기</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeSessionDiagnosticModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" id="sessionDiagnosticBody" tabindex="0"></div>
+    </div>
+</div>
+
+<!-- STATS ANALYTICS MODAL -->
+<div class="modal-bg page-full" id="statsAnalyticsModal" onclick="handleStatsModalOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="운영 데이터 분석" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">운영 데이터 분석</span>
+                <h3 class="flow-sheet-title" style="margin:0;">예약 통계 및 회전율 분석기</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeStatsAnalyticsModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" id="statsAnalyticsBody" tabindex="0"></div>
+    </div>
+</div>
+
+<!-- REPORT PNG MODAL -->
+<div class="modal-bg page-full" id="reportModal" onclick="handleReportModalOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="실행 결과 리포트" onclick="event.stopPropagation()">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">REPORT GENERATOR</span>
+                <h3 class="flow-sheet-title" style="margin:0;">예약 실행 결과 리포트</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeReportModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body">
+            <div style="font-size:11px;color:var(--md-on-surface-variant);margin-bottom:8px;" id="reportModalSubtitle">고해상도 PNG 리포트 생성</div>
+            <div class="ax-segments" style="margin-bottom:12px;">
+                <button type="button" class="report-tab-btn selected" id="btnReportTypeLast" onclick="switchReportType('last')">최근 실행 결과</button>
+                <button type="button" class="report-tab-btn" id="btnReportTypeLive" onclick="switchReportType('live')">실시간 예약 현황</button>
+                <button type="button" class="report-tab-btn" id="btnReportTypeTasks" onclick="switchReportType('tasks')">등록 작업 목록</button>
+            </div>
+            <div id="reportPreviewContainer" style="margin-bottom:12px;position:relative;">
+                <img id="reportPreviewImg" src="" alt="Report Preview"/>
+                <div id="reportGeneratingSpinner" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.72);align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#fff;border-radius:12px;">
+                    <div class="loading-ring" style="width:36px;height:36px;"><div class="loading-ring-spin"></div></div>
+                    <div style="font-size:12px;font-weight:600;">리포트 이미지 생성 중...</div>
+                </div>
+            </div>
+        </div>
+        <div class="flow-footer flow-footer-report">
+            <button type="button" class="btn btn-filled" onclick="downloadReportImage()"><span class="material-symbols-outlined">download</span><span>이미지 저장</span></button>
+            <button type="button" class="btn btn-tonal" onclick="shareReportImage()"><span class="material-symbols-outlined">share</span><span>리포트 공유</span></button>
+            <button type="button" class="btn btn-tonal" id="btnCopyReportSummary" onclick="copyReportTextSummary(this)"><span class="material-symbols-outlined">content_copy</span><span>텍스트 요약 복사</span></button>
+        </div>
+    </div>
+</div>
+
+<!-- SERVER CONFIG & AUTO-DETECTION MODAL -->
+<div class="modal-bg page-full" id="serverConfigModal" onclick="handleServerConfigOverlay(event)">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="연결 및 서버" onclick="event.stopPropagation()">
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">연결 및 서버</span>
+                <h3 class="flow-sheet-title" style="margin:0;">예약 서버 설정 &amp; 자동 탐지</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeServerConfigModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div style="background:var(--md-surface-container-low);border:1px solid var(--md-outline-variant);border-radius:14px;padding:12px;margin-bottom:14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span style="font-size:11.5px;font-weight:700;display:flex;align-items:center;gap:4px;"><span class="material-symbols-outlined" style="font-size:15px;">radar</span>실시간 서버 감지 상태</span>
+                    <span class="plugin-tag" id="serverDetectStatusBadge">대기 중</span>
+                </div>
+                <div id="serverDetectMessage" style="font-size:11.5px;margin-bottom:6px;line-height:1.4;">협회 웹페이지의 최신 예약 폼 액션과 엔드포인트를 실시간으로 분석합니다.</div>
+                <div style="display:flex;gap:14px;font-size:10.5px;color:var(--md-on-surface-variant);">
+                    <span>응답 속도: <strong id="serverDetectLatency">- ms</strong></span>
+                    <span>마지막 탐지: <strong id="serverDetectTime">-</strong></span>
+                </div>
+            </div>
+            <button type="button" class="btn btn-filled" id="btnAutoDetectServer" onclick="runServerAutoDetection()" style="width:100%;margin-bottom:14px;">
+                <span class="material-symbols-outlined">travel_explore</span><span>실시간 서버 주소 자동 탐지</span>
+            </button>
+            <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid var(--md-outline-variant);border-radius:12px;padding:10px 12px;margin-bottom:14px;">
+                <div><div style="font-size:12px;font-weight:700;">예약 전 자동 감지 활성화</div><div style="font-size:10.5px;color:var(--md-on-surface-variant);">예약 발송 직전 엔드포인트 변경 여부를 점검합니다</div></div>
+                <button type="button" class="btn btn-tonal btn-sm" id="btnToggleAutoDetect" onclick="toggleServerAutoDetect()">● ON</button>
+            </div>
+            <div class="md-f"><label>기본 도메인 (Base URL)</label><input type="text" id="serverBaseUrlInput" placeholder="https://dbgta.or.kr" value="https://dbgta.or.kr"/></div>
+            <div class="md-f"><label>예약 전송 주소 (Save Endpoint URL)</label><input type="text" id="serverSaveUrlInput" placeholder="https://dbgta.or.kr/m/sub01_07_01_save.php" value="https://dbgta.or.kr/m/sub01_07_01_save.php"/></div>
+            <div class="md-f"><label>예약 페이지 주소 (Schedule URL / Referer)</label><input type="text" id="serverScheduleUrlInput" placeholder="https://dbgta.or.kr/m/sub01_07_01.html" value="https://dbgta.or.kr/m/sub01_07_01.html"/></div>
+            <div class="flow-action-group" style="margin-bottom:8px;">
+                <button type="button" class="btn btn-tonal" onclick="resetServerConfigToDefault()">기본값 복원</button>
+                <button type="button" class="btn btn-filled" onclick="saveManualServerConfig()">설정 저장</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- EXEC TIME PAGE -->
+<div class="modal-bg page-full exec-more-page" id="execTimePage" role="dialog" aria-label="시간 조정">
+    <div class="modal-sheet">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">EXECUTION TIMING</span>
+                <h3 class="flow-sheet-title" style="margin:0;">시간 조정</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeExecMore('execTimePage')" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body">
+            <p class="exec-page-intro">목표 실행 시각 정밀 조정 (서버 시계 오차 자동 보정 반영)</p>
+            <div class="page-preview-hero" style="margin-bottom:16px"><small>현재 목표 시각</small><strong id="execTimePageValue" style="font-variant-numeric:tabular-nums">--:--:--</strong></div>
+            <div class="exec-time-page-controls">
+                <div class="quick-step-row">
+                    <span class="step-chip" onclick="quickStepTime(-10)">-10초</span>
+                    <span class="step-chip" onclick="quickStepTime(-1)">-1초</span>
+                    <span class="step-chip" onclick="quickStepTime(1)">+1초</span>
+                    <span class="step-chip" onclick="quickStepTime(10)">+10초</span>
+                    <span class="step-chip" onclick="quickStepTime(60)">+1분</span>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                    <span class="chip" id="preset-midnight" onclick="setSmartPreset('midnight')"><span class="material-symbols-outlined" style="font-size:14px;">bedtime</span>00:00:00 (자정)</span>
+                    <span class="chip" id="preset-open-9" onclick="setSmartPreset('open9')"><span class="material-symbols-outlined" style="font-size:14px;">bolt</span>09:00:00 (오전 오픈)</span>
+                    <span class="chip" id="preset-next-min" onclick="setSmartPreset('next_min_00')"><span class="material-symbols-outlined" style="font-size:14px;">more_time</span>+1분 정각</span>
+                    <span class="chip" id="preset-now" onclick="setSmartPreset('now')"><span class="material-symbols-outlined" style="font-size:14px;">schedule</span>5초 후 즉시</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- EXEC OPTIONS PAGE (Sub-page Navigation + Swarm + Retry + Server + Simulation) -->
+<div class="modal-bg page-full exec-more-page" id="execOptionsPage" role="dialog" aria-label="세부 실행 설정">
+    <div class="modal-sheet">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">EXECUTION ENGINE</span>
+                <h3 class="flow-sheet-title" style="margin:0;">세부 실행 설정</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeExecMore('execOptionsPage')" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body eo-body">
+            <div class="eo-lock" id="eo-lock" role="status" hidden>예약 대기 또는 실행 중입니다. 종료 후 설정을 변경할 수 있습니다.</div>
+
+            <div class="eo-intro" data-sl-view="home">
+                <div class="sl-status"><span>실행 엔진 구성</span><small id="sl-env-state">즉시 반영</small></div>
+                <div class="eo-summary">
+                    <div><small>실행 대상</small><b id="eo-count">—</b></div>
+                    <div><small>병렬 스웜</small><b id="eo-swarm">—</b></div>
+                    <div><small>사전 점검</small><b id="eo-health">—</b></div>
+                </div>
+            </div>
+
+            <div class="sl-home" data-sl-view="home">
+                <div class="sl-quick">
+                    <button type="button" onclick="slOpen('target')"><span>목표 시각</span><b id="sl-time">—</b><small id="sl-date">—</small></button>
+                    <button type="button" onclick="slOpen('target')"><span>실행 범위</span><b id="sl-scope">—</b><small>전체 / 직접 지정 ›</small></button>
+                </div>
+                <div class="sl-list">
+                    <button type="button" onclick="slOpen('conditions')"><span class="sl-icon">≡</span><span><b>실행 조건</b><small id="sl-health">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('policy')"><span class="sl-icon">⚡</span><span><b>멀티 에이전트 스웜 &amp; 재시도</b><small id="sl-policy">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('fallback')"><span class="sl-icon">⇄</span><span><b>대체 예약 전략</b><small id="sl-fallback">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('engine')"><span class="sl-icon">⚙</span><span><b>서버 · 시계 보정 · 알람</b><small id="sl-engine">—</small></span><i>›</i></button>
+                </div>
+                <div class="sl-secondary">
+                    <button type="button" onclick="eoNavigate('check')">사전 점검 결과 <span>›</span></button>
+                    <button type="button" onclick="slOpen('reset')">기본값 복원 <span>›</span></button>
+                </div>
+                <button type="button" class="eo-done sl-done" onclick="closeExecMore('execOptionsPage')">완료</button>
+            </div>
+
+            <section class="eo-group" data-sl-view="target" hidden>
+                <div class="eo-row">
+                    <div><b>대상 범위</b><small id="eo-scope-note">등록된 작업 기준</small></div>
+                    <div class="eo-seg" role="group" aria-label="실행 대상 범위">
+                        <button type="button" data-eo-lock data-eo-scope="all" onclick="eoSet('scope','all')">전체</button>
+                        <button type="button" data-eo-lock data-eo-scope="sel" onclick="eoSet('scope','sel')">선택만</button>
+                    </div>
+                </div>
+                <button type="button" class="eo-link" onclick="eoNavigate('work')"><span><b>대상 작업 세부 지정</b><small>세션·폴더·코트·날짜별 선택</small></span><span>더보기 ›</span></button>
+                <div class="eo-row">
+                    <label for="eo-time"><b>목표 실행 시각</b><small id="eo-date">—</small></label>
+                    <input type="time" id="eo-time" aria-label="목표 실행 시각" data-eo-lock step="1" onchange="eoTime(this.value)"/>
+                </div>
+                <div class="eo-choices eo-four" role="group" aria-label="시각 프리셋">
+                    <button type="button" data-eo-lock onclick="eoSet('preset','now')">5초 후</button>
+                    <button type="button" data-eo-lock onclick="eoSet('preset','open9')">09:00</button>
+                    <button type="button" data-eo-lock onclick="eoSet('preset','next_min_00')">다음 분</button>
+                    <button type="button" data-eo-lock onclick="eoSet('preset','midnight')">자정</button>
+                </div>
+                <button type="button" class="eo-link" onclick="eoNavigate('time')"><span><b>정밀 시간 조정</b><small>초 단위 조정 및 프리셋</small></span><span>더보기 ›</span></button>
+            </section>
+
+            <section class="eo-group" data-sl-view="policy" hidden>
+                <div class="eo-label"><b>스웜 실행 프리셋</b><small>작업당 병렬 워커 수, 시차 분산 및 정찰 에이전트를 원클릭으로 설정합니다.</small></div>
+                <div class="strat-row" role="group" aria-label="스웜 전략 프리셋">
+                    <button type="button" class="strat-pill" id="strat-safe" onclick="setSwarmStrategyPreset('safe')"><b>안전 (1x)</b><small>에이전트 1 · 3회</small></button>
+                    <button type="button" class="strat-pill" id="strat-balanced" onclick="setSwarmStrategyPreset('balanced')"><b>균형 (2x)</b><small>2워커 + 정찰 ON</small></button>
+                    <button type="button" class="strat-pill" id="strat-aggressive" onclick="setSwarmStrategyPreset('aggressive')"><b>총력 (3x)</b><small>3워커 · 정밀 연타</small></button>
+                </div>
+                <div class="eo-label"><b>작업당 병렬 에이전트 (Strikers)</b><small id="swarm-config-desc">시차 분산 병렬 전송 · 1명 확정 시 형제 워커 즉시 중단</small></div>
+                <div class="eo-choices eo-four" role="group" aria-label="워커 수">
+                    <button type="button" data-eo-lock id="swarm-cnt-1" onclick="setAgentCount(1)">1명</button>
+                    <button type="button" data-eo-lock id="swarm-cnt-2" onclick="setAgentCount(2)">2명</button>
+                    <button type="button" data-eo-lock id="swarm-cnt-3" onclick="setAgentCount(3)">3명</button>
+                    <button type="button" data-eo-lock id="swarm-cnt-4" onclick="setAgentCount(4)">4명</button>
+                </div>
+                <div class="eo-label"><b>에이전트 발사 시차 (Stagger)</b></div>
+                <div class="eo-choices eo-four" role="group" aria-label="시차 간격">
+                    <button type="button" data-eo-lock id="swarm-stag-0" onclick="setAgentStaggerMs(0)">0ms</button>
+                    <button type="button" data-eo-lock id="swarm-stag-40" onclick="setAgentStaggerMs(40)">40ms</button>
+                    <button type="button" data-eo-lock id="swarm-stag-80" onclick="setAgentStaggerMs(80)">80ms</button>
+                    <button type="button" data-eo-lock id="swarm-stag-120" onclick="setAgentStaggerMs(120)">120ms</button>
+                </div>
+                <div class="eo-row">
+                    <div><b>정찰 에이전트 (Scout)</b><small>사전 잔여석 병렬 스캔</small></div>
+                    <div class="eo-seg" role="group" aria-label="정찰 에이전트">
+                        <button type="button" data-eo-lock id="swarm-scout-on" onclick="setAgentScoutEnabled(true)">켜짐</button>
+                        <button type="button" data-eo-lock id="swarm-scout-off" onclick="setAgentScoutEnabled(false)">꺼짐</button>
+                    </div>
+                </div>
+                <div class="eo-label"><b>최대 시도 횟수</b><small>첫 시도 포함 · 성공 또는 확정 거절 시 추가 시도 중단</small></div>
+                <div class="eo-choices eo-four" role="group" aria-label="최대 시도 횟수">
+                    <button type="button" data-eo-lock id="rc-1" onclick="eoSet('retry',1)">1회</button>
+                    <button type="button" data-eo-lock id="rc-3" onclick="eoSet('retry',3)">3회</button>
+                    <button type="button" data-eo-lock id="rc-5" onclick="eoSet('retry',5)">5회</button>
+                    <button type="button" data-eo-lock id="rc-10" onclick="eoSet('retry',10)">10회</button>
+                </div>
+                <div class="eo-label"><b>사전 점검 정책</b></div>
+                <div class="eo-policy" role="group" aria-label="사전 점검 정책">
+                    <button type="button" data-eo-lock data-eo-policy="continue" onclick="eoSet('policy','continue')"><i></i><span><b>점검 경고 허용 후 진행</b><small>인증/조건 경고 작업이 있어도 실행 진행</small></span></button>
+                    <button type="button" data-eo-lock data-eo-policy="block" onclick="eoSet('policy','block')"><i></i><span><b>문제가 있으면 시작 차단</b><small>사전 점검 문제가 한 건이라도 있으면 중단</small></span></button>
+                </div>
+                <button type="button" class="eo-link" onclick="eoNavigate('check')"><span><b>사전 점검 결과</b><small id="eo-check-note">작업 조건 기준</small></span><span>확인 ›</span></button>
+            </section>
+
+            <section class="eo-group nd-fallback-group" data-sl-view="fallback" hidden>
+                <div class="nd-condition">
+                    <div><span>1순위 마감 시</span><b>지정 후보 (2~4순위) → 자동 폴백 정책</b></div>
+                    <div><span>인증·네트워크 오류</span><b>같은 후보 재시도 / 자동 로그인</b></div>
+                    <div><span>예약 성공 확정</span><b>즉시 종료 및 /m/sub01_07_02 대조</b></div>
+                </div>
+                <button type="button" class="eo-link" onclick="eoNavigate('work')"><span><b>실행 대상 및 대체 후보 확인</b><small>지정 대체 후보는 작업 수정에서 설정</small></span><span>확인 ›</span></button>
+            </section>
+
+            <section class="eo-group" data-sl-view="engine" hidden>
+                <div class="eo-label"><b>백그라운드 알람 엔진 (T-35s 예열 + AlarmManager)</b></div>
+                <div class="eo-choices eo-two" role="group" aria-label="백그라운드 설정">
+                    <button type="button" data-eo-lock id="bg-mode-on" onclick="eoSet('bg',true)">켜짐</button>
+                    <button type="button" data-eo-lock id="bg-mode-off" onclick="eoSet('bg',false)">꺼짐</button>
+                </div>
+                <div class="eo-label"><b>서버 시계 스큐 자동 보정 (HTTP Date Header)</b></div>
+                <div class="eo-choices eo-two" role="group" aria-label="시계 보정">
+                    <button type="button" data-eo-lock id="clock-sync-on" onclick="setClockSyncMode(true)">켜짐</button>
+                    <button type="button" data-eo-lock id="clock-sync-off" onclick="setClockSyncMode(false)">꺼짐</button>
+                </div>
+                <div class="eo-label"><b>백그라운드 생존 · 알림 &amp; 정밀 알람 권한</b><small>기기가 절전 상태에서도 T-35s 예열·알람 실행과 결과 알림을 받으려면 권한 허용이 권장됩니다.</small></div>
+                <div class="eo-server eo-perm-card" id="perm-notif-row">
+                    <div><small>예약 완료 · 백그라운드 알림</small><b id="perm-notif-state">확인 중...</b></div>
+                    <button type="button" class="eo-perm-btn" id="perm-notif-btn" onclick="requestNotificationPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server eo-perm-card" id="perm-battery-row">
+                    <div><small>배터리 최적화 제외</small><b id="perm-battery-state">확인 중...</b></div>
+                    <button type="button" class="eo-perm-btn" id="perm-battery-btn" onclick="requestBatteryPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server eo-perm-card" id="perm-exact-row">
+                    <div><small>정확한 알람 (AlarmManager)</small><b id="perm-exact-state">확인 중...</b></div>
+                    <button type="button" class="eo-perm-btn" id="perm-exact-btn" onclick="requestExactAlarmPermissionUI()">권한 허용</button>
+                </div>
+                <div class="eo-server"><small>예약 전송 엔드포인트</small><b id="sched-server-target">https://dbgta.or.kr/m/sub01_07_01_save.php</b></div>
+                <button type="button" class="eo-link" onclick="eoNavigate('server')"><span><b>서버 설정 및 엔드포인트 자동 탐지</b><small>호스트 변경 및 실시간 핑 테스트</small></span><span>더보기 ›</span></button>
+            </section>
+
+            <div class="eo-footer" data-sl-view="reset" hidden>
+                <button type="button" class="eo-reset" data-eo-lock onclick="eoReset()">실행 옵션 기본값 복원</button>
+                <p>작업·세션·예약 기록·로그는 삭제하지 않습니다.<br/>스웜 전략(안전 1x · 3회), 백그라운드 ON, 시계 보정 ON으로 되돌립니다.</p>
+                <button type="button" class="eo-done" onclick="closeExecMore('execOptionsPage')">완료</button>
+            </div>
+
+            <div class="nd-condition" data-sl-view="conditions" hidden>
+                <div><span>병렬 구조</span><b id="nd-swarm">—</b></div>
+                <div><span>점검 결과</span><b id="nd-health">—</b></div>
+                <div><span>지정 대체 후보</span><b id="nd-fallback">—</b></div>
+                <div><span>실행 정책</span><b id="nd-policy">—</b></div>
+                <button type="button" class="eo-link" onclick="eoNavigate('check')"><span><b>점검 결과 확인</b></span><span>›</span></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- EXEC WORK TARGET PICKER PAGE -->
+<div class="modal-bg page-full exec-more-page" id="execWorkPage" role="dialog" aria-label="실행 대상 작업">
+    <div class="modal-sheet">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">TARGET SCOPE</span>
+                <h3 class="flow-sheet-title" style="margin:0;">실행 대상 작업</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeExecMore('execWorkPage')" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body tx-page">
+            <div class="tx-legacy" hidden><div id="work-preview-list"></div><span id="wl-exec-total">0건</span></div>
+            <div class="tx-head tx2-head tx-lead-only"><p>체크한 작업만 실행 대상으로 반영되며, 조건 필터로 빠르게 좁힐 수 있습니다.</p></div>
+            <div class="tx-summary tx2-summary">
+                <div><small>등록 작업</small><b id="tx-all-count">0</b></div>
+                <div><small>선택됨</small><b id="tx-picked-count">0</b></div>
+                <div><small>점검 주의</small><b id="tx-bad-count">0</b></div>
+            </div>
+            <div class="tx2-progress"><i id="tx2-fill"></i></div>
+            <div class="tx2-meta"><span id="tx2-diff">변경 없음</span><span id="tx2-hidden"></span></div>
+            <div class="tx-info" id="tx-lock" hidden>대기·처리 중에는 실행 대상을 변경할 수 없습니다.</div>
+            <div class="tx3-tools-wrap">
+                <button type="button" class="tx3-tools-toggle" id="tx3-toggle" aria-expanded="false" aria-controls="tx3-tools" onclick="tx3Toggle()">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--md-surface-container-low)"/><circle cx="15" cy="12" r="2" fill="var(--md-surface-container-low)"/><circle cx="10" cy="18" r="2" fill="var(--md-surface-container-low)"/></svg>
+                    <span class="tx3-tools-label"><b>검색 및 선택 도구</b><small id="tx3-tool-summary">전체 · 날짜별 · 이용일·시간순</small></span>
+                    <span class="tx3-toggle-text" id="tx3-toggle-text">펼치기</span>
+                    <svg class="tx3-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="tx3-tools" hidden>
+                    <div class="tx2-quick" role="group" aria-label="선택 범위 보기">
+                        <button type="button" data-tx-view="all" onclick="txQuick('all')">전체</button>
+                        <button type="button" data-tx-view="yes" onclick="txQuick('yes')">선택됨</button>
+                        <button type="button" data-tx-view="no" onclick="txQuick('no')">미선택</button>
+                    </div>
+                    <div class="tx-tools tx2-tools">
+                        <div class="tx2-search">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+                            <input type="search" id="tx-query" aria-label="작업 검색" oninput="txRenderTargets()" placeholder="작업, 세션, 코트 검색"/>
+                            <button type="button" id="tx2-filter-toggle" aria-expanded="false" onclick="txToggleFilters()">필터 <span id="tx2-filter-count">0</span> <svg class="tx2-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                        </div>
+                        <div id="tx2-filters" hidden>
+                            <div class="tx-filter-grid">
+                                <label>세션<select id="tx-account" onchange="txRenderTargets()"></select></label>
+                                <label>폴더<select id="tx-folder" onchange="txRenderTargets()"></select></label>
+                                <label>코트<select id="tx-court" onchange="txRenderTargets()"></select></label>
+                                <label>이용 날짜<select id="tx-date" onchange="txRenderTargets()"></select></label>
+                                <label>점검 상태<select id="tx-health" onchange="txRenderTargets()"><option value="all">전체</option><option value="ready">정보 정상</option><option value="check">점검 필요</option></select></label>
+                                <label>시간대<select id="tx2-time" onchange="txRenderTargets()"><option value="all">전체</option><option value="morning">오전 (07–12시)</option><option value="afternoon">오후 (12–18시)</option></select></label>
+                                <label hidden>선택 상태<select id="tx-picked" onchange="txRenderTargets()"><option value="all">전체</option><option value="yes">선택됨</option><option value="no">선택 안 됨</option></select></label>
+                            </div>
+                            <button type="button" class="tx-text" onclick="txResetFilters()">검색·필터 초기화</button>
+                        </div>
+                        <div class="tx2-chips" id="tx2-chips" hidden></div>
+                    </div>
+                    <div class="tx2-preset">
+                        <button type="button" class="tx2-disclosure" id="tx2-preset-toggle" aria-expanded="false" onclick="txTogglePresets()"><span><b>선택 조합 프리셋</b><small id="tx2-preset-note">자주 사용하는 작업 조합 저장</small></span><svg class="tx2-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                        <div id="tx2-preset-body" hidden>
+                            <label for="tx2-preset-name">조합 이름</label>
+                            <div class="tx2-preset-save"><input id="tx2-preset-name" maxlength="40" placeholder="예: 주말 오전"/><button type="button" data-tx-lock onclick="txSavePreset()">저장</button></div>
+                            <p class="tx2-hint" id="tx2-preset-feedback" aria-live="polite"></p>
+                            <div id="tx2-presets"></div>
+                        </div>
+                    </div>
+                    <div class="tx2-view">
+                        <label>그룹<select id="tx2-group" onchange="txRenderTargets()"><option value="date">날짜별</option><option value="session">세션별</option><option value="folder">폴더별</option><option value="court">코트별</option><option value="none">그룹 없음</option></select></label>
+                        <label>정렬<select id="tx2-sort" onchange="txRenderTargets()"><option value="asc">이용일·시간순</option><option value="desc">최근 이용일순</option><option value="name">작업명순</option><option value="check">점검 우선</option></select></label>
+                    </div>
+                    <div class="tx-toolbar tx2-toolbar"><b>일괄 선택</b><button type="button" data-tx-lock onclick="txBulk(true)">결과 선택</button><button type="button" data-tx-lock onclick="txBulk(false)">해제</button></div>
+                    <div class="tx2-actions">
+                        <button type="button" data-tx-lock onclick="txReadyOnly()">결과 중 정상만</button>
+                        <button type="button" data-tx-lock onclick="txInvert()">결과 반전</button>
+                        <button type="button" data-tx-lock id="tx2-undo" onclick="txUndo()">↶ 되돌리기</button>
+                    </div>
+                </div>
+            </div>
+            <div class="tx3-list-heading"><b id="tx-visible-count">검색 결과</b><span id="tx3-list-view">날짜별</span></div>
+            <div id="tx-target-list"></div>
+            <div class="tx-footer tx2-footer">
+                <div class="tx2-footer-head"><b id="tx2-footer-count">0건 선택</b><button type="button" class="tx-secondary" data-tx-lock onclick="txClear()">전체 해제</button><button type="button" class="tx-secondary" data-tx-lock onclick="txApply(true)">전체 적용</button></div>
+                <button type="button" class="tx-primary" data-tx-lock id="tx-apply" onclick="txApply(false)">선택 적용</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- EXEC SESSION READINESS PAGE -->
+<div class="modal-bg page-full exec-more-page" id="execSessionPage" role="dialog" aria-label="세션 준비 현황">
+    <div class="modal-sheet">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">SESSION READINESS</span>
+                <h3 class="flow-sheet-title" style="margin:0;">세션 준비 현황</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeExecMore('execSessionPage')" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body tx-page">
+            <div class="tx-legacy" hidden><div id="polish-session-empty"></div><div id="polish-session-tabs"></div></div>
+            <div class="tx-head tx-lead-only"><p>Keystore 인증 상태와 실제 실행 대상을 확인하고, 세션별 연결 작업을 일괄 포함 또는 제외합니다.</p></div>
+            <div class="tx-summary tx-four">
+                <div><small>준비</small><b id="tx-s-ready">0</b></div>
+                <div><small>대기</small><b id="tx-s-waiting">0</b></div>
+                <div><small>점검</small><b id="tx-s-check">0</b></div>
+                <div><small>제외</small><b id="tx-s-idle">0</b></div>
+            </div>
+            <div class="tx-tools">
+                <label for="tx-s-query">세션 검색</label>
+                <input type="search" id="tx-s-query" oninput="txRenderSessions()" placeholder="세션 이름 검색"/>
+                <div class="tx-filter-grid">
+                    <label>실행 상태<select id="tx-s-state" onchange="txRenderSessions()"><option value="all">전체</option><option value="ready">준비</option><option value="waiting">대기</option><option value="check">점검</option><option value="idle">제외</option></select></label>
+                    <label>인증 상태<select id="tx-s-auth" onchange="txRenderSessions()"><option value="all">전체</option><option value="VALID">정상 기록</option><option value="EXPIRED">만료</option><option value="UNKNOWN">미확인</option></select></label>
+                </div>
+            </div>
+            <div class="tx-toolbar"><b id="tx-s-count">전체 세션</b><button type="button" onclick="txSessionManage()">세션 관리 ›</button></div>
+            <div id="tx-session-list"></div>
+        </div>
+    </div>
+</div>
+
+<!-- DETAIL MODALS (Compact -> Full Sheet) -->
+<div class="modal-bg" id="hubDetailModal" onclick="if(event.target===this) closeHubDetail()">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="운영 세션">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr flow-sheet-header">
+            <div class="flow-heading-stack"><span class="flow-sheet-kicker">운영 세션</span><h3 class="flow-sheet-title" id="hub-detail-title">세션 상세</h3></div>
+            <button type="button" class="icon-btn" onclick="closeHubDetail()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" id="hub-detail-body" tabindex="0"></div>
+    </div>
+</div>
+
+<div class="modal-bg" id="workDetailModal" onclick="if(event.target===this)closeWorkDetail()">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="작업 정보">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr flow-sheet-header">
+            <div class="flow-heading-stack"><span class="flow-sheet-kicker">작업 정보</span><h3 class="flow-sheet-title" id="work-detail-title">예약 작업 상세</h3></div>
+            <button type="button" class="icon-btn" onclick="closeWorkDetail()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div class="flow-detail-hero" id="flow-work-hero"></div>
+            <div class="work-details-grid" id="work-detail-grid"></div>
+        </div>
+        <div class="work-detail-actions flow-footer">
+            <button type="button" class="btn btn-filled" onclick="workDetailAction('edit')">작업 수정</button>
+            <button type="button" class="btn btn-tonal" onclick="workDetailAction('duplicate')">작업 복제</button>
+            <button type="button" class="btn btn-tonal" onclick="workDetailAction('move')">폴더 이동</button>
+            <button type="button" class="btn btn-tonal" onclick="workDetailAction('reservation')">예약 조회</button>
+            <button type="button" class="btn btn-danger" onclick="workDetailAction('delete')">작업 삭제</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-bg" id="rvDetailModal" onclick="if(event.target===this)rvClose()">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="예약 정보">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr flow-sheet-header">
+            <div class="flow-heading-stack"><span class="flow-sheet-kicker">예약 정보</span><h3 class="flow-sheet-title">예약 상세</h3></div>
+            <button type="button" class="icon-btn" onclick="rvClose()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div id="rv-detail-state"></div>
+            <div class="rv-detail-intro" id="rv-detail-heading"></div>
+            <div class="rv-detail-grid" id="rv-detail-grid"></div>
+            <div class="rv-detail-note" id="rv-detail-note">DBGTA 예약 확인 페이지(/m/sub01_07_02.html) 조회 기준입니다.</div>
+        </div>
+        <div class="rv-detail-actions flow-footer">
+            <button type="button" class="btn btn-tonal" id="rv-detail-account" onclick="rvDetailAccount()">계정 확인</button>
+            <button type="button" class="btn btn-danger" id="rv-detail-cancel" onclick="rvCancel()">예약 취소</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-bg" id="smDetailModal" onclick="if(event.target===this)smClose()">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="계정 및 인증">
+        <div class="modal-handle"></div>
+        <div class="modal-hdr flow-sheet-header">
+            <div class="flow-heading-stack"><span class="flow-sheet-kicker">계정 및 인증</span><h3 class="flow-sheet-title">세션 상세</h3></div>
+            <button type="button" class="icon-btn" onclick="smClose()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" tabindex="0">
+            <div class="mg-detail-top"><div><small id="sm-detail-id"></small><h2 id="sm-detail-name"></h2></div><span class="rv-state" id="sm-detail-state"></span></div>
+            <div class="mg-detail-grid" id="sm-detail-grid"></div>
+            <div class="mg-section"><b>연결 작업</b><button type="button" onclick="smTasks()">작업 보기 ›</button></div>
+            <div id="sm-detail-tasks"></div>
+        </div>
+        <div class="mg-detail-actions flow-footer">
+            <button type="button" class="btn btn-filled" onclick="smAction('resv')">예약 내역</button>
+            <button type="button" class="btn btn-tonal" onclick="smAction('edit')">정보 수정</button>
+            <button type="button" class="btn btn-tonal" onclick="smAction('refresh')">인증 갱신</button>
+            <button type="button" class="btn btn-tonal" onclick="smAction('export')">내보내기</button>
+            <button type="button" class="btn btn-danger" onclick="smAction('delete')">세션 삭제</button>
+        </div>
+    </div>
+</div>
+
+<!-- RUN CENTER PAGE -->
+<div class="modal-bg page-full" id="runCenterPage" role="dialog" aria-modal="true" aria-label="통합 실행 센터">
+    <div class="modal-sheet">
+        <div class="modal-hdr rc-header">
+            <button type="button" class="icon-btn" onclick="rcBack()" aria-label="뒤로가기"><span class="material-symbols-outlined">arrow_back</span></button>
+            <div><small id="rc-subtitle">TECO / EXECUTION ENGINE</small><h3 id="rc-title">실행 센터</h3></div>
+            <button type="button" class="icon-btn" onclick="closeRunCenter()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body rc-body">
+            <div class="rc-tabs" id="rc-tabs">
+                <button type="button" data-rc="check" onclick="rcView('check')">사전 점검</button>
+                <button type="button" data-rc="live" onclick="rcView('live')">진행 상황</button>
+                <button type="button" data-rc="history" onclick="rcView('history')">실행 기록</button>
+                <button type="button" data-rc="issues" onclick="rcView('issues')">문제 해결</button>
+            </div>
+            <section id="lf-monitor" aria-label="실행 진행 상황" hidden>
+                <div class="lf-monitor-top"><span id="lf-mode">실서버 실행</span><span id="lf-clock">00:00</span></div>
+                <div class="lf-title" id="lf-title">실행 준비</div>
+                <div class="lf-main-status" id="lf-stage">처리 준비</div>
+                <div class="lf-track" id="lf-main-track" role="progressbar" aria-label="작업 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="lf-fill"></i></div>
+                <div class="lf-progress-label"><span id="lf-progress">0 / 0</span><b id="lf-percent">0%</b></div>
+                <div class="lf-steps" id="lf-steps"><span data-step="validate">점검</span><span data-step="attempt">시도</span><span data-step="commit">검증</span><span data-step="finished">종료</span></div>
+                <div class="lf-current" id="lf-current"><span id="lf-current-label">현재 작업</span><b id="lf-task">—</b><small id="lf-attempt">—</small></div>
+                <div class="lf-metrics"><div><b id="lf-done">0</b><small>확정</small></div><div><b id="lf-failed">0</b><small>실패/점검</small></div><div><b id="lf-pending">0</b><small>처리중</small></div><div><b id="lf-canceled">0</b><small>중지</small></div></div>
+                <button type="button" class="lf-stop" id="lf-stop" onclick="lfStop()">실행 중지</button>
+                <button type="button" class="lf-stop" id="lf-wait-stop" onclick="toggleTimerReservation(document.getElementById('schedBtn'))">예약 대기 취소</button>
+            </section>
+            <div id="rc-content"></div>
+        </div>
+    </div>
+</div>
+
+<!-- LOG DETAIL PAGE -->
+<div class="modal-bg page-full" id="axLogPage" role="dialog" aria-modal="true" aria-label="로그 상세">
+    <div class="modal-sheet">
+        <div class="modal-hdr"><button type="button" class="icon-btn" onclick="axLogClose()" aria-label="뒤로가기"><span class="material-symbols-outlined">arrow_back</span></button><div><small>LOG DETAIL</small><h3 id="ax-log-title">로그 상세</h3></div><button type="button" class="icon-btn" onclick="axLogClose()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button></div>
+        <div class="modal-body ax-page" id="ax-log-body"></div>
+    </div>
+</div>
+
+<!-- UNIFIED PICKER OVERLAY (Select / Calendar / Time / Folder) -->
+<div class="pk-overlay" id="pk-overlay" hidden>
+    <section class="pk-panel" role="dialog" aria-modal="true" aria-labelledby="pk-title">
+        <div class="pk-head">
+            <div><small id="pk-kicker">SELECT</small><h2 id="pk-title">선택</h2></div>
+            <button type="button" class="pk-close" aria-label="선택 취소"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <p class="pk-note" id="pk-note"></p>
+        <div id="pk-content"></div>
+        <div class="pk-foot" id="pk-foot"><button type="button" id="pk-cancel">취소</button><button type="button" class="pk-apply" id="pk-apply">적용</button></div>
+    </section>
+</div>
+
+<!-- BULK DELETE FULL PAGE -->
+<div class="bd-page" id="bd-page" hidden role="dialog" aria-modal="true" aria-labelledby="bd-title">
+    <div class="bd-shell">
+        <header class="bd-header">
+            <button type="button" class="bd-icon" onclick="bdBack()" aria-label="뒤로가기"><span class="material-symbols-outlined">arrow_back</span></button>
+            <div><small id="bd-kicker">DATA MANAGEMENT</small><h2 id="bd-title">선택 삭제</h2></div>
+            <button type="button" class="bd-icon" onclick="bdClose()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </header>
+        <div class="bd-content" id="bd-content">
+            <div id="bd-select">
+                <div class="bd-metrics"><div><span>등록</span><b id="bd-total">0</b></div><div><span>삭제 선택</span><b id="bd-count">0</b></div><div><span>필터 밖 선택</span><b id="bd-outside">0</b></div></div>
+                <div class="bd-meter"><i id="bd-meter-fill"></i></div>
+                <div class="bd-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="flex:none"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" id="bd-query" aria-label="삭제 대상 검색" oninput="bdRender()" placeholder="이름, 날짜, 코트 검색"/></div>
+                <div class="bd-tools"><span id="bd-visible">0개</span><button type="button" onclick="bdSelectVisible(true)">결과 전체 선택</button><button type="button" onclick="bdSelectVisible(false)">결과 해제</button><button type="button" id="bd-undo" disabled onclick="bdUndo()">되돌리기</button></div>
+                <div class="bd-view" role="group" aria-label="선택 범위">
+                    <button type="button" data-bd-view="all" onclick="bdView('all')">전체</button>
+                    <button type="button" data-bd-view="selected" onclick="bdView('selected')">선택됨</button>
+                    <button type="button" data-bd-view="unselected" onclick="bdView('unselected')">미선택</button>
+                </div>
+                <div id="bd-list"></div>
+            </div>
+            <div id="bd-review" hidden>
+                <div class="bd-review-head"><span>02 / 확인</span><h3 id="bd-review-title"></h3><p id="bd-review-note"></p></div>
+                <div class="bd-impact" id="bd-impact"></div>
+                <label class="bd-cascade" id="bd-cascade-wrap" hidden><input type="checkbox" id="bd-cascade" onchange="bdRenderReview()"/><span><b>연결 작업도 함께 삭제</b><small>삭제된 세션을 사용하는 작업과 Keystore 볼트 자격증명까지 제거합니다.</small></span></label>
+                <div id="bd-review-list"></div>
+                <p class="bd-warning">삭제한 항목은 복구할 수 없습니다. 실서버에 이미 확정된 예약은 취소되지 않습니다.</p>
+            </div>
+        </div>
+        <footer class="bd-footer">
+            <div id="bd-foot-status" role="status">선택한 항목 없음</div>
+            <div class="bd-footer-actions"><button type="button" id="bd-secondary" onclick="bdBack()">취소</button><button type="button" id="bd-primary" disabled onclick="bdNext()">삭제 검토</button></div>
+        </footer>
+    </div>
+</div>
+
+<!-- 3-STEP SMART ALLOCATION WIZARD (#sa-page) -->
+<div id="sa-page" hidden role="dialog" aria-modal="true" aria-labelledby="sa-title">
+    <header class="sa-header">
+        <button type="button" class="sa-icon" onclick="saBack()" aria-label="이전 단계"><span class="material-symbols-outlined">arrow_back</span></button>
+        <div><small>스마트 간편 배정 · DBGTA 07~18시</small><h2 id="sa-title">예약 조건</h2></div>
+        <button type="button" class="sa-icon" onclick="saClose()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+    </header>
+    <div class="sa-steps">
+        <div id="sa-progress"></div>
+        <nav aria-label="진행 단계">
+            <button type="button" data-sa-step="0" onclick="saJump(0)">01 조건</button>
+            <button type="button" data-sa-step="1" onclick="saJump(1)">02 세션</button>
+            <button type="button" data-sa-step="2" onclick="saJump(2)">03 검토</button>
+        </nav>
+    </div>
+    <main id="sa-body">
+        <section id="sa-step0">
+            <div class="sa-intro"><small>01 / 예약 조건</small><h3>예약할 자리를 지정하세요.</h3><p>DBGTA 운영시간(07~18시)과 4코트 오전 마감(07~09시)을 반영해 자동 배정합니다.</p></div>
+            <div class="tw-rule-box" id="sa-rule-warning" hidden></div>
+            <label class="sa-label" for="sa-date">이용일</label>
+            <input type="date" id="sa-date" aria-label="이용일" onchange="saDateChanged()"/>
+            <div class="sa-chips">
+                <button type="button" onclick="saDatePreset('tomorrow')">내일</button>
+                <button type="button" onclick="saDatePreset('this_sun')">이번주 일요일</button>
+                <button type="button" onclick="saDatePreset('next_week_sat')">다음주 토요일</button>
+                <button type="button" onclick="saDatePreset('next_week_sun')">다음주 일요일</button>
+            </div>
+            <div class="sa-labelrow"><span>코트 선택</span><button type="button" onclick="saAllCourts()">전체 선택</button></div>
+            <div class="sa-grid4" id="sa-courts"></div>
+            <div class="sa-labelrow"><span>시간대 선택</span><span id="sa-timecount"></span></div>
+            <div class="sa-chips">
+                <button type="button" onclick="saTimes('morning')">오전(07~12)</button>
+                <button type="button" onclick="saTimes('afternoon')">낮(12~15)</button>
+                <button type="button" onclick="saTimes('evening')">오후(15~18)</button>
+                <button type="button" onclick="saTimes('all')">전체</button>
+                <button type="button" onclick="saTimes('none')">해제</button>
+            </div>
+            <div class="sa-timegrid" id="sa-times"></div>
+            <div class="sa-labelrow"><span>배정 방식</span></div>
+            <div class="sa-policy">
+                <button type="button" data-sa-policy="2" onclick="saPolicy(2)"><b>연속 2시간 우선</b><small>코트별 독립 연속 시간대 쌍 묶기</small></button>
+                <button type="button" data-sa-policy="1" onclick="saPolicy(1)"><b>1시간씩 배정</b><small>작업마다 하나의 시간대</small></button>
+            </div>
+            <div class="sa-mini"><span>희망 자리 합계</span><b id="sa-slotcount">0</b></div>
+        </section>
+
+        <section id="sa-step1" hidden>
+            <div class="sa-intro"><small>02 / 세션 선별</small><h3>사용할 세션을 선택하세요.</h3><p>최근 미예약 순으로 추천합니다. 실서버 내역이 오래되었다면 먼저 갱신하세요.</p></div>
+            <div class="sa-labelrow"><span>최근 이용 제외 기간</span><button type="button" onclick="fetchAllAccountsReservations()">실서버 예약 갱신</button></div>
+            <div class="sa-grid4" id="sa-days">
+                <button type="button" data-sa-days="0" onclick="saDays(0)">제한 없음</button>
+                <button type="button" data-sa-days="3" onclick="saDays(3)">3일</button>
+                <button type="button" data-sa-days="7" onclick="saDays(7)">7일</button>
+                <button type="button" data-sa-days="14" onclick="saDays(14)">14일</button>
+            </div>
+            <div class="sd-summary"><div><span>자동 추천</span><b id="sd-auto-count">0</b></div><div><span>직접 지정</span><b id="sd-manual-count">0</b></div><div><span>선택 합계</span><b id="sd-total">0</b></div></div>
+            <div id="sa-eligible" hidden></div>
+            <div class="sd-section-head"><div><b>자동 추천 세션</b><small>선별 조건에 맞는 세션</small></div><button type="button" onclick="saPickAll()">추천 전체</button></div>
+            <div id="sa-accounts"></div>
+            <details class="sa-details sd-direct" id="sd-direct">
+                <summary><span><b>직접 지정</b><small>최근 예약·기존 작업 계정 예외 선택</small></span><span id="sd-direct-count">0개</span></summary>
+                <div class="sd-explain">Keystore 세션이 유효하지만 최근 이용 이력으로 제외된 계정을 수동으로 포함합니다.</div>
+                <input type="search" id="sd-search" aria-label="직접 지정 세션 검색" oninput="saSearch()" placeholder="세션 이름 검색"/>
+                <div id="sd-manual"></div>
+                <div class="sd-order"><span>배정 우선순위</span><div><button type="button" id="sd-auto-first" onclick="saOrder(false)">추천 우선</button><button type="button" id="sd-manual-first" onclick="saOrder(true)">직접 지정 우선</button></div></div>
+            </details>
+            <details class="sa-details sd-blocked"><summary>배정 불가 세션 <b id="sa-excludedcount"></b></summary><div id="sa-excluded"></div></details>
+            <div class="sa-chips"><button type="button" onclick="saClose();switchTab('accounts')">세션 등록/관리 ›</button></div>
+        </section>
+
+        <section id="sa-step2" hidden>
+            <div class="sa-intro"><small>03 / 생성 전 검토</small><h3>생성할 작업을 확인하세요.</h3><p>작업 목록에 등록만 수행하며 즉시 예약 요청은 전송하지 않습니다.</p></div>
+            <div class="saf-review-date"><span>이용일</span><strong id="saf-review-date">—</strong></div>
+            <div class="sa-metrics"><div><span>생성 작업</span><b id="sa-njobs">0</b></div><div><span>배정 시간대</span><b id="sa-nslots">0</b></div><div><span>미배정</span><b id="sa-nleft">0</b></div></div>
+            <div class="sa-bar"><i id="sa-fill"></i></div>
+            <label class="sa-label" for="sa-folder">생성 폴더명</label>
+            <input type="text" id="sa-folder" maxlength="80" oninput="saFolderEdit()" placeholder="자동 배정 폴더"/>
+            <div class="sa-labelrow"><span>배정 예정 작업</span><span id="sa-planmeta"></span></div>
+            <div class="sd-review-summary" id="sd-review-summary"></div>
+            <div id="sa-plan"></div>
+            <details class="sa-details"><summary>제외 및 미배정 시간대 <b id="sa-leftcount"></b></summary><div id="sa-left"></div></details>
+            <label class="sa-check"><input type="checkbox" id="sa-gosched"/>생성 후 실행 화면으로 이동</label>
+        </section>
+    </main>
+    <footer class="sa-footer">
+        <div id="sa-footnote" role="status"></div>
+        <div><button type="button" id="sa-secondary" onclick="saBack()">취소</button><button type="button" id="sa-next" onclick="saNext()">다음 단계 ›</button></div>
+    </footer>
+</div>
+
+<!-- ISOLATED OPT-IN DRY-RUN SIMULATOR (#rs-page) -->
+<div id="rs-page" class="modal-bg page-full" role="dialog" aria-modal="true" aria-label="예약 드라이런 시뮬레이션">
+    <div class="modal-sheet">
+        <div class="modal-hdr"><button type="button" class="icon-btn" aria-label="뒤로가기" onclick="rsClose()"><span class="material-symbols-outlined">arrow_back</span></button><div><small>SIMULATOR · DRY RUN</small><h3>예약 드라이런 시뮬레이션</h3></div><button type="button" class="icon-btn" aria-label="닫기" onclick="rsClose()"><span class="material-symbols-outlined">close</span></button></div>
+        <div class="modal-body rs-body">
+            <div class="rs-note">드라이런 테스트 전용 · 실제 dbgta.or.kr 서버로 요청을 전송하지 않습니다.</div>
+            <div class="rs-heading"><b>01. 테스트할 작업</b><button type="button" onclick="rsManage()">작업 관리 ›</button></div>
+            <details id="rs-picker" class="rs-picker">
+                <summary><span><b id="rs-selected-name">작업 선택</b><small id="rs-selected-info">등록된 작업을 선택하세요.</small></span><span class="rs-arrow">›</span></summary>
+                <div class="rs-search"><input type="search" id="rs-query" placeholder="작업·세션·코트 검색" aria-label="모의 실행 작업 검색" oninput="rsRender()"/></div>
+                <div id="rs-jobs"></div>
+            </details>
+            <div class="rs-heading"><b>02. 가상 응답 시나리오</b></div>
+            <div id="rs-scenarios" class="rs-scenarios">
+                <button type="button" data-rs-mode="normal" onclick="rsMode('normal')"><b>정상 응답</b><small>충돌 없으면 가상 성공</small></button>
+                <button type="button" data-rs-mode="first" onclick="rsMode('first')"><b>1순위 마감</b><small>지정 대체 후보(2~4순위) 전환 검증</small></button>
+                <button type="button" data-rs-mode="all" onclick="rsMode('all')"><b>전체 후보 마감</b><small>실패 처리 검증</small></button>
+                <button type="button" data-rs-mode="retry" onclick="rsMode('retry')"><b>1회 일시 오류</b><small>자동 재시도 복구 검증</small></button>
+                <button type="button" data-rs-mode="offline" onclick="rsMode('offline')"><b>연결 실패</b><small>최대 재시도 소진 실패 검증</small></button>
+            </div>
+            <div class="rs-heading"><b>03. 선택 요약</b></div>
+            <div class="rs-summary" id="rs-summary"></div>
+            <div class="rs-note" id="rs-warning" role="status"></div>
+            <button type="button" class="rs-run btn btn-filled" id="rs-run" onclick="rsStart()">드라이런 테스트 실행</button>
+        </div>
+    </div>
+</div>
+
+<!-- CENTRAL APP UPDATE SHEET (#appUpdateModal) -->
+<div class="modal-bg page-full" id="appUpdateModal" onclick="if(event.target===this)closeAppUpdateModal()">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title" onclick="event.stopPropagation()">
+        <div class="modal-hdr sheet-header flow-sheet-header">
+            <div class="tw-headcopy">
+                <span class="flow-sheet-kicker">APP UPDATE MANAGER</span>
+                <h3 class="flow-sheet-title" id="upd-modal-title" style="margin:0;">앱 업데이트</h3>
+            </div>
+            <button type="button" class="icon-btn" onclick="closeAppUpdateModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body upd-body" tabindex="0">
+            <div class="upd-version-grid">
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.1</b><span id="upd-cur-code">build 2</span></div>
+                <div class="upd-arrow" aria-hidden="true">→</div>
+                <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
+            </div>
+            <div class="upd-meta-row">
+                <span class="plugin-tag" id="upd-source-badge">GitHub Releases</span>
+                <span class="plugin-tag" id="upd-size-badge">크기 확인 중</span>
+            </div>
+            <div class="upd-notes-box">
+                <div class="upd-section-lbl">변경 내역 (Release Notes)</div>
+                <div class="upd-notes" id="upd-notes">새 버전 변경 사항을 불러오고 있습니다.</div>
+            </div>
+            <div class="upd-progress-wrap" id="upd-progress-wrap" hidden>
+                <div class="upd-progress-head"><span id="upd-progress-stage">준비 중</span><b id="upd-progress-pct">0%</b></div>
+                <div class="upd-progress-track"><div class="upd-progress-fill" id="upd-progress-fill" style="width:0%;"></div></div>
+                <div class="upd-verify-badges" id="upd-verify-badges"></div>
+            </div>
+            <div class="upd-status-box" id="upd-status-text" role="status">SHA-256 무결성 및 서명 키 일치 검증 후 안드로이드 설치 화면을 실행합니다.</div>
+        </div>
+        <div class="flow-footer upd-footer">
+            <button type="button" class="btn btn-tonal" id="upd-skip-btn" onclick="skipCurrentAppUpdate()">건너뛰기</button>
+            <button type="button" class="btn btn-tonal" id="upd-cancel-btn" onclick="closeAppUpdateModal()">닫기</button>
+            <button type="button" class="btn btn-filled" id="upd-primary-btn" onclick="confirmAppUpdateDownload()">다운로드 및 설치</button>
+        </div>
+    </div>
+</div>

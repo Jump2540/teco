@@ -44,6 +44,17 @@ data class ServerEndpointConfig(
         return serverTargetMs - clockSkewMs
     }
 
+    /**
+     * Inverse of [adjustTargetForClockSkew]: recovers the unadjusted wall-clock target epoch
+     * only when clock skew was within the active correction threshold [MIN_APPLY_SKEW_MS, MAX_APPLY_SKEW_MS].
+     */
+    fun estimateRawTargetFromAdjusted(adjustedTargetMs: Long): Long {
+        if (!clockSyncEnabled) return adjustedTargetMs
+        val absSkew = kotlin.math.abs(clockSkewMs)
+        if (absSkew < MIN_APPLY_SKEW_MS || absSkew > MAX_APPLY_SKEW_MS) return adjustedTargetMs
+        return adjustedTargetMs + clockSkewMs
+    }
+
     fun loginPageUrl(): String = "${baseUrl.trimEnd('/')}/m/login.php"
     fun loginCheckUrl(): String = "${baseUrl.trimEnd('/')}/m/login_check.php"
     fun indexPageUrl(): String = "${baseUrl.trimEnd('/')}/m/index.html"

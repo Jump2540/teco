@@ -49,6 +49,18 @@ function createElementStub(tagName = 'div', id = '') {
         setAttribute: (k, v) => { attrs.set(String(k), String(v)); },
         getAttribute: (k) => attrs.get(String(k)) ?? null,
         appendChild: (c) => { children.push(c); c.parentNode = el; return c; },
+        append: (...nodes) => {
+            nodes.forEach(c => {
+                if (c && typeof c === 'object') { children.push(c); c.parentNode = el; }
+            });
+        },
+        replaceChildren: (...nodes) => {
+            children.forEach(c => { if (c) c.parentNode = null; });
+            children.length = 0;
+            nodes.forEach(c => {
+                if (c && typeof c === 'object') { children.push(c); c.parentNode = el; }
+            });
+        },
         removeChild: (c) => {
             const idx = children.indexOf(c);
             if (idx >= 0) children.splice(idx, 1);
@@ -68,14 +80,22 @@ function createElementStub(tagName = 'div', id = '') {
         click: () => {},
         getContext: () => ({
             createLinearGradient: () => ({ addColorStop: () => {} }),
+            createRadialGradient: () => ({ addColorStop: () => {} }),
             fillRect: () => {},
             strokeRect: () => {},
             beginPath: () => {},
+            closePath: () => {},
             moveTo: () => {},
             lineTo: () => {},
+            arc: () => {},
+            rect: () => {},
             roundRect: () => {},
+            drawImage: () => {},
             fill: () => {},
             stroke: () => {},
+            save: () => {},
+            restore: () => {},
+            clip: () => {},
             fillText: () => {},
             measureText: () => ({ width: 50 }),
         }),
@@ -112,7 +132,8 @@ function loadToolHtmlContext(initialStorage = {}, bridgeOverrides = {}) {
         'logConsole', 'logArea', 'logHistoryList', 'resvStatusBox', 'resvAccountChips',
         'targetTime', 'customSchedTargetWrap', 'schedTargetAuto', 'schedTargetCustom',
         'schedRetryGroup', 'multiAgentLiveCard', 'multiAgentLiveGrid', 'agentSwarmSummary',
-        'agentSwarmPhaseBadge', 'btnStopSwarm', 'reportModal', 'smartBookingModal', 'fileImportInput'
+        'agentSwarmPhaseBadge', 'btnStopSwarm', 'reportModal', 'smartBookingModal', 'fileImportInput',
+        'work-list', 'folio-time-text', 'folio-option-summary', 'dash-conn-badge', 'dash-clock-sync-val'
     ].forEach(getOrCreateEl);
 
     const mockBridge = {
@@ -822,7 +843,7 @@ test('executeBatch performs live court failover and enforces ground-truth verify
                     }
                 });
             },
-            fetchDateSlotAvailabilityNative: (reqId, dateStr) => {
+            fetchDateSlotAvailabilityNative: (reqId, _accId, dateStr) => {
                 setImmediate(() => {
                     ctxRef.onDateAvailabilityResult(reqId, JSON.stringify({
                         success: true,
@@ -889,7 +910,7 @@ test('onBackgroundExecutionCompleted reflects actual failure counts honestly ins
     ctx.onBackgroundExecutionCompleted(b64);
 
     assert.equal(elementsById.get('sched-status').textContent, '실패 (0/2)');
-    assert.equal(elementsById.get('sched-status').style.color, '#ef4444');
+    assert.equal(elementsById.get('sched-status').style.color, 'var(--contrast-danger)');
 });
 
 test('multi-agent swarm UI dispatches runMultiAgentBatchNative, renders XSS-safe live worker snapshots, and forwards config', async () => {
@@ -1008,54 +1029,40 @@ test('toggleTimerReservation forwards multi-agent swarm config to native schedul
     assert.equal(forwardedCfg.enableScout, false);
 });
 
-test('minimalist reservation control supports strategy presets, open9 preset, exec mode switch, and 5-tab nav', () => {
+test('folio execution console supports 6-tab bottom bar + desktop rail, swarm presets, clock step, and preflight policy', () => {
     const { html, ctx, elementsById } = loadToolHtmlContext();
-    const navMatch = html.match(/<nav class="bnav">([\s\S]*?)<\/nav>/);
-    assert.ok(navMatch, 'Bottom navigation must exist');
-    const navItems = [...navMatch[1].matchAll(/class="nav-item/g)];
-    assert.equal(navItems.length, 5, 'Bottom nav must streamline to 5 minimalist tabs');
+    const navMatch = html.match(/<nav class="bnav"[^>]*>([\s\S]*?)<\/nav>/);
+    assert.ok(navMatch, 'Bottom/rail navigation must exist');
+    const primaryNavItems = [...navMatch[1].matchAll(/id="nav-[^"]+"/g)];
+    const desktopOnlyItems = [...navMatch[1].matchAll(/data-up-tab="[^"]+"/g)];
+    assert.equal(primaryNavItems.length, 6, 'Primary bottom navigation must have 6 core tabs');
+    assert.equal(desktopOnlyItems.length, 2, 'Desktop rail must expose 2 utility tabs (plugins/logs)');
 
     ctx.setSmartPreset('open9');
     assert.equal(elementsById.get('targetTime').value, '09:00:00');
     assert.equal(elementsById.get('preset-open-9').classList.contains('selected'), true);
+    assert.equal(elementsById.get('folio-time-text').textContent, '09:00:00');
 
-    ctx.setSchedExecMode('instant');
-    assert.equal(elementsById.get('schedModePaneInstant').style.display, 'block');
-    assert.equal(elementsById.get('schedModePaneScheduled').style.display, 'none');
-    assert.equal(elementsById.get('schedBtnWrap').style.display, 'none');
-    assert.equal(elementsById.get('schedInstantActionWrap').style.display, 'grid');
-    assert.equal(elementsById.get('schedExecBadge').textContent, '즉시 실행 모드');
+    ctx.quickStepTime(15);
+    assert.equal(elementsById.get('targetTime').value, '09:00:15');
 
-    ctx.setSchedExecMode('scheduled');
-    assert.equal(elementsById.get('schedModePaneScheduled').style.display, 'block');
-    assert.equal(elementsById.get('schedBtnWrap').style.display, 'block');
-    assert.equal(elementsById.get('schedInstantActionWrap').style.display, 'none');
-    assert.equal(elementsById.get('schedExecBadge').textContent, '타이머 모드');
-
-    // Bottom-up flow invariant: strategy selector precedes both action docks inside tab-sched
-    const schedIdxStart = html.indexOf('id="tab-sched"');
-    const stratPos = html.indexOf('발사 전략', schedIdxStart);
-    const schedDockPos = html.indexOf('id="schedBtnWrap"', schedIdxStart);
-    const instDockPos = html.indexOf('id="schedInstantActionWrap"', schedIdxStart);
-    assert.ok(stratPos > schedIdxStart && schedDockPos > stratPos && instDockPos > stratPos,
-        'Strategy selector must precede bottom action docks in Reservation Control');
-
-    ctx.setSwarmStrategyPreset('max');
-    assert.equal(vm.runInContext('retryCount', ctx), 5);
-    assert.equal(elementsById.get('rc-5').classList.contains('selected'), true);
-    assert.equal(elementsById.get('strat-max').classList.contains('selected'), true);
-    assert.ok(elementsById.get('schedStrategySummaryText').textContent.includes('에이전트 4기'));
+    ctx.setSwarmStrategyPreset('aggressive');
+    assert.equal(vm.runInContext('agentSwarmConfig.agentCount', ctx), 3);
+    assert.equal(vm.runInContext('agentSwarmConfig.enableScout', ctx), true);
+    assert.equal(elementsById.get('strat-aggressive').classList.contains('selected'), true);
+    assert.equal(elementsById.get('swarm-cnt-3').classList.contains('selected'), true);
+    assert.ok(elementsById.get('folio-option-summary').textContent.includes('스웜 ×3'));
 
     ctx.setSwarmStrategyPreset('safe');
     assert.equal(vm.runInContext('retryCount', ctx), 3);
     assert.equal(elementsById.get('rc-3').classList.contains('selected'), true);
     assert.equal(elementsById.get('strat-safe').classList.contains('selected'), true);
-    assert.ok(elementsById.get('schedStrategySummaryText').textContent.includes('에이전트 1기'));
+    assert.ok(elementsById.get('folio-option-summary').textContent.includes('스웜 ×1'));
 
-    ctx.toggleSchedAdvancedPanel(true);
-    assert.equal(elementsById.get('schedAdvancedPanel').style.display, 'block');
-    ctx.toggleSchedAdvancedPanel(false);
-    assert.equal(elementsById.get('schedAdvancedPanel').style.display, 'none');
+    ctx.eoSet('policy', 'block');
+    assert.equal(ctx.ndPolicy(), 'block');
+    ctx.eoSet('policy', 'continue');
+    assert.equal(ctx.ndPolicy(), 'continue');
 });
 
 test('inline reservation target preview escapes XSS and toggleSchedTaskActive filters queued targets', () => {
@@ -1072,10 +1079,11 @@ test('inline reservation target preview escapes XSS and toggleSchedTaskActive fi
         aurora_accounts: JSON.stringify(tasks)
     });
 
-    const previewHtml = elementsById.get('schedTargetPreviewList').innerHTML;
-    assert.equal(previewHtml.includes('<img src=x>'), false, 'Target preview must HTML-escape task names');
-    assert.ok(previewHtml.includes('&lt;img src=x&gt;'));
-    assert.ok(previewHtml.includes('4코트 07~09시 고정마감'));
+    const workListHtml = elementsById.get('work-list').innerHTML;
+    assert.equal(workListHtml.includes('<img src=x>'), false, 'Work list must HTML-escape task names');
+    assert.ok(workListHtml.includes('&lt;img src=x&gt;'));
+    const inspectBad = ctx.txInspect(tasks[1]);
+    assert.ok(inspectBad.reason.includes('4코트 07~09시 고정마감'));
 
     assert.equal(ctx.resolveSchedulerTargets().length, 2);
     ctx.toggleSchedTaskActive(1);
@@ -1084,3 +1092,1097 @@ test('inline reservation target preview escapes XSS and toggleSchedTaskActive fi
     assert.equal(activeTargets[0].accountId, 'acc_a');
     assert.equal(elementsById.get('sched-tasks').textContent, '1');
 });
+
+test('custom fallbacks array takes priority before automatic policy and honors even when fallbackPolicy is NONE', async () => {
+    const tasks = [
+        {
+            accountId: 'acc_cfb',
+            name: '지정폴백',
+            userId: 'u1',
+            court: '2코트',
+            date: '2026-12-04',
+            time1: '09 ~ 10',
+            time2: '10 ~ 11',
+            fallbackPolicy: 'NONE',
+            fallbacks: [
+                { court: '4코트', time1: '07 ~ 08', time2: '선택안함' }, // blocked by Court 4 morning rule
+                { court: '1코트', time1: '13 ~ 14', time2: '선택안함' }, // open custom 2nd choice
+                { court: '3코트', time1: '15 ~ 16', time2: '선택안함' }
+            ]
+        }
+    ];
+    let ctxRef;
+    const sentCourts = [];
+    const { ctx, storageMap } = loadToolHtmlContext(
+        { aurora_accounts: JSON.stringify(tasks), aurora_retry_count: '1' },
+        {
+            sendReservationNative: (reqId, _accKey, _url, court, _name, _date, t1) => {
+                sentCourts.push(`${court}|${t1}`);
+                setImmediate(() => {
+                    if (court === '2코트') {
+                        ctxRef.onSendReservationResult(reqId, false, 200, '이미 예약된 시간입니다.', 1, 1, 30, true, false, false, false);
+                    } else if (court === '1코트' && t1 === '13 ~ 14') {
+                        ctxRef.onSendReservationResult(reqId, true, 200, '지정 대체 예약 완료', 1, 1, 35, false, false, false, false);
+                    } else {
+                        ctxRef.onSendReservationResult(reqId, false, 409, '실패', 1, 1, 30, true, false, false, false);
+                    }
+                });
+            },
+            fetchDateSlotAvailabilityNative: (reqId, _accId, dateStr) => {
+                setImmediate(() => {
+                    ctxRef.onDateAvailabilityResult(reqId, JSON.stringify({
+                        success: true,
+                        dateStr,
+                        dateStatus: 'OPEN',
+                        courts: { '1코트': ['13 ~ 14'], '2코트': [], '3코트': ['15 ~ 16'], '4코트': ['09 ~ 10'] }
+                    }));
+                });
+            },
+            verifyBookingOnServerNative: (reqId) => {
+                setImmediate(() => {
+                    ctxRef.onBookingVerifyResult(reqId, JSON.stringify({
+                        status: 'CONFIRMED',
+                        confirmedOnServer: true,
+                        fetchLatencyMs: 40,
+                        matchedSummary: '2026-12-04 · 1코트 13~14',
+                        message: '실서버 확정'
+                    }));
+                });
+            }
+        }
+    );
+    ctxRef = ctx;
+
+    const fbValid = ctx.fbCandidates(tasks[0]);
+    assert.equal(fbValid.length, 2, 'Court 4 07~08 custom fallback must be filtered out');
+    assert.equal(fbValid[0].court, '1코트');
+
+    await ctx.executeBatch(tasks);
+    assert.deepEqual(sentCourts, ['2코트|09 ~ 10', '1코트|13 ~ 14']);
+    const report = JSON.parse(storageMap.get('aurora_last_report_data'));
+    assert.equal(report.confirmedCount, 1);
+    assert.equal(report.items[0].court, '1코트');
+    assert.equal(report.items[0].fallbackUsed, true);
+});
+
+test('extractResvSlotRanges parses DBGTA tilde & colon formats cleanly without throwing on malformed input', () => {
+    const { ctx } = loadToolHtmlContext();
+    const r1 = ctx.extractResvSlotRanges('2코트(09 ~ 10, 10 ~ 11)');
+    assert.equal(r1.length, 2);
+    assert.equal(r1[0][0], 9);
+    assert.equal(r1[0][1], 10);
+    assert.equal(r1[1][2], '10:00–11:00');
+
+    const r2 = ctx.extractResvSlotRanges('창골 3코트 07:00~09:00');
+    assert.equal(r2.length, 1);
+    assert.equal(r2[0][0], 7);
+    assert.equal(r2[0][1], 9);
+
+    assert.equal(ctx.extractResvSlotRanges('').length, 0);
+});
+
+test('showToast never shows floating screen-blocking overlay and routes errors/inline labels cleanly', () => {
+    const { ctx, elementsById } = loadToolHtmlContext();
+    ctx.showToast('화면 가림 방지 확인', 'info', '서브텍스트', 'error');
+    const toastBox = elementsById.get('toastBox');
+    assert.equal(toastBox.hidden, true);
+    assert.equal(toastBox.style.display, 'none');
+    assert.equal(toastBox.classList.contains('show'), false);
+    assert.equal(elementsById.get('toastMsg').textContent, '화면 가림 방지 확인');
+
+    const dummyBtn = {
+        dataset: {},
+        textContent: '복사',
+        querySelector: () => null
+    };
+    ctx.flashInlineButtonLabel(dummyBtn, '복사됨 ✓', 50);
+    assert.equal(dummyBtn.textContent, '복사됨 ✓');
+});
+
+test('Smart Allocator saOpen & buildPlan work cleanly with flat getUniqueBaseAccounts objects and auto-open direct section', () => {
+    const { ctx } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            { id: 'acc_a', name: '김민서', userId: 'minseo_1', hasSession: true, sessionStatus: 'VALID' },
+            { id: 'acc_b', name: '이서연', userId: 'seoyeon_2', hasSession: true, sessionStatus: 'VALID' }
+        ]),
+        aurora_accounts: JSON.stringify([
+            { id: 't_1', accountId: 'acc_a', name: '기존작업', userId: 'minseo_1', court: '1코트', date: '2026-12-13', time1: '09 ~ 10', time2: '선택안함', hasSession: true }
+        ])
+    });
+    const $ = id => ctx.document.getElementById(id);
+    const saPage = $('sa-page');
+    saPage.querySelectorAll = () => [];
+    const directDetails = $('sd-direct');
+    directDetails.open = false;
+
+    assert.doesNotThrow(() => ctx.saOpen());
+    assert.equal(saPage.hidden, false);
+    assert.equal($('sa-next').disabled, false);
+
+    ctx.saNext(); // Step 1 -> Step 2 (session selection)
+    assert.equal($('sd-auto-count').textContent, '1');
+    assert.equal($('sa-next').disabled, false);
+
+    ctx.saNext(); // Step 2 -> Step 3 (review)
+    assert.ok(Number($('sa-njobs').textContent) >= 1);
+
+    // If all remaining eligible accounts move to direct (by simulating active reservation for acc_b),
+    // sd-direct must auto-open when recommended list is empty.
+    ctx.onReservationFetchResult('acc_b', true, Buffer.from('<table><tr><td>2099-12-20</td><td>2코트(09 ~ 10)</td><td><a href="/m/sub01_07_02_del.php?idx=1">취소</a></td></tr></table>', 'utf8').toString('base64'));
+    ctx.saJump(1);
+    assert.equal($('sd-auto-count').textContent, '0');
+    assert.equal(directDetails.open, true);
+});
+
+test('downloadReportImage verifies saveImageToGallery boolean and falls back to saveFileNative', async () => {
+    let galleryResult = true;
+    const savedFiles = [];
+    const flashed = [];
+    const { ctx } = loadToolHtmlContext({}, {
+        saveImageToGallery: () => galleryResult,
+        saveFileNative: (name, url, mime) => { savedFiles.push({ name, mime }); return true; }
+    });
+    ctx.flashInlineButtonLabel = (btn, msg) => flashed.push(msg);
+
+    await ctx.generateReportCanvas('tasks');
+    for (let i = 0; i < 40 && !ctx.document.getElementById('reportPreviewImg').src; i++) {
+        await new Promise(r => setTimeout(r, 20));
+    }
+    assert.ok(ctx.document.getElementById('reportPreviewImg').src.startsWith('data:image/png'));
+
+    ctx.downloadReportImage();
+    assert.equal(savedFiles.length, 0);
+    assert.deepEqual(flashed, ['갤러리 저장 ✓']);
+
+    galleryResult = false;
+    ctx.downloadReportImage();
+    assert.equal(savedFiles.length, 1);
+    assert.deepEqual(flashed, ['갤러리 저장 ✓', '다운로드 완료 ✓']);
+});
+
+test('cancelReservation uses confirmModal rather than native confirm() and _execOptionsBack pops subview before closing', async () => {
+    let nativeConfirmCalled = false;
+    const { ctx } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            { id: 'acc_1', name: '김민서', userId: 'minseo_1', hasSession: true, sessionStatus: 'VALID' }
+        ])
+    });
+    ctx.confirm = () => { nativeConfirmCalled = true; return false; };
+    ctx.requestAnimationFrame = (fn) => { fn(); return 1; };
+
+    const $ = id => ctx.document.getElementById(id);
+    const eoPage = $('execOptionsPage');
+    const homeSec = createElementStub('div'); homeSec.dataset.slView = 'home'; homeSec.hidden = false;
+    const condSec = createElementStub('div'); condSec.dataset.slView = 'conditions'; condSec.hidden = true;
+    eoPage.querySelectorAll = (sel) => sel === '[data-sl-view]' ? [homeSec, condSec] : [];
+    ctx.openExecMore('execOptionsPage');
+    ctx.slOpen('conditions');
+    assert.equal(condSec.hidden, false);
+    assert.equal(homeSec.hidden, true);
+    assert.equal(ctx._execOptionsBack(), true);
+    assert.equal(homeSec.hidden, false);
+    assert.equal(ctx._execOptionsBack(), false);
+
+    const cancelPromise = ctx.cancelReservation('/m/sub01_07_02_del.php?idx=777', 0, '2099-12-15', '2코트');
+    assert.equal(nativeConfirmCalled, false);
+    assert.equal($('confirmModalTitle').textContent, '예약 취소 확인');
+    ctx.resolveConfirmModal(false);
+    await cancelPromise;
+});
+
+test('App update banner, modal flow, skip suppression, progress stages, and HTTPS custom URL validation work cleanly', () => {
+    const bridgeCalls = [];
+    const { ctx } = loadToolHtmlContext({}, {
+        getAppVersionInfoNative: () => JSON.stringify({
+            versionName: '1.1',
+            versionCode: 2,
+            sourceMode: 'GITHUB_RELEASES',
+            githubRepo: 'Jump2540/teco',
+            customManifestUrl: '',
+            autoCheckEnabled: true,
+            lastCheckEpochMs: 0,
+            ignoredVersionCode: 0,
+            canRequestPackageInstalls: true
+        }),
+        setAppUpdateConfigNative: (json) => { bridgeCalls.push(['setConfig', json]); return true; },
+        checkForAppUpdateNative: (manual) => bridgeCalls.push(['check', manual]),
+        startAppUpdateDownloadNative: (json) => bridgeCalls.push(['download', json]),
+        skipAppUpdateVersionNative: (vc) => { bridgeCalls.push(['skip', vc]); return true; }
+    });
+    const $ = id => ctx.document.getElementById(id);
+
+    // Initially hidden before update check
+    ctx.syncAppUpdateUI();
+    assert.equal($('about-version-val').textContent, 'v1.1 (build 2)');
+
+    // Non-HTTPS custom URL rejected cleanly via detailNotice (no silent toast)
+    $('update-source-mode').value = 'CUSTOM_MANIFEST';
+    $('update-custom-url').value = 'http://plain.example.com/version.json';
+    assert.equal(ctx.saveAppUpdateConfig(), false);
+    assert.equal($('detailNoticeTitle').textContent, '업데이트 URL 확인');
+
+    // Auto-check finds v1.2 -> shows banner cleanly without opening modal yet
+    ctx.onAppUpdateCheckResult(JSON.stringify({
+        success: true,
+        hasUpdate: true,
+        manual: false,
+        isSkippedVersion: false,
+        currentVersionName: '1.1',
+        currentVersionCode: 2,
+        manifest: {
+            versionCode: 10,
+            versionName: '1.2',
+            apkUrl: 'https://github.com/Jump2540/teco/releases/download/v1.2/teco-v1.2-release.apk',
+            sha256: 'a'.repeat(64),
+            fileSizeBytes: 2500000,
+            releaseNotes: '중앙 업데이트 v1.2 출시',
+            sourceLabel: 'GitHub Releases (Jump2540/teco)'
+        }
+    }));
+    assert.equal($('appUpdateBanner').hidden, false);
+    assert.equal($('updateBannerTitle').textContent, 'TECO v1.2 업데이트 출시');
+
+    // User approves opening modal -> starts download -> tracks progress
+    ctx.openAppUpdateModal();
+    assert.equal($('appUpdateModal').classList.contains('open'), true);
+    assert.equal($('upd-new-ver').textContent, 'v1.2');
+
+    ctx.confirmAppUpdateDownload();
+    assert.ok(bridgeCalls.some(c => c[0] === 'download'));
+
+    ctx.onAppUpdateProgress(JSON.stringify({
+        stage: 'DOWNLOADING',
+        percent: 55,
+        downloadedBytes: 1375000,
+        totalBytes: 2500000,
+        message: '다운로드 중 (55%)'
+    }));
+    assert.equal($('upd-progress-pct').textContent, '55%');
+    assert.equal($('upd-primary-btn').disabled, true);
+
+    ctx.onAppUpdateProgress(JSON.stringify({
+        stage: 'INSTALLER_LAUNCHED',
+        percent: 100,
+        downloadedBytes: 2500000,
+        totalBytes: 2500000,
+        sha256Verified: true,
+        signatureVerified: true,
+        message: '안드로이드 설치 화면 실행됨'
+    }));
+    assert.equal($('upd-primary-btn').disabled, false);
+    assert.ok($('upd-verify-badges').innerHTML.includes('SHA-256 일치'));
+
+    // Skip version persists ignoredVersionCode
+    ctx.skipCurrentAppUpdate();
+    assert.equal($('appUpdateBanner').hidden, true);
+    assert.ok(bridgeCalls.some(c => c[0] === 'skip' && c[1] === 10));
+});
+
+test('Account & task auto-login preserves userId, Keystore session across modal save, and NO-col HTML rows', () => {
+    const vaultStore = new Map();
+    const { ctx } = loadToolHtmlContext({}, {
+        getAccountCredentialStatusNative: (id) => {
+            const key = String(id || '').replace(/^(account_modal|modal):/, '');
+            const rec = vaultStore.get(key);
+            return JSON.stringify({
+                hasPassword: !!(rec && rec.pw),
+                hasSession: !!(rec && rec.php),
+                maskedSession: rec && rec.php ? `${rec.php.slice(0, 3)}••••` : ''
+            });
+        },
+        saveAccountCredentialsNative: (id, pw, php, uniq, uid) => {
+            const key = String(id || '').replace(/^(account_modal|modal):/, '');
+            const prev = vaultStore.get(key) || { pw: '', php: '', uniq: '', uid: '' };
+            vaultStore.set(key, {
+                pw: pw || prev.pw,
+                php: php || prev.php,
+                uniq: uniq || prev.uniq,
+                uid: uid || prev.uid
+            });
+            return true;
+        },
+        loginNative: (id, uid, pw) => {
+            const key = String(id || '').replace(/^(account_modal|modal):/, '');
+            const prev = vaultStore.get(key) || { pw: '', php: '', uniq: '', uid: '' };
+            vaultStore.set(key, {
+                pw: pw || prev.pw,
+                php: 'sess_live_token_99',
+                uniq: 'uniq_live_88',
+                uid: uid || prev.uid
+            });
+            ctx.onAutoLoginResult(id, true, 'ses••••99', 'uni••••88', '');
+        }
+    });
+
+    // Flow A: register account profile via modal auto-login without pasting PHPSESSID manually
+    ctx.openAccountProfileModal(-1);
+    ctx.document.getElementById('ap_name').value = '테코유저';
+    ctx.document.getElementById('ap_user_id').value = 'teco_user';
+    ctx.document.getElementById('ap_user_pw').value = 'pw_secret';
+    ctx.autoFetchCookieForAccountModal();
+    ctx.saveAccountProfile();
+    const savedRegs = JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]');
+    assert.equal(savedRegs.length, 1);
+    assert.equal(savedRegs[0].hasSession, true);
+
+    // Edit/save task later without retyping password/session must NOT wipe vault cookies
+    ctx.openModal(-1);
+    ctx.document.getElementById('m_account_picker').value = '0';
+    ctx.onAccountPickerSelect('0');
+    ctx.document.getElementById('m_date').value = '2026-12-07';
+    ctx.document.getElementById('m_court').value = '2코트';
+    ctx.document.getElementById('m_time1').value = '07 ~ 08';
+    ctx.document.getElementById('m_time2').value = '선택안함';
+    ctx.saveAccount();
+    const vid = savedRegs[0].id;
+    assert.equal(vaultStore.get(vid).php, 'sess_live_token_99');
+    assert.equal(vaultStore.get(vid).uid, 'teco_user');
+
+    // NO-column reservation HTML table parses cleanly
+    const parsedRows = ctx.parseReservationsFromHtml(
+        '<table><tr><th>NO</th><th>날짜</th><th>코트</th></tr><tr><td>1</td><td>2026.12.7</td><td>2코트 07 ~ 08</td><td><a href="del.php?idx=1">취소</a></td></tr></table>',
+        savedRegs[0]
+    );
+    assert.equal(parsedRows.length, 1);
+    assert.equal(parsedRows[0].date, '2026-12-07');
+});
+
+test('onAppResumed, live schedule re-sync, batch refresh failure tracking, and async profile deletion work cleanly', async () => {
+    const scheduledPayloads = [];
+    const fetchCalls = [];
+    const deletedVaultIds = [];
+    const loginCalls = [];
+    let clearedReport = false;
+    let schedulerStatus = {
+        isScheduled: false,
+        targetTimestamp: 0,
+        lastReportJson: ''
+    };
+
+    const { ctx, elementsById } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_1', name: '계정1', userId: 'u1', hasPassword: true, hasSession: true, sessionStatus: 'VALID' },
+                { id: 'acc_2', name: '계정2', userId: 'u2', hasPassword: true, hasSession: true, sessionStatus: 'VALID' }
+            ]),
+            aurora_accounts: JSON.stringify([
+                { accountId: 'acc_1', name: '계정1', userId: 'u1', hasPassword: true, hasSession: true, court: '1코트', date: '2026-12-10', time1: '07 ~ 08', time2: '선택안함' },
+                { accountId: 'acc_2', name: '계정2', userId: 'u2', hasPassword: true, hasSession: true, court: '2코트', date: '2026-12-10', time1: '09 ~ 10', time2: '선택안함' }
+            ]),
+            aurora_bg_enabled: 'true'
+        },
+        {
+            scheduleReservationNative: (...args) => { scheduledPayloads.push(args); return true; },
+            getSchedulerStatusNative: () => JSON.stringify(schedulerStatus),
+            clearLastExecutionResultNative: () => { clearedReport = true; },
+            fetchReservationsNative: (...args) => { fetchCalls.push(args); },
+            deleteAccountCredentialsNative: (id) => { deletedVaultIds.push(id); return true; },
+            loginNative: (id, uid) => {
+                loginCalls.push([id, uid]);
+                const ok = id === 'acc_1';
+                ctx.onAutoLoginResult(id, ok, ok ? 'php••••11' : '', ok ? 'uni••••22' : '', ok ? '' : '비밀번호 불일치');
+            }
+        }
+    );
+
+    // 1. Arm scheduler and verify setRetryCount re-syncs AlarmManager schedule live
+    const future = new Date(Date.now() + 90000);
+    elementsById.get('targetTime').value = [
+        String(future.getHours()).padStart(2, '0'),
+        String(future.getMinutes()).padStart(2, '0'),
+        String(future.getSeconds()).padStart(2, '0')
+    ].join(':');
+    ctx.toggleTimerReservation();
+    assert.equal(scheduledPayloads.length, 1);
+    ctx.setRetryCount(5);
+    assert.equal(scheduledPayloads.length, 2);
+    assert.equal(scheduledPayloads[1][2], 5);
+
+    // 2. Resume syncs background report, flags auth failure as EXPIRED, refreshes COMPLETED, and disarms waiting UI
+    schedulerStatus = {
+        isScheduled: false,
+        targetTimestamp: 0,
+        lastReportJson: JSON.stringify({
+            engine: 'NATIVE',
+            totalCount: 2,
+            successCount: 1,
+            items: [
+                { accountId: 'acc_1', userId: 'u1', name: '계정1', status: 'COMPLETED', responseMsg: '예약 성공' },
+                { accountId: 'acc_2', userId: 'u2', name: '계정2', status: 'FAILED', responseMsg: '로그인한 회원만 예약가능합니다.' }
+            ]
+        })
+    };
+    ctx.onAppResumed();
+    assert.equal(clearedReport, true);
+    assert.equal(ctx.localStorage.getItem('aurora_scheduler_active'), 'false');
+    assert.ok(fetchCalls.some(c => c[0] === 'acc_1'));
+    const resumedStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(resumedStatus.acc_2, 'EXPIRED');
+    assert.equal(resumedStatus.u2, 'EXPIRED');
+
+    // 3. Batch session refresh tracks genuine pass/fail outcomes after all timers settle
+    ctx.autoRefreshAllRegisteredAccountSessions();
+    await new Promise(r => setTimeout(r, 550));
+    assert.equal(loginCalls.length, 2);
+    assert.equal(ctx._batchRefreshTracker, null);
+    const refreshedStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(refreshedStatus.acc_1, 'VALID');
+    assert.equal(refreshedStatus.acc_2, 'EXPIRED');
+
+    // 4. Async account profile deletion confirms via modal without native confirm() and unlinks task secrets
+    let nativeConfirmUsed = false;
+    ctx.confirm = () => { nativeConfirmUsed = true; return true; };
+    ctx.requestAnimationFrame = (fn) => { fn(); return 1; };
+    const delPromise = ctx.deleteAccountProfile(0);
+    assert.equal(nativeConfirmUsed, false);
+    ctx.resolveConfirmModal(true);
+    await delPromise;
+    assert.deepEqual(deletedVaultIds, ['acc_1']);
+    const remainingRegs = JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]');
+    assert.equal(remainingRegs.length, 1);
+    const updatedTasks = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(updatedTasks[0].hasSession, false);
+    assert.equal(updatedTasks[0].hasPassword, false);
+});
+
+test('Round 3 logic: network failure preserves VALID status, Vault is not overwritten pre-login, folder & plugin dialogs avoid alert/prompt/confirm, modal close race is guarded, and missed reboot banner shows', async () => {
+    const preLoginVaultWrites = [];
+    const postSaveVaultWrites = [];
+    const { ctx, elementsById } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'reg_keep', name: '김테니스', userId: 'kim_u', hasPassword: true, hasSession: true, sessionStatus: 'VALID' }
+            ]),
+            aurora_accounts: JSON.stringify([]),
+            aurora_custom_plugins: JSON.stringify([{ name: '샘플플러그인', desc: 'desc', code: 'Stella.log("hi");' }])
+        },
+        {
+            saveAccountCredentialsNative: (id, pw, php, uniq, uid) => {
+                preLoginVaultWrites.push({ id, pw, php, uniq, uid });
+                postSaveVaultWrites.push({ id, pw, php, uniq, uid });
+                return true;
+            },
+            loginNative: (id, uid, pw) => {
+                ctx.onAutoLoginResult(id, false, '', '', '비밀번호 오류');
+            },
+            getSchedulerStatusNative: () => JSON.stringify({
+                isScheduled: false,
+                targetTimestamp: 0,
+                lastReportJson: JSON.stringify({ missedByRebootOrUpdate: true, targetTimestamp: Date.now() - 60000 })
+            }),
+            clearLastExecutionResultNative: () => {}
+        }
+    );
+
+    let nativeDialogCalled = false;
+    ctx.alert = () => { nativeDialogCalled = true; };
+    ctx.confirm = () => { nativeDialogCalled = true; return true; };
+    ctx.prompt = () => { nativeDialogCalled = true; return 'x'; };
+
+    // 1. Network timeout on fetch preserves VALID status; auth error on cancel marks EXPIRED
+    ctx.onReservationFetchResult('reg_keep', true, Buffer.from('<html><a href="logout.php">로그아웃</a><table><tr><td>2026-12-10</td><td>1코트 07 ~ 08</td></tr></table></html>', 'utf8').toString('base64'));
+    let liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.reg_keep, 'VALID');
+
+    ctx.onReservationFetchResult('reg_keep', false, Buffer.from('SocketTimeoutException: read timed out', 'utf8').toString('base64'));
+    liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.reg_keep, 'VALID');
+
+    ctx.onCancelResult('reg_keep', false, '로그인한 회원만 이용 가능합니다.');
+    liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
+    assert.equal(liveStatus.reg_keep, 'EXPIRED');
+
+    // 2. Failed modal auto-login must NOT overwrite existing Keystore Vault password pre-login
+    ctx.openAccountProfileModal(0);
+    elementsById.get('ap_user_id').value = 'kim_u';
+    elementsById.get('ap_user_pw').value = 'wrong_typo_pw';
+    ctx.autoFetchCookieForAccountModal();
+    assert.equal(preLoginVaultWrites.length, 0);
+
+    // 3. saveAccount resolves existing matched registeredAccounts id BEFORE writing to Vault
+    ctx.openModal(-1);
+    elementsById.get('m_name').value = '김테니스';
+    elementsById.get('m_user_id').value = 'kim_u';
+    elementsById.get('m_user_pw').value = 'new_pw';
+    elementsById.get('m_php').value = 'manual_php_123';
+    elementsById.get('m_date').value = '2026-12-20';
+    elementsById.get('m_court').value = '2코트';
+    elementsById.get('m_time1').value = '09 ~ 10';
+    ctx.saveAccount();
+    assert.ok(postSaveVaultWrites.some(w => w.id === 'reg_keep' && w.pw === 'new_pw' && w.php === 'manual_php_123'));
+
+    // 4. Rapid modal close & reopen must not let close timer hide the newly opened modal
+    ctx.openModal(-1);
+    ctx.closeModal();
+    ctx.openModal(-1);
+    await new Promise(r => setTimeout(r, 270));
+    const taskModal = elementsById.get('modal');
+    assert.equal(taskModal.classList.contains('open'), true);
+    assert.equal(taskModal.style.display, 'flex');
+
+    // 5. Folder add/rename & plugin delete work without native prompt/confirm/alert
+    const addPromise = ctx.addNewFolderPrompt();
+    elementsById.get('inputModalField').value = '주말그룹';
+    ctx.submitInputModal();
+    await addPromise;
+    assert.ok(JSON.parse(ctx.localStorage.getItem('aurora_custom_folders') || '[]').includes('주말그룹'));
+
+    const delPluginPromise = ctx.deleteCustomPlugin(0);
+    ctx.resolveConfirmModal(true);
+    await delPluginPromise;
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_custom_plugins') || '[]').length, 0);
+    assert.equal(nativeDialogCalled, false);
+
+    // 6. Missed-reboot native scheduler report displays non-blocking missedBootBanner cleanly
+    ctx.onAppResumed();
+    assert.equal(elementsById.get('missedBootBanner').hidden, false);
+});
+
+test('onScheduledTargetRecalibrated, showInlineExitHint, permission status sync, and CSS/copy fixes work', async () => {
+    let batteryReqCount = 0;
+    let exactReqCount = 0;
+    const permStatus = {
+        isScheduled: false,
+        bgEnabled: true,
+        targetTimestamp: 0,
+        batteryOptimizationIgnored: true,
+        canScheduleExactAlarms: false
+    };
+
+    const { ctx, elementsById, html } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_perm', name: '테스터', userId: 'tester1', hasSession: true, hasPassword: true }
+            ]),
+            aurora_accounts: JSON.stringify([
+                { id: 'task_perm', accountId: 'acc_perm', name: '테스터', userId: 'tester1', court: '1코트', date: '2026-12-25', time1: '09 ~ 10', time2: '선택안함', hasSession: true, enabled: true }
+            ])
+        },
+        {
+            scheduleReservationNative: () => true,
+            getSchedulerStatusNative: () => JSON.stringify(permStatus),
+            requestBatteryOptimizationNative: () => { batteryReqCount += 1; },
+            requestExactAlarmPermissionNative: () => { exactReqCount += 1; }
+        }
+    );
+
+    // 1. Permission readiness status sync + native triggers
+    const summary = ctx.syncPermissionStatusUI();
+    assert.equal(summary.batteryOk, true);
+    assert.equal(summary.exactOk, false);
+    assert.ok(elementsById.get('perm-battery-state').textContent.includes('허용됨'));
+    assert.equal(elementsById.get('perm-battery-btn').disabled, true);
+    assert.ok(elementsById.get('perm-exact-state').textContent.includes('미허용'));
+    assert.equal(elementsById.get('perm-exact-btn').disabled, false);
+
+    ctx.requestBatteryPermissionUI();
+    ctx.requestExactAlarmPermissionUI();
+    assert.equal(batteryReqCount, 1);
+    assert.equal(exactReqCount, 1);
+
+    // 2. Recalibrated target hook ignores idle calls, updates active waiting target
+    ctx.onScheduledTargetRecalibrated(Date.now() + 20_000);
+    assert.equal(ctx.localStorage.getItem('aurora_scheduled_target_time'), null);
+
+    const future = new Date(Date.now() + 90_000);
+    elementsById.get('targetTime').value = [
+        String(future.getHours()).padStart(2, '0'),
+        String(future.getMinutes()).padStart(2, '0'),
+        String(future.getSeconds()).padStart(2, '0')
+    ].join(':');
+    ctx.toggleTimerReservation();
+    const recalibrated = Date.now() + 75_432;
+    ctx.onScheduledTargetRecalibrated(recalibrated);
+    assert.equal(ctx.localStorage.getItem('aurora_scheduled_target_time'), String(recalibrated));
+
+    // 3. Inline exit hint renders non-blocking pill instead of OS toast
+    ctx.showInlineExitHint('뒤로 버튼을 한 번 더 누르면 종료됩니다.');
+    const pill = elementsById.get('exitHintPill');
+    assert.equal(pill.hidden, false);
+    assert.equal(pill.classList.contains('visible'), true);
+    assert.ok(pill.textContent.includes('종료'));
+
+    // 4. Static CSS & copy invariants inside compiled tool.html
+    assert.equal(html.includes('--md-primary:#0b57d0'), false, 'Legacy Material blue light token must be cleaned');
+    assert.equal(html.includes('--md-primary:#a8c7fa'), false, 'Legacy Material blue dark token must be cleaned');
+    assert.ok(html.includes('#modal :is(#m_court_chips,#m_time1_chips,#m_time2_chips,#m_date_chips) .chip.selected'));
+    assert.ok(html.includes('#modal :is(#m_court_chips,#m_time1_chips,#m_time2_chips,#m_date_chips) .chip:not(.selected)'));
+    assert.ok(html.includes('개 코트 · ${ts.size}타임 선택'));
+});
+
+test('Safe 3-mode import prevents accidental overwrite on cancel and normalizes imported tasks cleanly', async () => {
+    const { ctx, elementsById, html } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            { id: 'acc_orig', name: '기존유저', userId: 'orig_id', hasSession: true, hasPassword: true }
+        ]),
+        aurora_accounts: JSON.stringify([
+            { id: 't_orig', accountId: 'acc_orig', name: '기존유저', userId: 'orig_id', court: '1코트', date: '2026-12-20', time1: '09 ~ 10', time2: '선택안함', enabled: true }
+        ])
+    });
+
+    // 1. Account import cancelled -> existing account preserved untouched
+    const accFile = { name: 'acc.json', text: async () => JSON.stringify([{ name: '신규유저', userId: 'new_id' }]) };
+    const accPromiseCancel = ctx.handleAccountImport({ files: [accFile], value: 'x' });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(elementsById.get('confirmModalExtraBtn').hidden, false);
+    ctx.resolveConfirmModal(false);
+    await accPromiseCancel;
+    let regs = JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]');
+    assert.equal(regs.length, 1);
+    assert.equal(regs[0].userId, 'orig_id');
+
+    // 2. Account import merge -> adds new account while keeping existing
+    const accPromiseMerge = ctx.handleAccountImport({ files: [accFile], value: 'x' });
+    await new Promise(r => setTimeout(r, 20));
+    ctx.resolveConfirmModal(true);
+    await accPromiseMerge;
+    regs = JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]');
+    assert.equal(regs.length, 2);
+
+    // 3. Task import cancel keeps existing task; extra replaces; merge normalizes fields
+    const taskPayload = [{ name: '가져온작업', userId: 'orig_id', targetCourt: '3코트', targetTime: '14 ~ 15', date: '2026-12-28' }];
+    const taskFile = { name: 'tasks.json', text: async () => JSON.stringify(taskPayload) };
+
+    const taskCancel = ctx.handleTaskImport({ files: [taskFile], value: 'x' });
+    await new Promise(r => setTimeout(r, 20));
+    ctx.resolveConfirmModal(false);
+    await taskCancel;
+    let tasks = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].court, '1코트');
+
+    const taskMerge = ctx.handleTaskImport({ files: [taskFile], value: 'x' });
+    await new Promise(r => setTimeout(r, 20));
+    ctx.resolveConfirmModal(true);
+    await taskMerge;
+    tasks = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(tasks.length, 2);
+    assert.equal(tasks[1].court, '3코트');
+    assert.equal(tasks[1].time1, '14 ~ 15');
+    assert.equal(tasks[1].accountId, 'acc_orig');
+    assert.ok(tasks[1].id);
+
+    const taskReplace = ctx.handleTaskImport({ files: [taskFile], value: 'x' });
+    await new Promise(r => setTimeout(r, 20));
+    ctx.resolveConfirmModal('extra');
+    await taskReplace;
+    tasks = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].court, '3코트');
+
+    // 4. Static light-mode color-scheme & high-contrast status checks
+    assert.equal(html.includes('.rx-filters select,.rx-filters input{width:100%;min-width:0;min-height:42px;padding:7px;border:1px solid var(--rx-line);border-radius:8px;background:var(--md-surface);color:var(--md-on-surface);font:inherit;font-size:14px;color-scheme:dark}'), false);
+    const scriptBody = (html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i) || [])[1] || '';
+    assert.equal(scriptBody.includes('#d97706'), false, 'Low-contrast amber hex should use theme CSS vars');
+    assert.equal(scriptBody.includes('#ef4444'), false, 'Low-contrast fixed red hex should use theme CSS vars');
+});
+
+test('Runtime flow fixes: fragment URL rejection, onclick cancel extraction, picked-account auto-login, home header icon, and report dedup', async () => {
+    let loginTargetAccId = '';
+    let currentLastReportJson = '';
+    const sampleReport = {
+        executedAt: '2026-12-04T00:00:00Z',
+        formattedTime: '2026.12.04 09:00:00',
+        totalTargets: 1,
+        successCount: 1,
+        failCount: 0,
+        confirmedCount: 1,
+        recoveredCount: 0,
+        unconfirmedCount: 0,
+        items: [
+            { accountId: 'acc_reg_1', name: '홍길동', userId: 'hong', court: '2코트', date: '2026-12-20', time1: '09 ~ 10', status: 'COMPLETED', responseMsg: '예약 확정' }
+        ]
+    };
+
+    const { ctx, elementsById } = loadToolHtmlContext(
+        {
+            aurora_active_tab: 'sched',
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_reg_1', name: '홍길동', userId: 'hong', hasPassword: true, hasSession: true, maskedSession: 'abc••89' }
+            ]),
+            aurora_accounts: '[]'
+        },
+        {
+            getAccountCredentialStatusNative: (id) => JSON.stringify({ hasPassword: id === 'acc_reg_1', hasSession: true, maskedSession: 'abc••89' }),
+            loginNative: (accId) => { loginTargetAccId = accId; },
+            getSchedulerStatusNative: () => JSON.stringify({ isScheduled: false, isRunning: false, lastReportJson: currentLastReportJson })
+        }
+    );
+
+    // 1. Fragment links are rejected, while onclick cancel URLs are safely extracted
+    assert.equal(ctx.sanitizeUrlPath('#'), '');
+    assert.equal(ctx.sanitizeUrlPath('#section'), '');
+    assert.equal(ctx.sanitizeUrlPath('sub01_07_02_save.php?ptype=del&idx=7'), 'sub01_07_02_save.php?ptype=del&idx=7');
+
+    // 2. Header logo shows on 'sched' home tab (not broken back arrow)
+    ctx.switchTab('sched', false);
+    assert.equal(elementsById.get('hdrBackBtn').style.display, 'none');
+
+    // 3. Auto-login from Task Modal uses picked registered account Vault ID without forcing password re-entry
+    ctx.openModal(-1);
+    elementsById.get('m_account_picker').value = '0';
+    ctx.onAccountPickerSelect('0');
+    elementsById.get('m_user_pw').value = '';
+    ctx.autoFetchCookieForModal();
+    assert.equal(loginTargetAccId, 'modal:acc_reg_1');
+
+    // 4. Native report dedup: onAppResumed ingests report once, subsequent onBackgroundExecutionCompleted doesn't double-record
+    let rcCount = 0;
+    const origRecord = ctx.window.rcRecordCompletedReport;
+    ctx.window.rcRecordCompletedReport = (...args) => { rcCount += 1; return origRecord(...args); };
+    currentLastReportJson = JSON.stringify(sampleReport);
+    ctx.onAppResumed();
+    assert.equal(rcCount, 1);
+    assert.equal(elementsById.get('sched-status').textContent, '확정 (1/1)');
+    const b64 = Buffer.from(JSON.stringify(sampleReport), 'utf8').toString('base64');
+    ctx.onBackgroundExecutionCompleted(b64);
+    assert.equal(rcCount, 1);
+});
+
+test('Full audit fixes: task duplicate, closing double-tap guard, JS loop abort, safe log reset, notification permission sync, and data reset', async () => {
+    const deletedVaultIds = [];
+    const { ctx, elementsById } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_1', name: '김테코', userId: 'teco1', hasPassword: true, hasSession: true, maskedSession: 'php••11' },
+                { id: 'acc_2', name: '이코트', userId: 'teco2', hasPassword: true, hasSession: true, maskedSession: 'php••22' }
+            ]),
+            aurora_accounts: JSON.stringify([
+                {
+                    id: 'task_1', accountId: 'acc_1', name: '김테코', userId: 'teco1',
+                    court: '2코트', date: '2026-12-27', time1: '09 ~ 10', time2: '10 ~ 11',
+                    fallbackPolicy: 'NONE', fallbacks: [{ court: '3코트', time1: '11 ~ 12', time2: '선택안함' }],
+                    folder: '주말A', hasPassword: true, hasSession: true, enabled: true
+                }
+            ])
+        },
+        {
+            getAccountCredentialStatusNative: () => JSON.stringify({ hasPassword: true, hasSession: true, maskedSession: 'php••11' }),
+            getSchedulerStatusNative: () => JSON.stringify({
+                isScheduled: false, isRunning: false,
+                batteryOptimizationIgnored: false, canScheduleExactAlarms: true, canPostNotifications: false
+            }),
+            deleteAccountCredentialsNative: (id) => { deletedVaultIds.push(id); return true; },
+            saveFileNative: () => true,
+            sendReservationNative: (reqId, _accKey, _url, _court, _nm, _d, _t1, _t2, attempt, totalAttempts) => {
+                setImmediate(() => {
+                    ctx.window._stopJsBatchRequested = true;
+                    ctx.window.onSendReservationResult(reqId, false, 503, '일시 오류', attempt, totalAttempts, 10, false, false, false, false);
+                });
+            },
+            verifyBookingOnServerNative: (reqId) => {
+                setImmediate(() => {
+                    ctx.window.onBookingVerifyResult(reqId, JSON.stringify({ confirmedOnServer: false, status: 'UNCONFIRMED' }));
+                });
+            }
+        }
+    );
+
+    // 1. Task duplicate clones booking conditions into wizard Step 0 without copying source account lock
+    ctx.duplicateTask(0);
+    assert.equal(elementsById.get('m_name').value, '김테코 (복사본)');
+    assert.equal(elementsById.get('m_court').value, '2코트');
+    assert.equal(elementsById.get('m_time2').value, '10 ~ 11');
+    assert.equal(elementsById.get('m_folder').value, '주말A');
+    assert.equal(elementsById.get('m_account_picker').value, 'new');
+    // Picking another free session keeps cloned '(복사본)' name & is not falsely flagged duplicate
+    ctx.onAccountPickerSelect('1');
+    assert.equal(elementsById.get('m_name').value, '김테코 (복사본)');
+    assert.equal(elementsById.get('m_user_id').value, 'teco2');
+    assert.equal(ctx.isAccountAlreadyInTaskList({ accountId: 'acc_2', userId: 'teco2', name: '김테코 (복사본)' }), false);
+    // Reject saving account profile without any ID/PW or session credentials
+    const prevRegCount = JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]').length;
+    ctx.openAccountProfileModal(-1);
+    elementsById.get('ap_name').value = '빈계정테스트';
+    elementsById.get('ap_user_id').value = '';
+    elementsById.get('ap_user_pw').value = '';
+    elementsById.get('ap_php').value = '';
+    ctx.saveAccountProfile();
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]').length, prevRegCount);
+    ctx.closeAccountProfileModal?.();
+
+    // 2. Closing double-tap guard blocks duplicate submission while modal is closing
+    ctx.closeModal();
+    assert.equal(elementsById.get('modal').dataset.closing, '1');
+    const lenBeforeDupTap = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]').length;
+    ctx.saveAccount();
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]').length, lenBeforeDupTap);
+
+    // 3. Cancel in clearLogsPrompt keeps log entries intact instead of wiping current session
+    ctx.appendLog('KEEP_THIS_LOG', 'system');
+    const clearPromise = ctx.clearLogsPrompt();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(elementsById.get('confirmModalExtraBtn').hidden, false);
+    ctx.resolveConfirmModal(false);
+    await clearPromise;
+    assert.equal(elementsById.get('logArea').children.some(el => String(el.textContent || el.innerHTML || '').includes('KEEP_THIS_LOG')), true);
+
+    // 4. Permission UI syncs POST_NOTIFICATIONS, Exact Alarm, and Battery status across Settings & ExecOptions
+    const permState = ctx.window.syncPermissionStatusUI();
+    assert.equal(permState.notifOk, false);
+    assert.equal(permState.exactOk, true);
+    assert.equal(permState.batteryOk, false);
+    assert.equal(elementsById.get('settings-perm-notif-btn').disabled, false);
+    assert.equal(elementsById.get('settings-perm-exact-btn').disabled, true);
+    assert.match(elementsById.get('settings-perm-notif-state').textContent, /거부/);
+
+    // 5. JS loop abort cancels retry loops cleanly
+    ctx.setRetryCount(5);
+    const task0 = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]')[0];
+    await ctx.executeBatch([task0], { forceJsLoop: true, skipAutoDetect: true });
+    const lastRep = JSON.parse(ctx.localStorage.getItem('aurora_last_report_data') || '{}');
+    assert.equal(lastRep.cancelled, true);
+
+    // 6. Data reset clears tasks/accounts/Vault after confirmation
+    const resetPromise = ctx.window.resetAllAppDataPrompt();
+    await new Promise(r => setTimeout(r, 10));
+    ctx.resolveConfirmModal(true);
+    await resetPromise;
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]').length, 0);
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_registered_accounts') || '[]').length, 0);
+    assert.deepEqual(deletedVaultIds.sort(), ['acc_1', 'acc_2']);
+});
+
+test('JS 1x execution verifies ambiguous HTTP 5xx/timeout BEFORE retries and halts on CONFIRMED or UNVERIFIED', async () => {
+    const task = { accountId: 'acc_amb', name: '김테코', userId: 'u_amb', court: '2코트', date: '2026-12-28', time1: '09 ~ 10', time2: '선택안함', fallbackPolicy: 'SAME_TIME_OTHER_COURT' };
+
+    // Case A: 502 + CONFIRMED -> 1 POST total, recovered cleanly without blind retry
+    let sendsA = 0;
+    let verifiesA = 0;
+    const caseA = loadToolHtmlContext(
+        { aurora_accounts: JSON.stringify([task]), aurora_retry_count: '4' },
+        {
+            sendReservationNative: (reqId) => {
+                sendsA += 1;
+                setImmediate(() => caseA.ctx.onSendReservationResult(reqId, false, 502, 'HTTP 502', sendsA, 4, 200, false, false, false, false, true));
+            },
+            verifyBookingOnServerNative: (reqId) => {
+                verifiesA += 1;
+                setImmediate(() => caseA.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'CONFIRMED', confirmedOnServer: true, matchedSummary: '2026-12-28 2코트 09~10' })));
+            }
+        }
+    );
+    await caseA.ctx.executeBatch([task], { forceJsLoop: true, skipAutoDetect: true });
+    const repA = JSON.parse(caseA.storageMap.get('aurora_last_report_data'));
+    assert.equal(sendsA, 1);
+    assert.equal(verifiesA, 1);
+    assert.equal(repA.successCount, 1);
+    assert.equal(repA.recoveredCount, 1);
+    assert.equal(repA.items[0].serverVerified, 'RECOVERED');
+
+    // Case B: Ambiguous outcome + UNVERIFIED -> halts after 1 POST instead of blindly retrying
+    let sendsB = 0;
+    const caseB = loadToolHtmlContext(
+        { aurora_accounts: JSON.stringify([task]), aurora_retry_count: '4' },
+        {
+            sendReservationNative: (reqId) => {
+                sendsB += 1;
+                setImmediate(() => caseB.ctx.onSendReservationResult(reqId, false, -1, 'SocketTimeoutException', sendsB, 4, 8000, false, false, false, false, true));
+            },
+            verifyBookingOnServerNative: (reqId) => {
+                setImmediate(() => caseB.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'UNVERIFIED', confirmedOnServer: false, message: '서버 연결 시간 초과' })));
+            }
+        }
+    );
+    await caseB.ctx.executeBatch([task], { forceJsLoop: true, skipAutoDetect: true });
+    const repB = JSON.parse(caseB.storageMap.get('aurora_last_report_data'));
+    assert.equal(sendsB, 1);
+    assert.equal(repB.successCount, 0);
+    assert.equal(repB.items[0].serverVerified, 'UNVERIFIED');
+    assert.match(repB.items[0].responseMsg, /중복 방지/);
+
+    // Case C: Ambiguous outcome + UNCONFIRMED -> safely retries and confirms on attempt 2
+    let sendsC = 0;
+    let verifiedC = 0;
+    const caseC = loadToolHtmlContext(
+        { aurora_accounts: JSON.stringify([task]), aurora_retry_count: '3' },
+        {
+            sendReservationNative: (reqId) => {
+                sendsC += 1;
+                setImmediate(() => {
+                    if (sendsC === 1) {
+                        caseC.ctx.onSendReservationResult(reqId, false, 503, 'HTTP 503', 1, 3, 50, false, false, false, false, true);
+                    } else {
+                        caseC.ctx.onSendReservationResult(reqId, true, 200, '예약 신청 완료', 2, 3, 35, false, false, false, false, false);
+                    }
+                });
+            },
+            verifyBookingOnServerNative: (reqId) => {
+                verifiedC += 1;
+                setImmediate(() => {
+                    if (verifiedC === 1) {
+                        caseC.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'UNCONFIRMED', confirmedOnServer: false, message: '미등재' }));
+                    } else {
+                        caseC.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'CONFIRMED', confirmedOnServer: true, matchedSummary: '2026-12-28 2코트 09~10' }));
+                    }
+                });
+            }
+        }
+    );
+    const keepAlive = setInterval(() => {}, 25);
+    try {
+        await caseC.ctx.executeBatch([task], { forceJsLoop: true, skipAutoDetect: true });
+    } finally {
+        clearInterval(keepAlive);
+    }
+    const repC = JSON.parse(caseC.storageMap.get('aurora_last_report_data'));
+    assert.equal(sendsC, 2);
+    assert.equal(repC.successCount, 1);
+    assert.equal(repC.confirmedCount, 1);
+    assert.equal(repC.items[0].serverVerified, 'CONFIRMED');
+});
+
+test('Live rescheduling via quickStepTime, onTimeInputChange, and onServerPingResult updates armed schedule & skew clamp', () => {
+    const scheduledPayloads = [];
+    const { ctx, elementsById, storageMap } = loadToolHtmlContext(
+        {
+            aurora_accounts: JSON.stringify([{ accountId: 'acc1', name: '김테코', userId: 'u1', court: '1코트', date: '2026-12-29', time1: '09 ~ 10', hasSession: true, enabled: true }]),
+            aurora_registered_accounts: JSON.stringify([{ id: 'acc1', name: '김테코', userId: 'u1', hasSession: true }]),
+            aurora_bg_enabled: 'true'
+        },
+        {
+            getServerEndpointsNative: () => JSON.stringify({
+                baseUrl: 'https://dbgta.or.kr',
+                saveUrl: 'https://dbgta.or.kr/m/sub01_07_01_save.php',
+                scheduleUrl: 'https://dbgta.or.kr/m/sub01_07_01.html',
+                autoDetect: false,
+                clockSkewMs: 1200,
+                clockSyncEnabled: true
+            }),
+            scheduleReservationNative: (...args) => { scheduledPayloads.push(args); return true; }
+        }
+    );
+
+    const plus90s = new Date(Date.now() + 90_000);
+    const ts1 = [plus90s.getHours(), plus90s.getMinutes(), plus90s.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    elementsById.get('targetTime').value = ts1;
+    ctx.toggleTimerReservation();
+    assert.equal(scheduledPayloads.length, 1);
+    const firstTs = scheduledPayloads[0][0];
+
+    // Step +10s while armed -> re-schedules native alarm immediately
+    ctx.quickStepTime(10);
+    assert.equal(scheduledPayloads.length, 2);
+    const steppedTs = scheduledPayloads[1][0];
+    assert.ok(Math.abs((steppedTs - firstTs) - 10_000) <= 500, `Expected +10s shift, got ${steppedTs - firstTs}`);
+    assert.equal(Number(storageMap.get('aurora_scheduled_target_time')), steppedTs);
+
+    // Ping update with -800ms skew (delta from +1200ms is -2000ms skew -> +2000ms target shift) re-aligns armed schedule
+    ctx.onServerPingResult(JSON.stringify({
+        success: true,
+        baseUrl: 'https://dbgta.or.kr',
+        statusCode: 200,
+        latencyMs: 30,
+        serverDateEpochMs: Date.now() - 800,
+        clockSkewMs: -800,
+        clockUncertaintyMs: 50
+    }));
+    assert.equal(scheduledPayloads.length, 3);
+    assert.ok(Math.abs((scheduledPayloads[2][0] - steppedTs) - 2000) <= 50, `Expected +2000ms skew re-alignment, got ${scheduledPayloads[2][0] - steppedTs}`);
+
+    // Boundary check: positive skew making adjustedTargetMs <= Date.now() clamps near now (+50ms) rather than reverting +skew ms late
+    const soonDate = new Date(Date.now() + 300);
+    const nearStr = [soonDate.getHours(), soonDate.getMinutes(), soonDate.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    vm.runInContext('serverConfig.clockSkewMs = 5000; serverConfig.clockSyncEnabled = true;', ctx);
+    const calcFn = vm.runInContext('computeRawAndAdjustedScheduleTimes', ctx);
+    const boundaryCalc = calcFn(nearStr);
+    assert.ok(boundaryCalc.adjustedTargetMs <= boundaryCalc.rawTargetMs, 'Adjusted boundary must not regress past rawTargetMs when positive skew applies');
+    assert.ok(boundaryCalc.adjustedTargetMs > Date.now() - 50);
+});
+
+test('Cancel sync, post-exec auth recovery, native execution lock, and persistent RunCenter history across reload', async () => {
+    const initialReg = [{ id: 'acc_sync', name: '김동기', userId: 'usync', hasSession: true, sessionStatus: 'EXPIRED' }];
+    const initialTasks = [{ id: 'task_sync', accountId: 'acc_sync', name: '새이름작업', userId: 'usync', court: '1코트', date: '2026-12-30', time1: '09 ~ 10', time2: '선택안함', hasSession: true, enabled: true }];
+    const preBookings = [{ date: '2026-12-30', court: '1코트', time: '09 ~ 10', status: '예약중', deleteUrl: '/m/sub01_07_02_del.php?idx=91' }];
+
+    const canceledUrls = [];
+    let fetchCalls = 0;
+    let firstCtx;
+    const { ctx, storageMap } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify(initialReg),
+            aurora_accounts: JSON.stringify(initialTasks),
+            aurora_live_session_status: JSON.stringify({ acc_sync: 'EXPIRED', usync: 'EXPIRED' }),
+            aurora_resv_cache_ver: 'v7.3_clean',
+            aurora_realtime_reservations: JSON.stringify({ acc_sync: preBookings, 김동기: preBookings }),
+            teco_run_history_v1: JSON.stringify([{
+                id: 'run_interrupted',
+                started: Date.now() - 5000,
+                ended: null,
+                mode: '중단된 실행',
+                items: [{ accountId: 'acc_sync', name: '김동기', status: 'running', phase: 'attempt' }]
+            }])
+        },
+        {
+            isAnyExecutionActiveNative: () => false,
+            cancelReservationNative: (accId, delUrl) => {
+                canceledUrls.push(delUrl);
+                setImmediate(() => firstCtx.onCancelResult(accId, true, '취소 완료'));
+            },
+            fetchReservationsNative: () => { fetchCalls += 1; }
+        }
+    );
+    firstCtx = ctx;
+
+    // 1. Interrupted run loaded from localStorage is safely closed as 'stopped'
+    const loadedSnap = ctx.window.tecoRunById('run_interrupted');
+    assert.equal(loadedSnap.phase, 'stopped');
+    assert.equal(loadedSnap.items[0].status, 'canceled');
+
+    // 2. Post-execution COMPLETED status recovers EXPIRED session -> VALID
+    ctx.syncPostExecutionAccountStates([{ accountId: 'acc_sync', userId: 'usync', status: 'COMPLETED', responseMsg: '확정' }]);
+    assert.equal(JSON.parse(storageMap.get('aurora_live_session_status')).acc_sync, 'VALID');
+
+    // 3. Optimistic cancel removes booking immediately on onCancelResult
+    const cancelProm = ctx.cancelReservation('/m/sub01_07_02_del.php?idx=91', 0, '2026-12-30', '1코트');
+    await new Promise(r => setTimeout(r, 15));
+    ctx.resolveConfirmModal(true);
+    await cancelProm;
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(canceledUrls.length, 1);
+    const storeAfter = JSON.parse(storageMap.get('aurora_realtime_reservations'));
+    assert.equal((storeAfter.acc_sync || []).length, 0);
+    assert.ok(fetchCalls >= 1);
+
+    // 4. rcRecordCompletedReport persists report + accountId across simulated restart and rcRetryRunFailed resolves task by accountId even after rename
+    ctx.window.rcRecordCompletedReport({
+        retryCount: 2,
+        cancelled: false,
+        items: [{ accountId: 'acc_sync', userId: 'usync', name: '옛이름', court: '1코트', date: '2026-12-30', time1: '09 ~ 10', status: 'FAILED', responseMsg: '시간 종료' }]
+    }, '백그라운드 실행');
+    const persistedHist = JSON.parse(storageMap.get('teco_run_history_v1'));
+    assert.equal(persistedHist[0].items[0].accountId, 'acc_sync');
+
+    let retriedInReloaded = false;
+    const { ctx: reloaded } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: storageMap.get('aurora_registered_accounts'),
+            aurora_accounts: storageMap.get('aurora_accounts'),
+            teco_run_history_v1: storageMap.get('teco_run_history_v1')
+        },
+        {
+            isAnyExecutionActiveNative: () => false,
+            sendReservationNative: () => { retriedInReloaded = true; }
+        }
+    );
+    const restoredRun = reloaded.window.tecoRunById(persistedHist[0].id);
+    assert.ok(restoredRun, 'Run history must survive app restart via localStorage');
+    const retryProm = reloaded.window.rcRetryRunFailed(persistedHist[0].id);
+    await new Promise(r => setTimeout(r, 15));
+    reloaded.resolveConfirmModal(true);
+    await retryProm;
+    assert.equal(retriedInReloaded, true, 'rcRetryRunFailed should resolve task by accountId after reload');
+
+    // 5. Native execution lock blocks UI launch & busyConflict stops swarm launch cleanly
+    const locked = loadToolHtmlContext(
+        { aurora_accounts: JSON.stringify(initialTasks) },
+        { isAnyExecutionActiveNative: () => true }
+    );
+    assert.equal(locked.ctx.window.isExecutionBusy(), true);
+});
+
+
+
+
+
+

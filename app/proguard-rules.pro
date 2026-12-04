@@ -8,4 +8,8 @@
 -keep class com.aurora.reservation.AgentSwarmConfig { *; }
 -keep class com.aurora.reservation.AgentWorkerSnapshot { *; }
 -keep class com.aurora.reservation.AgentSwarmSnapshot { *; }
+-keep class com.aurora.reservation.AppUpdateConfig { *; }
+-keep class com.aurora.reservation.AppUpdateManifest { *; }
+-keep class com.aurora.reservation.AppUpdateCheckResult { *; }
+-keep class com.aurora.reservation.AppUpdateProgress { *; }
 -keepattributes *Annotation*

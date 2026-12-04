@@ -25,7 +25,10 @@ class StellaAlarmReceiver : BroadcastReceiver() {
                     dispatchServiceAction(context, StellaReservationService.ACTION_PREWARM_BATCH)
                 }
                 Intent.ACTION_BOOT_COMPLETED -> {
-                    StellaReservationService.restoreScheduleOnBoot(context)
+                    StellaReservationService.restoreScheduleOnBoot(context, fromBootBroadcast = true)
+                }
+                Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                    StellaReservationService.restoreScheduleOnBoot(context, fromBootBroadcast = false)
                 }
             }
         } finally {
@@ -42,10 +45,12 @@ class StellaAlarmReceiver : BroadcastReceiver() {
         val serviceIntent = Intent(context, StellaReservationService::class.java).apply {
             action = serviceAction
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(serviceIntent)
-        } else {
-            context.startService(serviceIntent)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
         }
     }
 

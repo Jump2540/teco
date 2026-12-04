@@ -89,5 +89,43 @@ class ServerEndpointConfigAndDetectorTest {
 
         val outlierSkewCfg = enabledCfg.copy(clockSkewMs = 120_000L)
         assertEquals(10_000_000L, outlierSkewCfg.adjustTargetForClockSkew(10_000_000L))
+
+        // Inverse recovery aligns symmetrically with MIN_APPLY_SKEW_MS..MAX_APPLY_SKEW_MS
+        val adjusted = enabledCfg.adjustTargetForClockSkew(10_000_000L)
+        assertEquals(10_000_000L, enabledCfg.estimateRawTargetFromAdjusted(adjusted))
+        assertEquals(10_000_000L, tinySkewCfg.estimateRawTargetFromAdjusted(10_000_000L))
+        assertEquals(10_000_000L, outlierSkewCfg.estimateRawTargetFromAdjusted(10_000_000L))
+        assertEquals(10_000_000L, disabledCfg.estimateRawTargetFromAdjusted(10_000_000L))
+    }
+
+    @Test
+    fun `detector skips earlier login and search forms to select schedule frm save endpoint`() {
+        LocalTestHttpServer().use { server ->
+            val euc = Charset.forName("EUC-KR")
+            server.route("/m/sub01_07_01.html") {
+                val html = """
+                    <html><head><meta charset="euc-kr"></head>
+                    <body>
+                      <form name="searchFrm" action="/m/search.php" method="get"></form>
+                      <form name="loginFrm" action="/m/login_check.php" method="post"></form>
+                      <form name="frm" action="./sub01_88_save.php" method="post"></form>
+                    </body></html>
+                """.trimIndent().toByteArray(euc)
+                LocalTestHttpServer.TestResponse(
+                    statusCode = 200,
+                    headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
+                    body = html
+                )
+            }
+            server.route("/m/sub01_88_save.php") {
+                LocalTestHttpServer.TestResponse(statusCode = 200, body = "OK".toByteArray())
+            }
+            server.start()
+
+            val detector = ServerEndpointDetector(allowLoopbackHttp = true)
+            val result = detector.detect("http://127.0.0.1:${server.port}")
+            assertTrue(result.success)
+            assertEquals("http://127.0.0.1:${server.port}/m/sub01_88_save.php", result.saveUrl)
+        }
     }
 }

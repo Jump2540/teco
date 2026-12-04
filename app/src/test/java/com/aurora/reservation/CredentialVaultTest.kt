@@ -114,4 +114,50 @@ class CredentialVaultTest {
         assertFalse(status.hasPassword)
         assertEquals("php••••56", status.maskedSession)
     }
+
+    @Test
+    fun `normalizes modal prefixes, self-heals legacy modal keys, and prefers task accountId on migration`() {
+        val store = MemoryVaultStore()
+        val vault = CredentialVault(store, JvmAesGcmCipher())
+
+        // Simulate saving from modal prefix directly as legacy build did
+        vault.saveCredentials(
+            accountId = "account_modal:acc_user1",
+            userPw = "pw_secret",
+            phpsessid = "php_modal_999",
+            uniqid = "uniq_modal_999",
+            userId = "hong_id"
+        )
+        // Looking up canonical key heals and retrieves cookies cleanly
+        val healed = vault.getCredentials("acc_user1")
+        assertNotNull(healed)
+        assertEquals("php_modal_999", healed!!.phpsessid)
+        assertEquals("uniq_modal_999", healed.uniqid)
+        assertEquals("hong_id", healed.userId)
+        assertTrue(vault.getStatus("modal:acc_user1").hasSession)
+
+        // Task migration prefers accountId over task.id so secrets attach to the account key
+        val rawTasksWithTaskId = """
+            [{"id":"task_99","accountId":"acc_target","userId":"kim","userPw":"p123","phpsessid":"p_task","uniqid":"u_task"}]
+        """.trimIndent()
+        val scrubbed = vault.migrateAndScrubAccountsJson(rawTasksWithTaskId)
+        assertFalse(scrubbed.contains("p_task"))
+        assertEquals("p_task", vault.getCredentials("acc_target")!!.phpsessid)
+        assertEquals("acc_target", JSONArray(scrubbed).getJSONObject(0).getString("accountId"))
+    }
+
+    @Test
+    fun `corrupted decrypt payload degrades cleanly to null while valid encryption saves`() {
+        val store = MemoryVaultStore()
+        val inner = JvmAesGcmCipher()
+        store.putString("cred_acc_corrupt", "v1:not_valid_base64_payload!!!")
+        val vault = CredentialVault(store, inner)
+
+        assertEquals(false, vault.getStatus("acc_corrupt").hasPassword)
+        vault.saveCredentials("acc_recover", "pw_ok", "php_ok", "u_ok", userId = "uid_ok")
+        val saved = vault.getCredentials("acc_recover")
+        assertNotNull(saved)
+        assertEquals("pw_ok", saved!!.userPw)
+        assertEquals("php_ok", saved.phpsessid)
+    }
 }

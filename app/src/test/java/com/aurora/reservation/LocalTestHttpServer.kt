@@ -26,7 +26,9 @@ class LocalTestHttpServer : Closeable {
     data class TestResponse(
         val statusCode: Int = 200,
         val headers: Map<String, List<String>> = emptyMap(),
-        val body: ByteArray = ByteArray(0)
+        val body: ByteArray = ByteArray(0),
+        val delayMs: Long = 0L,
+        val closeWithoutResponse: Boolean = false
     )
 
     private val serverSocket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -99,6 +101,18 @@ class LocalTestHttpServer : Closeable {
             val handler = handlers[path]
             val resp = handler?.invoke(TestRequest(method, path, reqHeaders, bodyBytes))
                 ?: TestResponse(statusCode = 404, body = "Not Found".toByteArray())
+
+            if (resp.delayMs > 0L) {
+                try {
+                    Thread.sleep(resp.delayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+            if (resp.closeWithoutResponse) {
+                return
+            }
 
             val out = sock.getOutputStream()
             val headerOut = StringBuilder()

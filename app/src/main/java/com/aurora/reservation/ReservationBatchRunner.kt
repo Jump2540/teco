@@ -130,17 +130,18 @@ class ReservationBatchRunner(
         )
 
         /**
-         * Builds prioritized fallback (court, time1, time2) candidates from live open slots on dbgta.or.kr.
+         * Builds prioritized fallback (court, time1, time2) candidates from user-defined
+         * [customFallbacks] first, then live open slots on dbgta.or.kr according to [fallbackPolicy].
          */
         fun buildFallbackCandidates(
             requestedCourt: String,
             requestedTime1: String,
             requestedTime2: String,
-            availability: AvailableSlotsResult,
+            availability: AvailableSlotsResult?,
             fallbackPolicy: String,
-            triedSlotKeys: Set<String> = emptySet()
+            triedSlotKeys: Set<String> = emptySet(),
+            customFallbacks: List<FallbackCandidate> = emptyList()
         ): List<FallbackCandidate> {
-            if (fallbackPolicy == FALLBACK_NONE) return emptyList()
             val normReqCourt = "${DbgtaHttpClient.normalizeCourtNumber(requestedCourt)}코트"
             val normT1 = DbgtaHttpClient.normalizeSlotRange(requestedTime1)
             val hasT2 = requestedTime2.isNotBlank() && requestedTime2 != "선택안함"
@@ -155,6 +156,33 @@ class ReservationBatchRunner(
                 if (!triedSlotKeys.contains(key) && seenKeys.add(key)) {
                     out.add(cand)
                 }
+            }
+
+            // 0. User-configured priority fallback candidates (2순위, 3순위, 4순위...)
+            customFallbacks.forEachIndexed { idx, cf ->
+                val cfCourtNum = DbgtaHttpClient.normalizeCourtNumber(cf.court)
+                val cfCourt = "${cfCourtNum}코트"
+                val cfT1 = DbgtaHttpClient.normalizeSlotRange(cf.time1)
+                val cfHasT2 = cf.time2.isNotBlank() && cf.time2 != "선택안함"
+                val cfT2 = if (cfHasT2) DbgtaHttpClient.normalizeSlotRange(cf.time2) else "선택안함"
+                if (cfT1.isBlank()) return@forEachIndexed
+                // 4-court 07~09 slots are permanently closed/disabled by dbgta.or.kr site rules
+                if (cfCourtNum == "4" && (cfT1 == "07 ~ 08" || cfT1 == "08 ~ 09" || cfT2 == "07 ~ 08" || cfT2 == "08 ~ 09")) {
+                    return@forEachIndexed
+                }
+
+                // Skip only when live availability explicitly proves the date is OPEN and the slot is full
+                if (availability != null && availability.success && availability.dateStatus == "OPEN") {
+                    val open = availability.availableByCourt[cfCourt]
+                    val slotOpen = open != null && open.contains(cfT1) && (!cfHasT2 || open.contains(cfT2))
+                    if (!slotOpen) return@forEachIndexed
+                }
+                val rankLabel = "${idx + 2}순위 지정 대체($cfCourt $cfT1${if (cfHasT2) ",$cfT2" else ""})"
+                push(cfCourt, cfT1, cfT2, cf.reason.ifBlank { rankLabel })
+            }
+
+            if (fallbackPolicy == FALLBACK_NONE || availability == null || !availability.success || availability.dateStatus != "OPEN") {
+                return out
             }
 
             // 1. Exact requested slot(s) on other available courts

@@ -1,0 +1,197 @@
+name: Release APK & Central Update Manifest
+
+on:
+  push:
+    tags:
+      - 'v*.*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: '배포 버전 이름 (예: 1.2)'
+        required: true
+        type: string
+      version_code:
+        description: '빌드 번호 (비워두면 자동 증가: 100 + run_number)'
+        required: false
+        type: string
+      release_notes:
+        description: '릴리스 노트 (사용자에게 표시될 변경 내역)'
+        required: false
+        default: '안정성 및 기능 개선 업데이트입니다.'
+        type: string
+      mandatory:
+        description: '건너뛰기 불가 필수 업데이트 여부'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version metadata
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="v${{ github.event.inputs.version_name }}"
+            RAW_TAG="${RAW_TAG#vv}"
+            RAW_TAG="v${RAW_TAG#v}"
+            VER_NAME="${RAW_TAG#v}"
+            VER_CODE="${{ github.event.inputs.version_code }}"
+            NOTES="${{ github.event.inputs.release_notes }}"
+            MANDATORY="${{ github.event.inputs.mandatory }}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+            VER_NAME="${RAW_TAG#v}"
+            VER_NAME="${VER_NAME#V}"
+            VER_NAME="${VER_NAME%%+*}"
+            VER_CODE=""
+            if [[ "$RAW_TAG" == *"+"* ]]; then
+              VER_CODE="${RAW_TAG##*+}"
+            fi
+            NOTES="TECO ${RAW_TAG} 중앙 자동 배포 릴리스입니다."
+            MANDATORY="false"
+          fi
+          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -le 0 ]; then
+            VER_CODE=$((100 + GITHUB_RUN_NUMBER))
+          fi
+          echo "tag_name=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "mandatory=${MANDATORY}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF_NOTES"
+            printf '%s\n' "$NOTES"
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run frontend unit tests
+        run: node --test tests/tool_frontend.test.mjs
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android SDK 35 components
+        run: |
+          SDK_MGR="$(command -v sdkmanager || ls "${ANDROID_HOME}/cmdline-tools"/*/bin/sdkmanager | sort -V | tail -n 1)"
+          yes | "$SDK_MGR" --licenses >/dev/null || true
+          "$SDK_MGR" "platform-tools" "platforms;android-35" "build-tools;35.0.1"
+
+      - name: Configure persistent release keystore (if secret present)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.TECO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.TECO_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.TECO_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.TECO_KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] || [ -n "$KEYSTORE_PASS" ] || [ -n "$KEY_ALIAS" ] || [ -n "$KEY_PASS" ]; then
+            missing=""
+            [ -z "$KEYSTORE_B64" ] && missing="$missing TECO_KEYSTORE_BASE64"
+            [ -z "$KEYSTORE_PASS" ] && missing="$missing TECO_KEYSTORE_PASS"
+            [ -z "$KEY_ALIAS" ] && missing="$missing TECO_KEY_ALIAS"
+            [ -z "$KEY_PASS" ] && missing="$missing TECO_KEY_PASS"
+            if [ -n "$missing" ]; then
+              echo "::error::일부 릴리스 서명 시크릿만 설정되어 있습니다. 누락된 시크릿:$missing"
+              exit 1
+            fi
+            if ! echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/teco-release.keystore"; then
+              echo "::error::TECO_KEYSTORE_BASE64 디코딩에 실패했습니다."
+              exit 1
+            fi
+            if [ ! -s "${RUNNER_TEMP}/teco-release.keystore" ]; then
+              echo "::error::디코딩된 릴리스 키스토어 파일이 비어 있습니다."
+              exit 1
+            fi
+            echo "TECO_KEYSTORE_PATH=${RUNNER_TEMP}/teco-release.keystore" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::TECO_KEYSTORE_BASE64 시크릿이 설정되지 않아 기본 디버그 키로 서명합니다. 설치된 앱의 원활한 덮어쓰기 업데이트를 위해 고정 릴리스 키스토어 시크릿 등록을 권장합니다."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Kotlin unit tests, Lint, and build signed Release APK
+        env:
+          TECO_KEYSTORE_PASS: ${{ secrets.TECO_KEYSTORE_PASS }}
+          TECO_KEY_ALIAS: ${{ secrets.TECO_KEY_ALIAS }}
+          TECO_KEY_PASS: ${{ secrets.TECO_KEY_PASS }}
+        run: |
+          ./gradlew -Dorg.gradle.java.home="${{ env.JAVA_HOME }}" \
+            -PtecoVersionCode="${{ steps.ver.outputs.version_code }}" \
+            -PtecoVersionName="${{ steps.ver.outputs.version_name }}" \
+            testDebugUnitTest lintDebug assembleRelease --no-daemon --console=plain
+
+      - name: Prepare release APK and version.json manifest
+        shell: bash
+        env:
+          VER_CODE: ${{ steps.ver.outputs.version_code }}
+          VER_NAME: ${{ steps.ver.outputs.version_name }}
+          APK_URL: https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag_name }}/teco-v${{ steps.ver.outputs.version_name }}-release.apk
+          NOTES: ${{ steps.ver.outputs.notes }}
+          MANDATORY: ${{ steps.ver.outputs.mandatory }}
+        run: |
+          mkdir -p release_out
+          APK_ASSET="teco-v${VER_NAME}-release.apk"
+          cp "app/build/outputs/apk/release/app-release.apk" "release_out/${APK_ASSET}"
+          export REAL_SHA="$(sha256sum "release_out/${APK_ASSET}" | awk '{print $1}')"
+          export REAL_SIZE="$(stat -c%s "release_out/${APK_ASSET}")"
+          export REAL_PUB="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          APKSIGNER="$(ls "${ANDROID_HOME}/build-tools"/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          REAL_CERT_SHA256=""
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            REAL_CERT_SHA256="$("$APKSIGNER" verify --print-certs "release_out/${APK_ASSET}" 2>/dev/null | grep -m1 'SHA-256 digest:' | awk -F': ' '{print $2}' | tr -d '[:space:]')"
+          fi
+          export REAL_CERT_SHA256
+          echo "APK SHA-256: $REAL_SHA"
+          echo "Signing Cert SHA-256: ${REAL_CERT_SHA256:-unavailable}"
+          node -e '
+            const fs = require("fs");
+            const manifest = {
+              versionCode: Number(process.env.VER_CODE),
+              versionName: process.env.VER_NAME,
+              apkUrl: process.env.APK_URL,
+              sha256: process.env.REAL_SHA,
+              fileSizeBytes: Number(process.env.REAL_SIZE),
+              releaseNotes: process.env.NOTES || "",
+              publishedAt: process.env.REAL_PUB,
+              mandatory: process.env.MANDATORY === "true",
+              ...(process.env.REAL_CERT_SHA256 ? { apkSignerSha256: process.env.REAL_CERT_SHA256 } : {})
+            };
+            fs.writeFileSync("release_out/version.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+          {
+            echo "### TECO v${VER_NAME} (${VER_CODE})"
+            echo "- Signing mode: \`${{ steps.signing.outputs.signed }}\`"
+            echo "- APK SHA-256: \`${REAL_SHA}\`"
+            echo "- Signing Cert SHA-256: \`${REAL_CERT_SHA256:-unavailable}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag_name }}
+          name: "TECO v${{ steps.ver.outputs.version_name }}"
+          body: ${{ steps.ver.outputs.notes }}
+          files: |
+            release_out/teco-v${{ steps.ver.outputs.version_name }}-release.apk
+            release_out/version.json

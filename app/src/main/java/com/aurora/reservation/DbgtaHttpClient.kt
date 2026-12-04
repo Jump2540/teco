@@ -21,13 +21,15 @@ data class FetchResult(
     val success: Boolean,
     val statusCode: Int,
     val html: String = "",
-    val message: String = ""
+    val message: String = "",
+    val isSessionExpired: Boolean = false
 )
 
 data class CancelResult(
     val success: Boolean,
     val statusCode: Int,
-    val message: String = ""
+    val message: String = "",
+    val isSessionExpired: Boolean = false
 )
 
 data class ReservationSendResult(
@@ -38,7 +40,8 @@ data class ReservationSendResult(
     val latencyMs: Long = 0L,
     val isSlotUnavailable: Boolean = false,
     val isEarlyWindow: Boolean = false,
-    val isPermanentReject: Boolean = false
+    val isPermanentReject: Boolean = false,
+    val isAmbiguousOutcome: Boolean = false
 )
 
 data class PingResult(
@@ -93,7 +96,10 @@ data class BookingVerificationResult(
     val fetchLatencyMs: Long,
     val matchedSummary: String,
     val rawRowsCount: Int,
-    val message: String
+    val message: String,
+    val matchedSlotsCount: Int = 0,
+    val requestedSlotsCount: Int = 0,
+    val partialMatch: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("status", status)
@@ -102,6 +108,9 @@ data class BookingVerificationResult(
         put("matchedSummary", matchedSummary)
         put("rawRowsCount", rawRowsCount)
         put("message", message)
+        put("matchedSlotsCount", matchedSlotsCount)
+        put("requestedSlotsCount", requestedSlotsCount)
+        put("partialMatch", partialMatch)
     }
 }
 
@@ -109,7 +118,8 @@ data class ParsedReservationRow(
     val date: String,
     val rowText: String,
     val courtTimes: Map<String, List<String>>,
-    val hasCancelLink: Boolean
+    val hasCancelLink: Boolean,
+    val isCancelled: Boolean = false
 )
 
 /**
@@ -117,11 +127,14 @@ data class ParsedReservationRow(
  * ServerEndpointConfig and HttpCharsetDecoder instead of hardcoded URLs/charsets.
  */
 class DbgtaHttpClient(
-    private val allowLoopbackHttp: Boolean = false
+    private val allowLoopbackHttp: Boolean = false,
+    private val connectTimeoutMs: Int = 8000,
+    private val readTimeoutMs: Int = 8000
 ) {
 
     fun login(endpoints: ServerEndpointConfig, userId: String, userPw: String): LoginResult {
-        if (userId.isBlank() || userPw.isBlank()) {
+        val cleanId = userId.trim()
+        if (cleanId.isBlank() || userPw.isBlank()) {
             return LoginResult(false, message = "아이디와 비밀번호가 필요합니다.")
         }
         return try {
@@ -146,7 +159,7 @@ class DbgtaHttpClient(
                     setRequestProperty("Cookie", buildCookieHeader(php, uniq))
                 }
             }
-            val encodedId = URLEncoder.encode(userId, "EUC-KR")
+            val encodedId = URLEncoder.encode(cleanId, "EUC-KR")
             val encodedPw = URLEncoder.encode(userPw, "EUC-KR")
             val formBody = "id=$encodedId&passwd=$encodedPw&prev="
             OutputStreamWriter(postConn.outputStream, HttpCharsetDecoder.LEGACY_KOREAN_CHARSET).use {
@@ -162,34 +175,26 @@ class DbgtaHttpClient(
             val postBody = readResponseBody(postConn, postCode)
             postConn.disconnect()
 
+            val postAlert = extractJsAlert(postBody)
             if (postBody.contains("일치하지") ||
-                postBody.contains("alert(") && postBody.contains("비밀번호") ||
+                (postBody.contains("alert(") && (postBody.contains("비밀번호") || postBody.contains("아이디") || postBody.contains("회원"))) ||
                 postBody.contains("history.go(-1)") ||
                 postBody.contains("history.back")
             ) {
-                return LoginResult(false, message = "회원 정보가 일치하지 않습니다. (아이디/비밀번호 확인)")
+                return LoginResult(
+                    false,
+                    message = postAlert ?: "회원 정보가 일치하지 않습니다. (아이디/비밀번호 확인)"
+                )
             }
 
-            val verifyConn = openConnection(endpoints.indexPageUrl(), "GET").apply {
-                instanceFollowRedirects = true
-                setRequestProperty("Referer", endpoints.loginPageUrl())
-                if (php.isNotEmpty() || uniq.isNotEmpty()) {
-                    setRequestProperty("Cookie", buildCookieHeader(php, uniq))
-                }
+            val loggedIn = php.isNotEmpty() && checkSessionActive(endpoints, php, uniq) { extraPhp, extraUniq ->
+                if (extraPhp.isNotEmpty()) php = extraPhp
+                if (extraUniq.isNotEmpty()) uniq = extraUniq
             }
-            val verifyCode = verifyConn.responseCode
-            extractCookies(verifyConn.headerFields, php, uniq).let {
-                php = it.first
-                uniq = it.second
-            }
-            val verifyBody = readResponseBody(verifyConn, verifyCode)
-            verifyConn.disconnect()
-
-            val loggedIn = verifyBody.contains("logout.php") || verifyBody.contains("uniq_id=")
             if (loggedIn && php.isNotEmpty()) {
                 LoginResult(true, php, uniq, "로그인 성공")
             } else {
-                LoginResult(false, message = "로그인 실패: 세션을 확인할 수 없습니다.")
+                LoginResult(false, message = postAlert ?: "로그인 실패: 세션을 확인할 수 없습니다.")
             }
         } catch (e: Exception) {
             LoginResult(false, message = e.message ?: "네트워크 연결 오류")
@@ -223,6 +228,9 @@ class DbgtaHttpClient(
                     if (loc.isNullOrBlank()) {
                         return FetchResult(false, code, message = "리다이렉트 경로가 비어 있습니다.")
                     }
+                    if (loc.contains("login", ignoreCase = true)) {
+                        return FetchResult(false, code, message = "세션 만료 (로그인 필요)", isSessionExpired = true)
+                    }
                     currentUrl = endpoints.resolveSameHostPath(loc, requireHttps = !allowLoopbackHttp)
                     hops++
                     continue
@@ -233,6 +241,17 @@ class DbgtaHttpClient(
             }
 
             if (code in 200..299) {
+                val looksRejected = isLoginRequiredHtml(html) ||
+                    html.contains("history.back", ignoreCase = true) ||
+                    html.contains("history.go(-1)", ignoreCase = true)
+                val hasReservationContent = parseReservationRowsFromHtml(html).isNotEmpty() ||
+                    html.contains("예약 내역") ||
+                    html.contains("예약내역") ||
+                    html.contains("등록된 예약") ||
+                    html.contains("조회된 내역")
+                if (looksRejected && !hasReservationContent) {
+                    return FetchResult(false, code, html, extractJsAlert(html) ?: "세션 만료 (로그인 필요)", isSessionExpired = true)
+                }
                 FetchResult(true, code, html, "조회 완료")
             } else {
                 FetchResult(false, code, message = "HTTP $code")
@@ -249,34 +268,176 @@ class DbgtaHttpClient(
         uniqid: String
     ): CancelResult {
         if (phpsessid.isBlank()) {
-            return CancelResult(false, -1, "세션 쿠키(PHPSESSID)가 없습니다.")
+            return CancelResult(false, -1, "세션 쿠키(PHPSESSID)가 없습니다.", isSessionExpired = true)
         }
         return try {
-            val safeTargetUrl = endpoints.resolveSameHostPath(
+            var currentUrl = endpoints.resolveSameHostPath(
                 deleteUrlPath,
                 requireHttps = !allowLoopbackHttp
             )
-            val conn = openConnection(safeTargetUrl, "GET").apply {
-                instanceFollowRedirects = false
-                setRequestProperty("Referer", endpoints.reservationListUrl())
-                setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+            var hops = 0
+            var code: Int
+            var body: String
+
+            while (true) {
+                val conn = openConnection(currentUrl, "GET").apply {
+                    instanceFollowRedirects = false
+                    setRequestProperty("Referer", endpoints.reservationListUrl())
+                    setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+                }
+                code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location") ?: conn.getHeaderField("location") ?: ""
+                    body = readResponseBody(conn, code)
+                    conn.disconnect()
+                    if (loc.contains("login", ignoreCase = true) || isLoginRequiredHtml(body)) {
+                        return CancelResult(false, code, extractJsAlert(body) ?: "세션 만료 (로그인 필요)", isSessionExpired = true)
+                    }
+                    if (loc.isNotBlank() && hops < 2 && body.isBlank()) {
+                        currentUrl = endpoints.resolveSameHostPath(loc, requireHttps = !allowLoopbackHttp)
+                        hops++
+                        continue
+                    }
+                    break
+                }
+                body = readResponseBody(conn, code)
+                conn.disconnect()
+                break
             }
-            val code = conn.responseCode
-            val body = readResponseBody(conn, code)
-            conn.disconnect()
 
             if (code !in 200..399) {
                 return CancelResult(false, code, "HTTP $code")
             }
-            val failureReason = detectServerFailure(body)
-            if (failureReason != null) {
-                CancelResult(false, code, failureReason)
+            if (isLoginRequiredHtml(body)) {
+                return CancelResult(false, code, extractJsAlert(body) ?: "세션 만료 (로그인 필요)", isSessionExpired = true)
+            }
+            val failure = analyzeServerFailure(body)
+            if (failure != null) {
+                CancelResult(false, code, failure.message, isSessionExpired = failure.isSessionExpired)
             } else {
-                CancelResult(true, code, "취소 요청 완료")
+                CancelResult(true, code, extractJsAlert(body) ?: "취소 요청 완료")
             }
         } catch (e: Exception) {
             CancelResult(false, -1, e.message ?: "네트워크 오류")
         }
+    }
+
+    private fun reloginAndSave(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String
+    ): Pair<String, String>? {
+        val canonical = CredentialVault.normalizeAccountId(accountId)
+        val secrets = vault.getCredentials(canonical) ?: return null
+        val loginId = secrets.userId.trim()
+        val loginPw = secrets.userPw
+        if (loginId.isBlank() || loginPw.isBlank()) return null
+        val relogin = login(endpoints, loginId, loginPw)
+        if (!relogin.success) return null
+        vault.saveCredentials(
+            accountId = canonical,
+            userPw = null,
+            phpsessid = relogin.phpsessid,
+            uniqid = relogin.uniqid,
+            userId = loginId
+        )
+        return relogin.phpsessid to relogin.uniqid
+    }
+
+    fun fetchReservationsWithAutoRelogin(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String,
+        fallbackPhp: String = "",
+        fallbackUniq: String = ""
+    ): FetchResult {
+        val canonical = CredentialVault.normalizeAccountId(accountId)
+        val secrets = vault.getCredentials(canonical)
+        var php = secrets?.phpsessid?.ifBlank { null } ?: fallbackPhp
+        var uniq = secrets?.uniqid?.ifBlank { null } ?: fallbackUniq
+        if (php.isBlank()) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical)
+                ?: return FetchResult(false, -1, message = "세션 없음 · 로그인 필요", isSessionExpired = true)
+            php = refreshed.first
+            uniq = refreshed.second
+        }
+        val first = fetchReservations(endpoints, php, uniq)
+        if (!first.success && first.isSessionExpired) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical) ?: return first
+            return fetchReservations(endpoints, refreshed.first, refreshed.second)
+        }
+        return first
+    }
+
+    fun cancelReservationWithAutoRelogin(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String,
+        deleteUrlPath: String,
+        fallbackPhp: String = "",
+        fallbackUniq: String = ""
+    ): CancelResult {
+        val canonical = CredentialVault.normalizeAccountId(accountId)
+        val secrets = vault.getCredentials(canonical)
+        var php = secrets?.phpsessid?.ifBlank { null } ?: fallbackPhp
+        var uniq = secrets?.uniqid?.ifBlank { null } ?: fallbackUniq
+        if (php.isBlank()) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical)
+                ?: return CancelResult(false, -1, "세션 없음 · 로그인 필요", isSessionExpired = true)
+            php = refreshed.first
+            uniq = refreshed.second
+        }
+        val first = cancelReservation(endpoints, deleteUrlPath, php, uniq)
+        if (!first.success && first.isSessionExpired) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical) ?: return first
+            return cancelReservation(endpoints, deleteUrlPath, refreshed.first, refreshed.second)
+        }
+        return first
+    }
+
+    fun verifyBookingOnServerWithAutoRelogin(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String,
+        targetDateStr: String,
+        targetCourt: String,
+        targetTime1: String,
+        targetTime2: String
+    ): BookingVerificationResult {
+        val canonical = CredentialVault.normalizeAccountId(accountId)
+        val secrets = vault.getCredentials(canonical)
+        var php = secrets?.phpsessid.orEmpty()
+        var uniq = secrets?.uniqid.orEmpty()
+        if (php.isBlank()) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical)
+                ?: return BookingVerificationResult("UNVERIFIED", false, 0L, "", 0, "세션 쿠키 없음")
+            php = refreshed.first
+            uniq = refreshed.second
+        }
+        val first = verifyBookingOnServer(endpoints, php, uniq, targetDateStr, targetCourt, targetTime1, targetTime2)
+        if (first.status == "UNVERIFIED" && first.message.contains("세션")) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical) ?: return first
+            return verifyBookingOnServer(endpoints, refreshed.first, refreshed.second, targetDateStr, targetCourt, targetTime1, targetTime2)
+        }
+        return first
+    }
+
+    fun fetchDateSlotAvailabilityWithAutoRelogin(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String,
+        dateStr: String
+    ): AvailableSlotsResult {
+        val canonical = CredentialVault.normalizeAccountId(accountId)
+        val secrets = canonical.takeIf { it.isNotBlank() }?.let { vault.getCredentials(it) }
+        val php = secrets?.phpsessid.orEmpty()
+        val uniq = secrets?.uniqid.orEmpty()
+        val first = fetchDateSlotAvailability(endpoints, dateStr, php, uniq)
+        if (first.dateStatus == "AUTH_REQUIRED" && canonical.isNotBlank()) {
+            val refreshed = reloginAndSave(endpoints, vault, canonical) ?: return first
+            return fetchDateSlotAvailability(endpoints, dateStr, refreshed.first, refreshed.second)
+        }
+        return first
     }
 
     fun sendReservation(
@@ -304,13 +465,14 @@ class DbgtaHttpClient(
                 buildReservationMultipartBody(boundary, courtNumber, dateStr, time1, time2)
             } else {
                 buildReservationPostBody(courtNumber, dateStr, time1, time2)
-                    .toByteArray(StandardCharsets.UTF_8)
+                    .toByteArray(HttpCharsetDecoder.LEGACY_KOREAN_CHARSET)
             }
         } catch (e: Exception) {
             return ReservationSendResult(false, -1, e.message ?: "날짜/시간 형식 오류")
         }
 
         val requestStartedMs = System.currentTimeMillis()
+        var requestBodySent = false
         return try {
             val safeUrl = ServerEndpointConfig.normalizeAndValidateUrl(targetUrl, allowLoopbackHttp)
             val conn = openConnection(safeUrl, "POST").apply {
@@ -325,11 +487,12 @@ class DbgtaHttpClient(
                     if (useMultipart) {
                         "multipart/form-data; boundary=$boundary"
                     } else {
-                        "application/x-www-form-urlencoded; charset=UTF-8"
+                        "application/x-www-form-urlencoded; charset=euc-kr"
                     }
                 )
             }
             conn.outputStream.use {
+                requestBodySent = true
                 it.write(payloadBytes)
                 it.flush()
             }
@@ -345,7 +508,14 @@ class DbgtaHttpClient(
             val elapsedMs = (System.currentTimeMillis() - requestStartedMs).coerceAtLeast(1L)
 
             if (code !in 200..399) {
-                return ReservationSendResult(false, code, "HTTP $code (${elapsedMs}ms)", latencyMs = elapsedMs)
+                val ambiguousHttp = code in 500..599
+                return ReservationSendResult(
+                    isSuccess = false,
+                    statusCode = code,
+                    message = "HTTP $code (${elapsedMs}ms)",
+                    latencyMs = elapsedMs,
+                    isAmbiguousOutcome = ambiguousHttp
+                )
             }
             if (redirectLocation.contains("login", ignoreCase = true) ||
                 body.contains("login_check.php", ignoreCase = true) ||
@@ -383,11 +553,13 @@ class DbgtaHttpClient(
             }
             ReservationSendResult(true, code, okMsg, latencyMs = elapsedMs)
         } catch (e: Exception) {
+            val elapsedMs = (System.currentTimeMillis() - requestStartedMs).coerceAtLeast(1L)
             ReservationSendResult(
                 isSuccess = false,
                 statusCode = -1,
                 message = e.message ?: "네트워크 오류",
-                latencyMs = (System.currentTimeMillis() - requestStartedMs).coerceAtLeast(1L)
+                latencyMs = elapsedMs,
+                isAmbiguousOutcome = requestBodySent
             )
         }
     }
@@ -441,7 +613,7 @@ class DbgtaHttpClient(
             time2 = time2
         )
 
-        if (!firstRes.isSuccess && firstRes.isSessionExpired && allowRelogin && loginId.isNotBlank() && loginPw.isNotBlank() && claimReloginBudget()) {
+        if (!firstRes.isSuccess && firstRes.isSessionExpired && !firstRes.isAmbiguousOutcome && allowRelogin && loginId.isNotBlank() && loginPw.isNotBlank() && claimReloginBudget()) {
             val relogin = login(endpoints, loginId, loginPw)
             if (!relogin.success) {
                 return ReservationSendResult(
@@ -467,7 +639,8 @@ class DbgtaHttpClient(
         return firstRes
     }
 
-    fun warmUpConnection(endpoints: ServerEndpointConfig): PingResult = ping(endpoints)
+    fun warmUpConnection(endpoints: ServerEndpointConfig, timeoutMs: Int = 4500): PingResult =
+        pingSample(endpoints, timeoutMs = timeoutMs.coerceIn(250, 4500))
 
     /**
      * Checks whether the account's PHP session is still active on the server or proactively
@@ -498,7 +671,13 @@ class DbgtaHttpClient(
         if (loginId.isNotBlank() && loginPw.isNotBlank()) {
             val relogin = login(endpoints, loginId, loginPw)
             if (relogin.success) {
-                vault.updateCookies(accountId, relogin.phpsessid, relogin.uniqid)
+                vault.saveCredentials(
+                    accountId = accountId,
+                    userPw = null,
+                    phpsessid = relogin.phpsessid,
+                    uniqid = relogin.uniqid,
+                    userId = loginId
+                )
                 return true
             }
             return false
@@ -510,7 +689,8 @@ class DbgtaHttpClient(
     private fun checkSessionActive(
         endpoints: ServerEndpointConfig,
         phpsessid: String,
-        uniqid: String
+        uniqid: String,
+        onCookiesUpdated: ((String, String) -> Unit)? = null
     ): Boolean {
         return try {
             val safeUrl = ServerEndpointConfig.normalizeAndValidateUrl(endpoints.indexPageUrl(), allowLoopbackHttp)
@@ -522,9 +702,39 @@ class DbgtaHttpClient(
                 setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
             }
             val code = conn.responseCode
+            val (nextPhp, nextUniq) = extractCookies(conn.headerFields, phpsessid, uniqid)
             val body = readResponseBody(conn, code)
             conn.disconnect()
-            code in 200..299 && (body.contains("logout.php") || body.contains("uniq_id="))
+            onCookiesUpdated?.invoke(nextPhp, nextUniq)
+
+            if (code in 200..299 &&
+                (body.contains("logout.php", ignoreCase = true) ||
+                    body.contains("로그아웃") ||
+                    body.contains("uniq_id="))
+            ) {
+                return true
+            }
+
+            // Fallback probe against member-only reservation list (/m/sub01_07_02.html)
+            val resvUrl = ServerEndpointConfig.normalizeAndValidateUrl(endpoints.reservationListUrl(), allowLoopbackHttp)
+            val resvConn = openConnection(resvUrl, "GET").apply {
+                instanceFollowRedirects = false
+                connectTimeout = 4500
+                readTimeout = 4500
+                setRequestProperty("Referer", endpoints.mobileRootUrl())
+                setRequestProperty("Cookie", buildCookieHeader(nextPhp, nextUniq))
+            }
+            val resvCode = resvConn.responseCode
+            val resvLoc = resvConn.getHeaderField("Location") ?: ""
+            val resvBody = readResponseBody(resvConn, resvCode)
+            resvConn.disconnect()
+
+            if (resvCode in 300..399 && resvLoc.contains("login", ignoreCase = true)) {
+                return false
+            }
+            resvCode in 200..299 &&
+                !isLoginRequiredHtml(resvBody) &&
+                !resvBody.contains("history.back", ignoreCase = true)
         } catch (_: Exception) {
             false
         }
@@ -534,15 +744,16 @@ class DbgtaHttpClient(
 
     private fun pingSample(
         endpoints: ServerEndpointConfig,
-        nowProvider: () -> Long = { System.currentTimeMillis() }
+        nowProvider: () -> Long = { System.currentTimeMillis() },
+        timeoutMs: Int = 4500
     ): PingResult {
         val target = endpoints.scheduleUrl
         val started = nowProvider()
         return try {
             val safeUrl = ServerEndpointConfig.normalizeAndValidateUrl(target, allowLoopbackHttp)
             val conn = openConnection(safeUrl, "GET").apply {
-                connectTimeout = 4500
-                readTimeout = 4500
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
                 instanceFollowRedirects = false
             }
             val code = conn.responseCode
@@ -596,7 +807,9 @@ class DbgtaHttpClient(
         nowProvider: () -> Long = { System.currentTimeMillis() }
     ): PingResult {
         val safeMax = maxSamples.coerceIn(1, 12)
-        val first = pingSample(endpoints, nowProvider)
+        val probeTimeout = if (safeMax > 1) 2200 else 4500
+        val budgetStarted = nowProvider()
+        val first = pingSample(endpoints, nowProvider, probeTimeout)
         if (!first.success || first.serverDateEpochMs <= 0L || safeMax == 1) {
             return first
         }
@@ -609,10 +822,11 @@ class DbgtaHttpClient(
         var lastPing = first
 
         for (i in 2..safeMax) {
+            if ((nowProvider() - budgetStarted) >= 12_000L) break
             if (sampleDelayMs > 0L) {
                 runCatching { sleeper(sampleDelayMs) }
             }
-            val sample = pingSample(endpoints, nowProvider)
+            val sample = pingSample(endpoints, nowProvider, probeTimeout)
             lastPing = sample
             if (!sample.success || sample.serverDateEpochMs <= 0L) continue
             latencies.add(sample.latencyMs)
@@ -663,7 +877,9 @@ class DbgtaHttpClient(
      */
     fun fetchDateSlotAvailability(
         endpoints: ServerEndpointConfig,
-        dateStr: String
+        dateStr: String,
+        phpsessid: String = "",
+        uniqid: String = ""
     ): AvailableSlotsResult {
         val started = System.currentTimeMillis()
         val url = buildScheduleReferer(endpoints.scheduleUrl, dateStr).trimEnd('&')
@@ -674,6 +890,9 @@ class DbgtaHttpClient(
                 readTimeout = 5000
                 instanceFollowRedirects = true
                 setRequestProperty("Referer", endpoints.mobileRootUrl())
+                if (phpsessid.isNotBlank()) {
+                    setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+                }
             }
             val code = conn.responseCode
             val html = readResponseBody(conn, code)
@@ -719,24 +938,59 @@ class DbgtaHttpClient(
             return BookingVerificationResult("UNVERIFIED", false, latency, "", 0, fetchRes.message)
         }
         val html = fetchRes.html
-        if (html.contains("로그인 후") || html.contains("login_check.php")) {
+        if (isLoginRequiredHtml(html)) {
             return BookingVerificationResult("UNVERIFIED", false, latency, "", 0, "실조회 세션 만료")
         }
-        if (html.contains("예약 내역이 없습니다") ||
+        val hasEmptyNotice = html.contains("예약 내역이 없습니다") ||
+            html.contains("예약내역이 없습니다") ||
             html.contains("등록된 예약이 없습니다") ||
             html.contains("등록된 예약 내역이 없습니다") ||
             html.contains("조회된 내역이 없습니다")
-        ) {
+        if (hasEmptyNotice) {
             return BookingVerificationResult("UNCONFIRMED", false, latency, "", 0, "예약 목록에 미등재 (예약 내역 없음)")
         }
 
         val rows = parseReservationRowsFromHtml(html)
-        val matched = rows.firstOrNull { row ->
-            matchesBookingRow(row, targetDateStr, targetCourt, targetTime1, targetTime2)
-        }
-        if (matched != null) {
+        val activeRows = rows.filter { !it.isCancelled }
+        val wantedCount = listOf(targetTime1, targetTime2)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "선택안함" }
+            .size
+            .coerceAtLeast(1)
+        val bestMatch = activeRows
+            .map { row -> row to countMatchedRequestedSlots(row, targetDateStr, targetCourt, targetTime1, targetTime2) }
+            .filter { (_, matchedCnt) -> matchedCnt > 0 }
+            .maxByOrNull { (_, matchedCnt) -> matchedCnt }
+        if (bestMatch != null) {
+            val (matched, matchedCnt) = bestMatch
+            val partial = matchedCnt < wantedCount
             val summary = "${matched.date} · ${matched.rowText}".take(120)
-            return BookingVerificationResult("CONFIRMED", true, latency, summary, rows.size, "실서버 예약 확정 확인 (${latency}ms)")
+            val msg = if (partial) {
+                "실서버 일부 타임 확정 (${matchedCnt}/${wantedCount}타임, ${latency}ms)"
+            } else {
+                "실서버 예약 확정 확인 (${latency}ms)"
+            }
+            return BookingVerificationResult(
+                status = "CONFIRMED",
+                confirmedOnServer = true,
+                fetchLatencyMs = latency,
+                matchedSummary = summary,
+                rawRowsCount = rows.size,
+                message = msg,
+                matchedSlotsCount = matchedCnt,
+                requestedSlotsCount = wantedCount,
+                partialMatch = partial
+            )
+        }
+        if (rows.isEmpty()) {
+            return BookingVerificationResult(
+                status = "UNVERIFIED",
+                confirmedOnServer = false,
+                fetchLatencyMs = latency,
+                matchedSummary = "",
+                rawRowsCount = 0,
+                message = "예약확인 페이지 테이블 미검출"
+            )
         }
         return BookingVerificationResult(
             status = "UNCONFIRMED",
@@ -751,8 +1005,8 @@ class DbgtaHttpClient(
     private fun openConnection(urlStr: String, method: String): HttpURLConnection {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.requestMethod = method
-        conn.connectTimeout = 8000
-        conn.readTimeout = 8000
+        conn.connectTimeout = connectTimeoutMs.coerceAtLeast(100)
+        conn.readTimeout = readTimeoutMs.coerceAtLeast(100)
         conn.setRequestProperty("User-Agent", USER_AGENT)
         conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
         conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8")
@@ -816,12 +1070,42 @@ class DbgtaHttpClient(
             return raw.replace("\\n", " ").replace(Regex("\\s+"), " ").ifBlank { null }
         }
 
+        fun isLoginRequiredHtml(html: String): Boolean {
+            if (html.isBlank()) return false
+            val alert = extractJsAlert(html)
+            val target = alert ?: html
+            return target.contains("로그인 후") ||
+                target.contains("로그인한") ||
+                target.contains("로그인이") ||
+                target.contains("로그인을") ||
+                target.contains("로그인 하") ||
+                target.contains("회원만 예약") ||
+                html.contains("login_check.php", ignoreCase = true) ||
+                html.contains("name=\"passwd\"", ignoreCase = true)
+        }
+
+        private fun isExplicitReservationSuccess(text: String): Boolean {
+            if (text.isBlank()) return false
+            val positive = listOf(
+                "예약이 완료", "예약완료", "예약이 신청", "예약 신청이 완료", "신청 완료", "예약 성공",
+                "예약되었습니다", "신청되었습니다", "등록되었습니다", "접수되었습니다", "정상 처리"
+            )
+            val negativeGuards = listOf("이미", "불가", "할수없", "할 수 없", "마감", "완료된 시간", "실패", "오류")
+            return positive.any { text.contains(it) } && negativeGuards.none { text.contains(it) }
+        }
+
         fun analyzeServerFailure(responseBody: String): ServerFailureAnalysis? {
             if (responseBody.isBlank()) return null
             val alertText = extractJsAlert(responseBody)
             val inspectTarget = alertText ?: responseBody
 
-            val sessionKeywords = listOf("일치하지", "로그인 후 이용", "로그인 후 사용", "로그인이 필요", "로그인을", "로그인 하", "세션 만료", "세션이 만료")
+            if (isExplicitReservationSuccess(inspectTarget)) {
+                return null
+            }
+
+            val sessionKeywords = listOf(
+                "일치하지", "로그인", "회원만", "세션 만료", "세션이 만료"
+            )
             if (sessionKeywords.any { inspectTarget.contains(it) }) {
                 return ServerFailureAnalysis(
                     message = alertText ?: "세션 만료 또는 로그인 필요",
@@ -831,12 +1115,21 @@ class DbgtaHttpClient(
 
             val rejectKeywords = listOf(
                 "올바르지 않은", "잘못된 접근", "권한이 없",
-                "이미 예약", "마감", "할수없습니다", "불가",
-                "초과", "중복", "신청 기간", "가능한 시간이 아니", "예약 기간이",
-                "도봉구민", "날짜를 선택", "시간을 선택", "실패", "오류", "준비중"
+                "이미 예약", "이미 신청", "마감", "예약되어", "예약 완료된", "다른 시간",
+                "할수없", "할 수 없", "불가", "초과", "중복", "제한",
+                "신청 기간", "가능한 시간이 아니", "예약 기간이",
+                "도봉구민", "날짜를 선택", "시간을 선택", "실패", "오류", "준비중", "생성되지 않았"
             )
-            if (rejectKeywords.any { inspectTarget.contains(it) }) {
-                val slotTaken = inspectTarget.contains("이미 예약") || inspectTarget.contains("마감")
+            val hasHistoryBack = responseBody.contains("history.back", ignoreCase = true) ||
+                responseBody.contains("history.go(-1)", ignoreCase = true)
+
+            if (rejectKeywords.any { inspectTarget.contains(it) } || hasHistoryBack) {
+                val slotTaken = inspectTarget.contains("이미 예약") ||
+                    inspectTarget.contains("이미 신청") ||
+                    inspectTarget.contains("마감") ||
+                    inspectTarget.contains("예약되어") ||
+                    inspectTarget.contains("다른 시간") ||
+                    inspectTarget.contains("완료된 시간")
                 val earlyWindow = inspectTarget.contains("신청 기간") ||
                     inspectTarget.contains("가능한 시간이 아니") ||
                     inspectTarget.contains("예약 기간이") ||
@@ -868,22 +1161,49 @@ class DbgtaHttpClient(
         private val TR_REGEX = Regex("<tr[^>]*>([\\s\\S]*?)</tr>", RegexOption.IGNORE_CASE)
         private val TD_REGEX = Regex("<t[dh][^>]*>([\\s\\S]*?)</t[dh]>", RegexOption.IGNORE_CASE)
         private val DATE_TOKEN_REGEX = Regex("(\\d{4})[-./](\\d{1,2})[-./](\\d{1,2})")
-        private val TIME_RANGE_REGEX = Regex("(\\d{2})\\s*(?::\\d{2})?\\s*[~-]\\s*(\\d{2})(?::\\d{2})?")
+        private val SHORT_DATE_TOKEN_REGEX = Regex("(?:^|\\D)(\\d{2})[-./](\\d{1,2})[-./](\\d{1,2})(?:\\D|$)")
+        private val KOREAN_DATE_TOKEN_REGEX = Regex("(\\d{4})년\\s*(\\d{1,2})월\\s*(\\d{1,2})일")
+        private val TIME_RANGE_REGEX = Regex("(\\d{1,2})\\s*(?::\\d{2})?\\s*[~-]\\s*(\\d{1,2})(?::\\d{2})?")
 
         fun normalizeSlotRange(rawTime: String): String {
             val m = TIME_RANGE_REGEX.find(rawTime) ?: return rawTime.trim()
-            return "${m.groupValues[1]} ~ ${m.groupValues[2]}"
+            val s = m.groupValues[1].padStart(2, '0')
+            val e = m.groupValues[2].padStart(2, '0')
+            return "$s ~ $e"
         }
 
         fun normalizeDateYmd(rawDate: String): String {
-            val m = DATE_TOKEN_REGEX.find(rawDate) ?: return rawDate.trim()
-            return String.format(
-                "%s-%02d-%02d",
-                m.groupValues[1],
-                m.groupValues[2].toIntOrNull() ?: 1,
-                m.groupValues[3].toIntOrNull() ?: 1
-            )
+            DATE_TOKEN_REGEX.find(rawDate)?.let { m ->
+                return String.format(
+                    "%s-%02d-%02d",
+                    m.groupValues[1],
+                    m.groupValues[2].toIntOrNull() ?: 1,
+                    m.groupValues[3].toIntOrNull() ?: 1
+                )
+            }
+            KOREAN_DATE_TOKEN_REGEX.find(rawDate)?.let { m ->
+                return String.format(
+                    "%s-%02d-%02d",
+                    m.groupValues[1],
+                    m.groupValues[2].toIntOrNull() ?: 1,
+                    m.groupValues[3].toIntOrNull() ?: 1
+                )
+            }
+            SHORT_DATE_TOKEN_REGEX.find(rawDate)?.let { m ->
+                return String.format(
+                    "20%s-%02d-%02d",
+                    m.groupValues[1],
+                    m.groupValues[2].toIntOrNull() ?: 1,
+                    m.groupValues[3].toIntOrNull() ?: 1
+                )
+            }
+            return rawDate.trim()
         }
+
+        private fun hasDateToken(text: String): Boolean =
+            DATE_TOKEN_REGEX.containsMatchIn(text) ||
+                KOREAN_DATE_TOKEN_REGEX.containsMatchIn(text) ||
+                SHORT_DATE_TOKEN_REGEX.containsMatchIn(text)
 
         fun parseScheduleAvailability(
             html: String,
@@ -893,11 +1213,16 @@ class DbgtaHttpClient(
             val formMatch = SCHEDULE_FORM_REGEX.find(html)
             if (formMatch == null) {
                 val status = when {
+                    isLoginRequiredHtml(html) -> "AUTH_REQUIRED"
                     html.contains("준비중") -> "PREPARING"
                     html.contains("예약") && html.contains("종료") -> "CLOSED"
                     else -> "CLOSED"
                 }
-                val msg = if (status == "PREPARING") "아직 오픈되지 않은 날짜입니다 (준비중)" else "예약 가능한 폼이 없습니다"
+                val msg = when (status) {
+                    "AUTH_REQUIRED" -> "세션 만료 · 로그인 후 조회 가능"
+                    "PREPARING" -> "아직 오픈되지 않은 날짜입니다 (준비중)"
+                    else -> "예약 가능한 폼이 없습니다"
+                }
                 return AvailableSlotsResult(true, dateStr, status, emptyMap(), 0, latencyMs, msg)
             }
 
@@ -940,24 +1265,29 @@ class DbgtaHttpClient(
                 val rowHtml = tr.groupValues[1]
                 val cells = TD_REGEX.findAll(rowHtml).map { it.groupValues[1] }.toList()
                 if (cells.size < 2) continue
-                val firstText = HTML_TAG_REGEX.replace(cells[0], " ").replace("&nbsp;", " ").replace(Regex("\\s+"), " ").trim()
-                if (!DATE_TOKEN_REGEX.containsMatchIn(firstText)) continue
-                val normDate = normalizeDateYmd(firstText)
+                val plainCells = cells.map {
+                    HTML_TAG_REGEX.replace(it, " ").replace("&nbsp;", " ").replace(Regex("\\s+"), " ").trim()
+                }
+                val dateColIdx = plainCells.indexOfFirst { hasDateToken(it) }
+                if (dateColIdx < 0) continue
+                val normDate = normalizeDateYmd(plainCells[dateColIdx])
 
                 val courtTimes = linkedMapOf<String, List<String>>()
-                if (cells.size >= 6) {
+                if (dateColIdx >= 0 && cells.size >= dateColIdx + 6) {
                     for (cn in 1..4) {
-                        val txt = HTML_TAG_REGEX.replace(cells[cn], " ").replace("&nbsp;", " ").trim()
-                        val times = TIME_RANGE_REGEX.findAll(txt).map { "${it.groupValues[1]} ~ ${it.groupValues[2]}" }.toList()
+                        val txt = plainCells[dateColIdx + cn]
+                        val times = TIME_RANGE_REGEX.findAll(txt).map {
+                            "${it.groupValues[1].padStart(2, '0')} ~ ${it.groupValues[2].padStart(2, '0')}"
+                        }.toList()
                         if (times.isNotEmpty()) {
                             courtTimes["${cn}코트"] = times
                         }
                     }
                 } else {
-                    val bodyJoined = cells.drop(1).joinToString(" ") {
-                        HTML_TAG_REGEX.replace(it, " ").replace("&nbsp;", " ")
-                    }
-                    val times = TIME_RANGE_REGEX.findAll(bodyJoined).map { "${it.groupValues[1]} ~ ${it.groupValues[2]}" }.toList()
+                    val bodyJoined = plainCells.filterIndexed { idx, _ -> idx != dateColIdx }.joinToString(" ")
+                    val times = TIME_RANGE_REGEX.findAll(bodyJoined).map {
+                        "${it.groupValues[1].padStart(2, '0')} ~ ${it.groupValues[2].padStart(2, '0')}"
+                    }.toList()
                     val courtMatch = Regex("([1-4])\\s*코트|코트\\s*([1-4])").find(bodyJoined)
                     val detectedCn = courtMatch?.groupValues?.getOrNull(1)?.ifBlank { null }
                         ?: courtMatch?.groupValues?.getOrNull(2)?.ifBlank { null }
@@ -968,11 +1298,15 @@ class DbgtaHttpClient(
                     }
                 }
 
-                val plainRow = cells.joinToString(" | ") {
-                    HTML_TAG_REGEX.replace(it, " ").replace("&nbsp;", " ").replace(Regex("\\s+"), " ").trim()
-                }
-                val hasCancel = rowHtml.contains("취소") || rowHtml.contains("delete", ignoreCase = true) || rowHtml.contains("del", ignoreCase = true)
-                rows.add(ParsedReservationRow(normDate, plainRow, courtTimes, hasCancel))
+                val plainRow = plainCells.joinToString(" | ")
+                val actionHtml = if (dateColIdx >= 0 && cells.size >= dateColIdx + 6) cells[dateColIdx + 5] else cells.last()
+                val actionPlain = HTML_TAG_REGEX.replace(actionHtml, " ").replace("&nbsp;", " ").trim()
+                val hasActiveAnchor = Regex("<a\\b[^>]*>", RegexOption.IGNORE_CASE).containsMatchIn(actionHtml) ||
+                    Regex("<a\\b[^>]*href\\s*=\\s*[\"'][^\"']*(?:del|delete)[^\"']*[\"']", RegexOption.IGNORE_CASE).containsMatchIn(rowHtml)
+                val hasCancelWord = rowHtml.contains("취소") || rowHtml.contains("delete", ignoreCase = true) || rowHtml.contains("del", ignoreCase = true)
+                val hasCancel = hasActiveAnchor && hasCancelWord
+                val isCancelled = !hasActiveAnchor && (actionPlain.contains("취소") || plainRow.contains("취소완료") || plainRow.contains("예약취소"))
+                rows.add(ParsedReservationRow(normDate, plainRow, courtTimes, hasCancel, isCancelled))
             }
             return rows
         }
@@ -991,24 +1325,24 @@ class DbgtaHttpClient(
             return h to (h + 1)
         }
 
-        fun matchesBookingRow(
+        fun countMatchedRequestedSlots(
             row: ParsedReservationRow,
             targetDateStr: String,
             targetCourt: String,
             time1: String,
             time2: String
-        ): Boolean {
-            if (normalizeDateYmd(row.date) != normalizeDateYmd(targetDateStr)) return false
+        ): Int {
+            if (normalizeDateYmd(row.date) != normalizeDateYmd(targetDateStr)) return 0
             val courtKey = "${normalizeCourtNumber(targetCourt)}코트"
             val candidateTimes = row.courtTimes[courtKey] ?: row.courtTimes["ANY"]
             if (candidateTimes == null) {
-                return row.courtTimes.isEmpty() && (row.rowText.contains(courtKey) || row.rowText.contains(normalizeSlotRange(time1)))
+                return if (row.courtTimes.isEmpty() && (row.rowText.contains(courtKey) || row.rowText.contains(normalizeSlotRange(time1)))) 1 else 0
             }
             val wantedTimes = listOf(time1, time2)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && it != "선택안함" }
-            if (wantedTimes.isEmpty()) return candidateTimes.isNotEmpty()
-            return wantedTimes.any outer@{ w ->
+            if (wantedTimes.isEmpty()) return if (candidateTimes.isNotEmpty()) 1 else 0
+            return wantedTimes.count { w ->
                 val normW = normalizeSlotRange(w)
                 val wSpan = parseStartEndHours(w)
                 candidateTimes.any inner@{ c ->
@@ -1019,6 +1353,14 @@ class DbgtaHttpClient(
                 }
             }
         }
+
+        fun matchesBookingRow(
+            row: ParsedReservationRow,
+            targetDateStr: String,
+            targetCourt: String,
+            time1: String,
+            time2: String
+        ): Boolean = countMatchedRequestedSlots(row, targetDateStr, targetCourt, time1, time2) > 0
 
         fun detectServerFailure(responseBody: String): String? =
             analyzeServerFailure(responseBody)?.message
@@ -1034,7 +1376,8 @@ class DbgtaHttpClient(
             time1: String,
             time2: String
         ): List<Pair<String, String>> {
-            val parts = dateStr.trim().split(Regex("[-./]"))
+            val cleanDate = normalizeDateYmd(dateStr)
+            val parts = cleanDate.trim().split(Regex("[-./]"))
             require(parts.size == 3) { "잘못된 날짜 형식: $dateStr" }
             val y = parts[0].trim()
             val mInt = parts[1].trim().toIntOrNull() ?: throw IllegalArgumentException("잘못된 월: $dateStr")
@@ -1045,6 +1388,7 @@ class DbgtaHttpClient(
             val cn = normalizeCourtNumber(court)
             val times = listOf(time1.trim(), time2.trim())
                 .filter { it.isNotEmpty() && it != "선택안함" }
+                .map { normalizeSlotRange(it) }
                 .distinct()
             require(times.isNotEmpty()) { "최소 1개 이상의 예약 시간대가 필요합니다." }
 
@@ -1075,7 +1419,7 @@ class DbgtaHttpClient(
             time2: String
         ): String = buildReservationFieldList(court, dateStr, time1, time2)
             .joinToString("&") { (key, value) ->
-                "$key=${URLEncoder.encode(value, "UTF-8")}"
+                "$key=${URLEncoder.encode(value, HttpCharsetDecoder.LEGACY_KOREAN_CHARSET.name())}"
             }
 
         fun buildReservationMultipartBody(
@@ -1091,19 +1435,20 @@ class DbgtaHttpClient(
                 val part = "--$boundary\r\n" +
                     "Content-Disposition: form-data; name=\"$name\"\r\n\r\n" +
                     "$value\r\n"
-                out.write(part.toByteArray(StandardCharsets.UTF_8))
+                out.write(part.toByteArray(HttpCharsetDecoder.LEGACY_KOREAN_CHARSET))
             }
-            out.write("--$boundary--\r\n".toByteArray(StandardCharsets.UTF_8))
+            out.write("--$boundary--\r\n".toByteArray(HttpCharsetDecoder.LEGACY_KOREAN_CHARSET))
             return out.toByteArray()
         }
 
         fun buildScheduleReferer(scheduleUrl: String, dateStr: String): String {
-            val parts = dateStr.trim().split(Regex("[-./]"))
+            val parts = normalizeDateYmd(dateStr).trim().split(Regex("[-./]"))
             if (parts.size != 3) return scheduleUrl
             val y = parts[0].trim()
             val m = parts[1].trim().toIntOrNull()?.let { String.format("%02d", it) } ?: return scheduleUrl
             val d = parts[2].trim().toIntOrNull()?.let { String.format("%02d", it) } ?: return scheduleUrl
-            return "$scheduleUrl?ptype=list&code=schedule&year=$y&month=$m&day_c=$d&"
+            val sep = if (scheduleUrl.contains("?")) "&" else "?"
+            return "${scheduleUrl}${sep}ptype=list&code=schedule&year=$y&month=$m&day_c=$d&"
         }
     }
 }

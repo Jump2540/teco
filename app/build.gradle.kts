@@ -7,13 +7,51 @@ android {
     namespace = "com.aurora.reservation"
     compileSdk = 35
 
+    signingConfigs {
+        create("release") {
+            val storeFilePath = (project.findProperty("tecoStoreFile") as String?)
+                ?: System.getenv("TECO_KEYSTORE_PATH")
+            val storePasswordVal = (project.findProperty("tecoStorePassword") as String?)
+                ?: System.getenv("TECO_KEYSTORE_PASS")
+            val keyAliasVal = (project.findProperty("tecoKeyAlias") as String?)
+                ?: System.getenv("TECO_KEY_ALIAS")
+            val keyPasswordVal = (project.findProperty("tecoKeyPassword") as String?)
+                ?: System.getenv("TECO_KEY_PASS")
+
+            if (!storeFilePath.isNullOrBlank() &&
+                !storePasswordVal.isNullOrBlank() &&
+                !keyAliasVal.isNullOrBlank() &&
+                !keyPasswordVal.isNullOrBlank() &&
+                file(storeFilePath).exists()
+            ) {
+                storeFile = file(storeFilePath)
+                storePassword = storePasswordVal
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            } else {
+                val debugCfg = getByName("debug")
+                storeFile = debugCfg.storeFile
+                storePassword = debugCfg.storePassword
+                keyAlias = debugCfg.keyAlias
+                keyPassword = debugCfg.keyPassword
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.aurora.reservation"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        val propVersionCode = (project.findProperty("tecoVersionCode") as String?)?.toIntOrNull()
+            ?: System.getenv("TECO_VERSION_CODE")?.toIntOrNull()
+            ?: 2
+        val propVersionName = (project.findProperty("tecoVersionName") as String?)?.takeIf { it.isNotBlank() }
+            ?: System.getenv("TECO_VERSION_NAME")?.takeIf { it.isNotBlank() }
+            ?: "1.1"
+        versionCode = propVersionCode
+        versionName = propVersionName
         resourceConfigurations += listOf("ko", "en")
+        buildConfigField("String", "DEFAULT_UPDATE_GITHUB_REPO", "\"Jump2540/teco\"")
     }
 
     buildTypes {
@@ -29,8 +67,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Uses standard debug keystore only when explicitly requested locally; replace for store publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

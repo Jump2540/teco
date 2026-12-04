@@ -84,8 +84,19 @@ class AndroidKeystoreSecretCipher(
     }
 
     override fun encrypt(plainText: String): String {
+        return try {
+            encryptWithKey(getOrCreateKey(), plainText)
+        } catch (firstError: Exception) {
+            if (!isRecoverableKeystoreError(firstError)) throw firstError
+            // Reset corrupted/invalidated Android Keystore alias so new credentials can still be protected
+            deleteAliasQuietly()
+            encryptWithKey(getOrCreateKey(), plainText)
+        }
+    }
+
+    private fun encryptWithKey(secretKey: SecretKey, plainText: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
         val iv = cipher.iv
         val encrypted = cipher.doFinal(plainText.toByteArray(StandardCharsets.UTF_8))
         val combined = ByteArray(iv.size + encrypted.size)
@@ -93,6 +104,21 @@ class AndroidKeystoreSecretCipher(
         System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
         return PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
     }
+
+    private fun deleteAliasQuietly() {
+        runCatching {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (ks.containsAlias(alias)) {
+                ks.deleteEntry(alias)
+            }
+        }
+    }
+
+    private fun isRecoverableKeystoreError(t: Throwable): Boolean =
+        t is java.security.UnrecoverableKeyException ||
+            t is java.security.InvalidKeyException ||
+            t is java.security.KeyStoreException ||
+            t.javaClass.name.contains("KeyPermanentlyInvalidatedException")
 
     override fun decrypt(cipherPayload: String): String {
         require(cipherPayload.startsWith(PREFIX)) { "Invalid vault payload header" }
@@ -132,8 +158,9 @@ class CredentialVault(
         uniqid: String?,
         userId: String? = null
     ) {
-        if (accountId.isBlank()) return
-        val existing = getCredentials(accountId)
+        val canonicalId = normalizeAccountId(accountId)
+        if (canonicalId.isBlank()) return
+        val existing = getCredentials(canonicalId)
         val nextUserId = if (!userId.isNullOrBlank()) userId.trim() else (existing?.userId ?: "")
         val nextPw = if (!userPw.isNullOrBlank()) userPw else (existing?.userPw ?: "")
         val nextPhp = if (phpsessid != null) phpsessid.trim() else (existing?.phpsessid ?: "")
@@ -146,7 +173,7 @@ class CredentialVault(
             put("uniqid", nextUniq)
             put("updatedAt", System.currentTimeMillis())
         }
-        store.putString(keyFor(accountId), cipher.encrypt(json.toString()))
+        store.putString(keyFor(canonicalId), cipher.encrypt(json.toString()))
     }
 
     fun updateCookies(accountId: String, phpsessid: String, uniqid: String) {
@@ -159,8 +186,40 @@ class CredentialVault(
     }
 
     fun getCredentials(accountId: String): AccountSecrets? {
-        if (accountId.isBlank()) return null
-        val encoded = store.getString(keyFor(accountId)) ?: return null
+        val canonicalId = normalizeAccountId(accountId)
+        if (canonicalId.isBlank()) return null
+
+        val primary = decryptRecord(keyFor(canonicalId))
+        // Heal legacy modal/account_modal prefixed records saved by older builds
+        val legacyKeys = listOf("account_modal:$canonicalId", "modal:$canonicalId")
+        for (legacyId in legacyKeys) {
+            val legacy = decryptRecord(keyFor(legacyId)) ?: continue
+            val mergedUserId = primary?.userId?.ifBlank { null } ?: legacy.userId
+            val mergedPw = primary?.userPw?.ifBlank { null } ?: legacy.userPw
+            val mergedPhp = primary?.phpsessid?.ifBlank { null } ?: legacy.phpsessid
+            val mergedUniq = primary?.uniqid?.ifBlank { null } ?: legacy.uniqid
+            val merged = AccountSecrets(
+                userPw = mergedPw,
+                phpsessid = mergedPhp,
+                uniqid = mergedUniq,
+                updatedAt = maxOf(primary?.updatedAt ?: 0L, legacy.updatedAt),
+                userId = mergedUserId
+            )
+            saveCredentials(
+                accountId = canonicalId,
+                userPw = merged.userPw.ifBlank { null },
+                phpsessid = merged.phpsessid,
+                uniqid = merged.uniqid,
+                userId = merged.userId.ifBlank { null }
+            )
+            store.remove(keyFor(legacyId))
+            return merged
+        }
+        return primary
+    }
+
+    private fun decryptRecord(storageKey: String): AccountSecrets? {
+        val encoded = store.getString(storageKey) ?: return null
         return runCatching {
             val raw = cipher.decrypt(encoded)
             val obj = JSONObject(raw)
@@ -189,8 +248,11 @@ class CredentialVault(
     }
 
     fun deleteCredentials(accountId: String) {
-        if (accountId.isBlank()) return
-        store.remove(keyFor(accountId))
+        val canonicalId = normalizeAccountId(accountId)
+        if (canonicalId.isBlank()) return
+        store.remove(keyFor(canonicalId))
+        store.remove(keyFor("account_modal:$canonicalId"))
+        store.remove(keyFor("modal:$canonicalId"))
     }
 
     /**
@@ -204,7 +266,11 @@ class CredentialVault(
             val obj = input.optJSONObject(i) ?: continue
             val clone = JSONObject(obj.toString())
             val accountId = resolveAccountKey(clone, i)
-            clone.put("id", accountId)
+            if (clone.has("accountId")) {
+                clone.put("accountId", accountId)
+            } else {
+                clone.put("id", accountId)
+            }
 
             val rawUserId = clone.optString("userId", "").trim()
             val rawPw = clone.optString("userPw", "")
@@ -244,9 +310,11 @@ class CredentialVault(
         for (i in 0 until input.length()) {
             val task = input.optJSONObject(i) ?: continue
             val clone = JSONObject(task.toString())
-            val accountId = clone.optString("accountId", "").ifBlank {
-                clone.optString("userId", "").ifBlank { "task_acc_$i" }
-            }
+            val accountId = normalizeAccountId(
+                clone.optString("accountId", "").ifBlank {
+                    clone.optString("userId", "").ifBlank { "task_acc_$i" }
+                }
+            )
             clone.put("accountId", accountId)
 
             val rawUserId = clone.optString("userId", "").trim()
@@ -273,7 +341,9 @@ class CredentialVault(
     }
 
     private fun resolveAccountKey(obj: JSONObject, index: Int): String {
-        val existingId = obj.optString("id", "").trim()
+        val explicitAccountId = normalizeAccountId(obj.optString("accountId", ""))
+        if (explicitAccountId.isNotEmpty()) return explicitAccountId
+        val existingId = normalizeAccountId(obj.optString("id", ""))
         if (existingId.isNotEmpty()) return existingId
         val userId = obj.optString("userId", "").trim()
         if (userId.isNotEmpty()) return "uid_$userId"
@@ -285,6 +355,16 @@ class CredentialVault(
 
     companion object {
         private const val VAULT_PREFS = "teco_vault_prefs"
+
+        fun normalizeAccountId(rawAccountId: String): String {
+            var cleaned = rawAccountId.trim()
+            if (cleaned.startsWith("account_modal:")) {
+                cleaned = cleaned.removePrefix("account_modal:").trim()
+            } else if (cleaned.startsWith("modal:")) {
+                cleaned = cleaned.removePrefix("modal:").trim()
+            }
+            return cleaned
+        }
 
         fun create(context: Context): CredentialVault {
             val prefs = context.getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE)

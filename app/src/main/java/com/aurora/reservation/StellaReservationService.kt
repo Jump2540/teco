@@ -32,7 +32,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 class StellaReservationService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
-    private val batchRunning = AtomicBoolean(false)
     private val preWarmRunning = AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -57,8 +56,9 @@ class StellaReservationService : Service() {
 
         val prefs = getPrefs(this)
         val isScheduled = prefs.getBoolean(KEY_IS_SCHEDULED, false)
-        val bgEnabled = prefs.getBoolean(KEY_BG_ENABLED, false)
-        if (!isScheduled && !bgEnabled) {
+        val targetTs = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+        val remainMs = targetTs - System.currentTimeMillis()
+        if (!isScheduled || (targetTs > 0L && remainMs > FGS_PREARM_WINDOW_MS)) {
             stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
@@ -68,8 +68,22 @@ class StellaReservationService : Service() {
     }
 
     override fun onDestroy() {
+        activeBatchRunning.set(false)
         releaseWakeLock()
         super.onDestroy()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onTimeout(startId: Int) {
+        releaseWakeLock()
+        stopForegroundCompat()
+        stopSelf()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        releaseWakeLock()
+        stopForegroundCompat()
+        stopSelf()
     }
 
     private fun startForegroundSafe(notification: Notification) {
@@ -109,7 +123,7 @@ class StellaReservationService : Service() {
             description = "예약 실행 결과 및 완료 푸시 알림"
             enableVibration(true)
             enableLights(true)
-            lightColor = Color.parseColor("#00E676")
+            lightColor = Color.parseColor("#FFFFFF")
         }
         nm.createNotificationChannel(alertChannel)
     }
@@ -135,11 +149,11 @@ class StellaReservationService : Service() {
         )
 
         return NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_teco)
             .setContentTitle("TECO 자동 예약 엔진 가동 중")
             .setContentText(contentText)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setColor(Color.parseColor("#1A73E8"))
+            .setColor(Color.parseColor("#171717"))
             .setOngoing(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -190,6 +204,7 @@ class StellaReservationService : Service() {
                 if (!prefs.getBoolean(KEY_IS_SCHEDULED, false)) {
                     return@Thread
                 }
+                val snapshotRawTarget = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
                 val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
                 val endpointRepo = PrefsServerEndpointRepository(prefs)
                 val currentEndpoints = endpointRepo.load()
@@ -215,8 +230,13 @@ class StellaReservationService : Service() {
                 }
 
                 // Tighten the scheduled fire alarm timestamp if precision boundary calibration shifted it
+                // only when the armed schedule still matches the snapshot that started this pre-warm.
                 val rawTargetTs = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
-                if (rawTargetTs > 0L && updatedEndpoints.clockSyncEnabled) {
+                if (prefs.getBoolean(KEY_IS_SCHEDULED, false) &&
+                    snapshotRawTarget > 0L &&
+                    rawTargetTs == snapshotRawTarget &&
+                    updatedEndpoints.clockSyncEnabled
+                ) {
                     val recalibratedTarget = updatedEndpoints.adjustTargetForClockSkew(rawTargetTs)
                     val prevTarget = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
                     if (recalibratedTarget > System.currentTimeMillis() + 500L &&
@@ -224,6 +244,8 @@ class StellaReservationService : Service() {
                     ) {
                         prefs.edit().putLong(KEY_TARGET_TIMESTAMP, recalibratedTarget).apply()
                         registerAlarm(this, recalibratedTarget)
+                        refreshServiceNotification()
+                        MainActivity.notifyScheduledTargetRecalibrated(recalibratedTarget)
                     }
                 }
             } catch (_: Exception) {
@@ -240,7 +262,8 @@ class StellaReservationService : Service() {
     }
 
     private fun executeScheduledBatchInBackground() {
-        if (!batchRunning.compareAndSet(false, true)) return
+        val bgCancelFlag = AtomicBoolean(false)
+        if (!tryAcquireBatchExecution("BACKGROUND", bgCancelFlag)) return
 
         Thread {
             acquireWakeLock()
@@ -248,6 +271,9 @@ class StellaReservationService : Service() {
                 val prefs = getPrefs(this)
                 val targetTs = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
                 if (targetTs > 0L && !claimScheduledExecution(this, targetTs)) {
+                    return@Thread
+                }
+                if (bgCancelFlag.get()) {
                     return@Thread
                 }
 
@@ -261,19 +287,25 @@ class StellaReservationService : Service() {
                 val httpClient = DbgtaHttpClient()
 
                 // Eliminate OS Doze alarm wake jitter: when awakened via PREFIRE_WAKE_BUFFER_MS,
-                // keep TCP/TLS warm and release precisely at targetTs.
+                // warm connection within budget and yield cleanly until targetTs or cancellation.
                 val remainAtWake = targetTs - System.currentTimeMillis()
-                if (remainAtWake in 1L..6_000L) {
+                if (remainAtWake in 1L..6_000L && !bgCancelFlag.get()) {
                     if (remainAtWake > 1_100L) {
-                        runCatching { httpClient.warmUpConnection(initialEndpoints) }
-                    }
-                    while (true) {
-                        val rem = targetTs - System.currentTimeMillis()
-                        if (rem <= 0L) break
-                        if (rem > 15L) {
-                            runCatching { Thread.sleep((rem - 10L).coerceAtMost(250L)) }
+                        val budgetMs = (remainAtWake - 450L).coerceIn(250L, 1_000L)
+                        val warmThread = Thread {
+                            runCatching { httpClient.warmUpConnection(initialEndpoints, timeoutMs = budgetMs.toInt()) }
+                        }.apply { isDaemon = true }
+                        runCatching {
+                            warmThread.start()
+                            warmThread.join(budgetMs)
                         }
                     }
+                    if (!awaitTargetTimestampOrCancel(targetTs, bgCancelFlag)) {
+                        return@Thread
+                    }
+                }
+                if (bgCancelFlag.get()) {
+                    return@Thread
                 }
 
                 val vault = CredentialVault.create(this)
@@ -284,7 +316,13 @@ class StellaReservationService : Service() {
                     vault = vault
                 )
 
-                val output = runner.runBatch(tasksJson, retryCount, initialEndpoints, agentConfig)
+                val output = runner.runBatch(
+                    tasksJson = tasksJson,
+                    retryCount = retryCount,
+                    initialEndpoints = initialEndpoints,
+                    agentConfig = agentConfig,
+                    cancelFlag = bgCancelFlag
+                )
                 endpointRepo.save(output.updatedEndpoints)
                 if (output.updatedEndpoints.lastDetectedTime.isNotBlank()) {
                     endpointRepo.updateLastDetectedTime(
@@ -310,11 +348,11 @@ class StellaReservationService : Service() {
                 )
                 MainActivity.notifyBackgroundExecutionCompleted(output.reportJson)
             } finally {
-                batchRunning.set(false)
+                releaseBatchExecution(bgCancelFlag)
                 releaseWakeLock()
 
                 val prefs = getPrefs(this)
-                val stillActive = prefs.getBoolean(KEY_IS_SCHEDULED, false) || prefs.getBoolean(KEY_BG_ENABLED, false)
+                val stillActive = prefs.getBoolean(KEY_IS_SCHEDULED, false)
                 if (!stillActive) {
                     stopForegroundCompat()
                     stopSelf()
@@ -365,7 +403,7 @@ class StellaReservationService : Service() {
         val unconfDetail = if (unconfirmedCount > 0) " · 목록 미등재 ${unconfirmedCount}건" else ""
         val summary = "총 ${totalTargets}건 중 성공 ${successCount} / 실패 ${failCount}${verifyDetail}${unconfDetail} (${retryCount}회 시도)"
         val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_teco)
             .setContentTitle(title)
             .setContentText(summary)
             .setStyle(
@@ -374,7 +412,7 @@ class StellaReservationService : Service() {
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setColor(Color.parseColor(if (successCount > 0) "#00E676" else "#EF4444"))
+            .setColor(Color.parseColor(if (successCount > 0) "#171717" else "#A61D2B"))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
@@ -401,6 +439,10 @@ class StellaReservationService : Service() {
         const val KEY_CLAIMED_EXECUTION_TS = "key_claimed_execution_ts"
 
         private val CLAIM_LOCK = Any()
+        private val EXECUTION_LOCK = Any()
+        private val activeBatchRunning = AtomicBoolean(false)
+        private val activeCancelFlagRef = java.util.concurrent.atomic.AtomicReference<AtomicBoolean?>(null)
+        private val activeExecutionSourceRef = java.util.concurrent.atomic.AtomicReference("")
 
         private const val SERVICE_CHANNEL_ID = "stella_background_service"
         private const val ALERT_CHANNEL_ID = "stella_alerts"
@@ -410,6 +452,64 @@ class StellaReservationService : Service() {
         private const val PREWARM_ALARM_REQUEST_CODE = 1004
         private const val PREWARM_LEAD_MS = 35_000L
         private const val PREFIRE_WAKE_BUFFER_MS = 2_500L
+        private const val FGS_PREARM_WINDOW_MS = 10 * 60_000L
+
+        fun isBatchRunning(): Boolean = activeBatchRunning.get()
+
+        fun getActiveExecutionSource(): String = activeExecutionSourceRef.get()
+
+        fun tryAcquireBatchExecution(source: String, cancelFlag: AtomicBoolean): Boolean {
+            synchronized(EXECUTION_LOCK) {
+                if (!activeBatchRunning.compareAndSet(false, true)) return false
+                activeCancelFlagRef.set(cancelFlag)
+                activeExecutionSourceRef.set(source)
+                return true
+            }
+        }
+
+        fun releaseBatchExecution(cancelFlag: AtomicBoolean) {
+            synchronized(EXECUTION_LOCK) {
+                if (activeCancelFlagRef.get() === cancelFlag) {
+                    activeCancelFlagRef.set(null)
+                    activeExecutionSourceRef.set("")
+                }
+                activeBatchRunning.set(false)
+            }
+        }
+
+        fun cancelActiveBatchExecution(): Boolean {
+            synchronized(EXECUTION_LOCK) {
+                val flag = activeCancelFlagRef.get()
+                if (flag != null) {
+                    flag.set(true)
+                    return true
+                }
+                return false
+            }
+        }
+
+        internal fun awaitTargetTimestampOrCancel(
+            targetTs: Long,
+            cancelFlag: AtomicBoolean,
+            clock: () -> Long = { System.currentTimeMillis() },
+            sleeper: (Long) -> Unit = { ms -> Thread.sleep(ms) }
+        ): Boolean {
+            val remainAtWake = targetTs - clock()
+            if (remainAtWake !in 1L..6_000L) {
+                return !cancelFlag.get()
+            }
+            while (!cancelFlag.get()) {
+                val rem = targetTs - clock()
+                if (rem <= 0L) break
+                if (rem > 15L) {
+                    val step = (rem - 10L).coerceAtMost(100L)
+                    runCatching { sleeper(step) }
+                } else {
+                    Thread.yield()
+                }
+            }
+            return !cancelFlag.get()
+        }
 
         fun getPrefs(context: Context): SharedPreferences =
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -417,23 +517,36 @@ class StellaReservationService : Service() {
         fun startServiceIfNeeded(context: Context) {
             val prefs = getPrefs(context)
             val isScheduled = prefs.getBoolean(KEY_IS_SCHEDULED, false)
-            val bgEnabled = prefs.getBoolean(KEY_BG_ENABLED, false)
-            if (!isScheduled && !bgEnabled) return
+            if (!isScheduled) return
+            val targetTime = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+            val remainMs = targetTime - System.currentTimeMillis()
+            // Avoid burning Android 15 6h daily dataSync FGS quota during long (>10m) waits;
+            // AlarmManager handles the long wait and launches the service at T-35s and T-2.5s.
+            if (!activeBatchRunning.get() && (targetTime <= 0L || remainMs !in 1L..FGS_PREARM_WINDOW_MS)) {
+                stopServiceIfIdle(context)
+                return
+            }
 
             val intent = Intent(context, StellaReservationService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             }
         }
 
         fun stopServiceIfIdle(context: Context) {
             val prefs = getPrefs(context)
             val isScheduled = prefs.getBoolean(KEY_IS_SCHEDULED, false)
-            val bgEnabled = prefs.getBoolean(KEY_BG_ENABLED, false)
-            if (!isScheduled && !bgEnabled) {
-                context.stopService(Intent(context, StellaReservationService::class.java))
+            val targetTime = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+            val remainMs = targetTime - System.currentTimeMillis()
+            val keepRunning = isScheduled && targetTime > 0L && remainMs in 1L..FGS_PREARM_WINDOW_MS
+            if (!activeBatchRunning.get() && !keepRunning) {
+                runCatching {
+                    context.stopService(Intent(context, StellaReservationService::class.java))
+                }
             }
         }
 
@@ -450,24 +563,50 @@ class StellaReservationService : Service() {
 
             val repo = PrefsServerEndpointRepository(getPrefs(context))
             val endpoints = repo.load()
-            val rawTargetEstimate = targetTimeMs + if (endpoints.clockSyncEnabled) endpoints.clockSkewMs else 0L
+            val rawTargetEstimate = endpoints.estimateRawTargetFromAdjusted(targetTimeMs)
 
-            val editor = getPrefs(context).edit()
-                .putBoolean(KEY_IS_SCHEDULED, true)
-                .putLong(KEY_TARGET_TIMESTAMP, targetTimeMs)
-                .putLong(KEY_RAW_TARGET_TIMESTAMP, rawTargetEstimate)
-                .putLong(KEY_CLAIMED_EXECUTION_TS, 0L)
-                .putString(KEY_TASKS_JSON, scrubbedTasks)
-                .putInt(KEY_RETRY_COUNT, retryCount.coerceIn(1, 20))
-                .putBoolean(KEY_BG_ENABLED, bgEnabled)
-            if (!agentConfigJson.isNullOrBlank()) {
-                editor.putString(KEY_AGENT_CONFIG_JSON, AgentSwarmConfig.fromJson(agentConfigJson).toJson().toString())
+            synchronized(CLAIM_LOCK) {
+                cancelPendingAlarmOnly(context)
+
+                val editor = getPrefs(context).edit()
+                    .putBoolean(KEY_IS_SCHEDULED, true)
+                    .putLong(KEY_TARGET_TIMESTAMP, targetTimeMs)
+                    .putLong(KEY_RAW_TARGET_TIMESTAMP, rawTargetEstimate)
+                    .putLong(KEY_CLAIMED_EXECUTION_TS, 0L)
+                    .putString(KEY_TASKS_JSON, scrubbedTasks)
+                    .putInt(KEY_RETRY_COUNT, retryCount.coerceIn(1, 20))
+                    .putBoolean(KEY_BG_ENABLED, bgEnabled)
+                if (!agentConfigJson.isNullOrBlank()) {
+                    editor.putString(KEY_AGENT_CONFIG_JSON, AgentSwarmConfig.fromJson(agentConfigJson).toJson().toString())
+                }
+                editor.apply()
+
+                registerAlarm(context, targetTimeMs)
+                registerPreWarmAlarmIfAppropriate(context, targetTimeMs, allowImmediate = true)
             }
-            editor.apply()
-
-            registerAlarm(context, targetTimeMs)
-            registerPreWarmAlarmIfAppropriate(context, targetTimeMs)
             startServiceIfNeeded(context)
+        }
+
+        /**
+         * Pure decision logic for [claimScheduledExecution], kept internal for deterministic unit tests.
+         */
+        internal fun evaluateScheduledClaim(
+            isScheduled: Boolean,
+            claimedTs: Long,
+            scheduledTarget: Long,
+            requestTarget: Long
+        ): Pair<Boolean, Long> {
+            if (requestTarget > 0L && claimedTs == requestTarget) {
+                return false to claimedTs
+            }
+            // Guard against double execution when pre-warm shifts KEY_TARGET_TIMESTAMP slightly across clock skew
+            if (!isScheduled && claimedTs > 0L &&
+                (requestTarget <= 0L || kotlin.math.abs(requestTarget - claimedTs) <= 30_000L)
+            ) {
+                return false to claimedTs
+            }
+            val lockTs = maxOf(requestTarget, scheduledTarget).takeIf { it > 0L } ?: requestTarget
+            return true to lockTs
         }
 
         /**
@@ -477,12 +616,20 @@ class StellaReservationService : Service() {
         fun claimScheduledExecution(context: Context, targetTimestamp: Long): Boolean {
             synchronized(CLAIM_LOCK) {
                 val prefs = getPrefs(context)
+                val isScheduled = prefs.getBoolean(KEY_IS_SCHEDULED, false)
                 val claimed = prefs.getLong(KEY_CLAIMED_EXECUTION_TS, 0L)
-                if (targetTimestamp > 0L && claimed == targetTimestamp) {
+                val scheduledTarget = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
+                val (allowed, lockTs) = evaluateScheduledClaim(
+                    isScheduled = isScheduled,
+                    claimedTs = claimed,
+                    scheduledTarget = scheduledTarget,
+                    requestTarget = targetTimestamp
+                )
+                if (!allowed) {
                     return false
                 }
                 prefs.edit()
-                    .putLong(KEY_CLAIMED_EXECUTION_TS, targetTimestamp)
+                    .putLong(KEY_CLAIMED_EXECUTION_TS, lockTs)
                     .putBoolean(KEY_IS_SCHEDULED, false)
                     .apply()
                 cancelPendingAlarmOnly(context)
@@ -500,30 +647,70 @@ class StellaReservationService : Service() {
 
         fun cancelAlarm(context: Context) {
             cancelPendingAlarmOnly(context)
+            if (activeExecutionSourceRef.get() == "BACKGROUND") {
+                cancelActiveBatchExecution()
+            }
 
-            val prefs = getPrefs(context)
-            prefs.edit()
-                .putBoolean(KEY_IS_SCHEDULED, false)
-                .putLong(KEY_TARGET_TIMESTAMP, 0L)
-                .putLong(KEY_CLAIMED_EXECUTION_TS, 0L)
-                .apply()
+            synchronized(CLAIM_LOCK) {
+                val prefs = getPrefs(context)
+                prefs.edit()
+                    .putBoolean(KEY_IS_SCHEDULED, false)
+                    .putLong(KEY_TARGET_TIMESTAMP, 0L)
+                    .putLong(KEY_CLAIMED_EXECUTION_TS, 0L)
+                    .apply()
+            }
 
             stopServiceIfIdle(context)
         }
 
-        fun restoreScheduleOnBoot(context: Context) {
+        fun restoreScheduleOnBoot(context: Context, fromBootBroadcast: Boolean = false) {
             val prefs = getPrefs(context)
             val isScheduled = prefs.getBoolean(KEY_IS_SCHEDULED, false)
             val targetTime = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
             if (isScheduled) {
-                if (targetTime > System.currentTimeMillis()) {
+                val nowMs = System.currentTimeMillis()
+                if (targetTime > nowMs) {
                     registerAlarm(context, targetTime)
-                    registerPreWarmAlarmIfAppropriate(context, targetTime)
+                    registerPreWarmAlarmIfAppropriate(
+                        context,
+                        targetTime,
+                        allowImmediate = !(fromBootBroadcast && Build.VERSION.SDK_INT >= 35)
+                    )
+                } else if (targetTime > 0L && (nowMs - targetTime) <= 15_000L &&
+                    prefs.getLong(KEY_CLAIMED_EXECUTION_TS, 0L) != targetTime
+                ) {
+                    // Android 15 (API 35) prohibits BOOT_COMPLETED receivers from starting dataSync FGS;
+                    // use immediate AlarmManager fallback when starting FGS from boot is restricted.
+                    val launched = if (!(fromBootBroadcast && Build.VERSION.SDK_INT >= 35)) {
+                        runCatching {
+                            val fireIntent = Intent(context, StellaReservationService::class.java).apply {
+                                action = ACTION_EXECUTE_SCHEDULED_BATCH
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                context.startForegroundService(fireIntent)
+                            } else {
+                                context.startService(fireIntent)
+                            }
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                    if (!launched) {
+                        registerAlarm(context, nowMs + 200L)
+                    }
+                    return
                 } else {
-                    prefs.edit().putBoolean(KEY_IS_SCHEDULED, false).apply()
+                    val missedMsg = """{"totalTargets":0,"successCount":0,"failCount":1,"confirmedCount":0,"recoveredCount":0,"unconfirmedCount":0,"targetTimestamp":$targetTime,"missedByRebootOrUpdate":true,"items":[],"error":"기기 재부팅 또는 업데이트 중 예약 시각이 경과했습니다."}"""
+                    prefs.edit()
+                        .putBoolean(KEY_IS_SCHEDULED, false)
+                        .putString(KEY_LAST_REPORT_JSON, missedMsg)
+                        .apply()
                 }
             }
-            startServiceIfNeeded(context)
+            if (!(fromBootBroadcast && Build.VERSION.SDK_INT >= 35)) {
+                startServiceIfNeeded(context)
+            }
         }
 
         private fun createAlarmPendingIntent(context: Context): PendingIntent {
@@ -550,9 +737,28 @@ class StellaReservationService : Service() {
             )
         }
 
-        private fun registerPreWarmAlarmIfAppropriate(context: Context, targetTimeMs: Long) {
+        private fun registerPreWarmAlarmIfAppropriate(
+            context: Context,
+            targetTimeMs: Long,
+            allowImmediate: Boolean = false
+        ) {
+            val nowMs = System.currentTimeMillis()
             val triggerAt = targetTimeMs - PREWARM_LEAD_MS
-            if (triggerAt <= System.currentTimeMillis() + 10_000L) return
+            if (triggerAt <= nowMs + 5_000L) {
+                if (allowImmediate && (targetTimeMs - nowMs) >= 12_000L) {
+                    val warmIntent = Intent(context, StellaReservationService::class.java).apply {
+                        action = ACTION_PREWARM_BATCH
+                    }
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            context.startForegroundService(warmIntent)
+                        } else {
+                            context.startService(warmIntent)
+                        }
+                    }
+                }
+                return
+            }
 
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = createPreWarmPendingIntent(context)
