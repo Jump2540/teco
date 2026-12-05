@@ -2112,7 +2112,7 @@ test('Live rescheduling via quickStepTime, onTimeInputChange, and onServerPingRe
     assert.ok(Math.abs((scheduledPayloads[2][0] - steppedTs) - 2000) <= 50, `Expected +2000ms skew re-alignment, got ${scheduledPayloads[2][0] - steppedTs}`);
 
     // Boundary check: positive skew making adjustedTargetMs <= Date.now() clamps near now (+50ms) rather than reverting +skew ms late
-    const soonDate = new Date(Date.now() + 300);
+    const soonDate = new Date(Date.now() + 2000);
     const nearStr = [soonDate.getHours(), soonDate.getMinutes(), soonDate.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
     vm.runInContext('serverConfig.clockSkewMs = 5000; serverConfig.clockSyncEnabled = true;', ctx);
     const calcFn = vm.runInContext('computeRawAndAdjustedScheduleTimes', ctx);

@@ -28,7 +28,7 @@
 | ![실행 센터](./portfolio/assets/01_exec_standby_dark.png) | ![운영 현황](./portfolio/assets/02_dash_hub_dark.png) | ![세션 관리](./portfolio/assets/03_sessions_vault_dark.png) |
 
 ### 작업 설계 & 실서버 예약 관리 (Light Paper Theme)
-| 예약 작업 큐 · 폴더 | 4단계 작업 등록 마법사 | 실서버 예약 내역 · 드라이런 |
+| 예약 작업 큐 · 날짜별 목록 | 4단계 작업 등록 마법사 | 실서버 예약 내역 · 드라이런 |
 |---|---|---|
 | ![예약 작업](./portfolio/assets/04_tasks_folders_light.png) | ![작업 마법사](./portfolio/assets/05_task_wizard_slots_light.png) | ![예약 내역](./portfolio/assets/07_reservations_list_light.png) |
 
