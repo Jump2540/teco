@@ -4,6 +4,7 @@
 
 ### 버전 히스토리
 - **v1.4 (build 5)**: 테스트 코드 신뢰성 강화(상대 날짜·브리지 모의 객체·E2E 예외/파일 선택 단언), R8 릴리스 APK·인플레이스 업그레이드(`v1.3 → v1.4`) 검증 완료
+- **포트폴리오 & 실사용 스크린샷**: [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md) · 인터랙티브 웹 쇼케이스 [`docs/portfolio/index.html`](docs/portfolio/index.html)
 - **v1.3 (build 4)**: Keystore IPC 일괄 배치 프리패치, 백그라운드 타이머 쓰로틀링, $O(N+M)$ 스케줄링/렌더링 최적화
 - **v1.2 (build 3)**: UI/UX 고도화, Android 15 Edge-to-Edge·IME 인셋 대응 및 다크/라이트 페이퍼 테마 정밀 검수
 - **v1.1 (build 2)**: Keystore AES-256-GCM 암호화 볼트, 스웜 엔진, 실서버 검증 및 중앙 업데이트 기반 구축

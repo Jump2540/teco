@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TECO (테코) v1.4 — Android · WebView 예약 자동화 포트폴리오</title>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #131313;
+      --surface-2: #1c1c1c;
+      --border: #2a2a2a;
+      --text: #f5f5f5;
+      --muted: #a1a1a1;
+      --accent: #ffffff;
+      --accent-fg: #0d0d0d;
+      --pill: #202020;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    html[data-theme="light"] {
+      --bg: #f6f6f4;
+      --surface: #ffffff;
+      --surface-2: #efefec;
+      --border: #deded8;
+      --text: #141414;
+      --muted: #61615c;
+      --accent: #141414;
+      --accent-fg: #ffffff;
+      --pill: #e9e9e5;
+      --shadow: 0 18px 46px rgba(0, 0, 0, 0.12);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      overflow-x: clip;
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
+      line-height: 1.55;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 14px; min-height: 62px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -0.04em; font-size: 18px; }
+    .brand-mark {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: var(--accent); color: var(--accent-fg);
+      display: grid; place-items: center; font-weight: 900; font-size: 14px;
+    }
+    .ver-badge {
+      font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--pill); color: var(--muted);
+    }
+    .nav-links { display: flex; align-items: center; gap: 18px; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+    .theme-btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 9px; padding: 7px 12px; font: inherit; font-size: 12px; font-weight: 650;
+      cursor: pointer; white-space: nowrap;
+    }
+    @media (max-width: 720px) { .nav-links { display: none; } }
+
+    /* Hero */
+    .hero {
+      padding: 54px 0 42px;
+      display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 36px; align-items: center;
+    }
+    @media (max-width: 920px) { .hero { grid-template-columns: 1fr; padding-top: 32px; } }
+    .kicker {
+      font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+      color: var(--muted); font-weight: 700; margin-bottom: 10px;
+    }
+    .hero h1 {
+      margin: 0 0 14px; font-size: clamp(30px, 4.4vw, 48px);
+      line-height: 1.14; letter-spacing: -0.05em; font-weight: 850;
+    }
+    .hero p {
+      margin: 0 0 24px; color: var(--muted); font-size: 15.5px; max-width: 60ch;
+    }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+    .btn-primary {
+      background: var(--accent); color: var(--accent-fg);
+      padding: 11px 18px; border-radius: 11px; font-weight: 700; font-size: 13.5px;
+      border: 1px solid var(--accent);
+    }
+    .btn-ghost {
+      background: var(--surface); color: var(--text);
+      padding: 11px 18px; border-radius: 11px; font-weight: 650; font-size: 13.5px;
+      border: 1px solid var(--border);
+    }
+    .metrics-strip {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+    }
+    @media (max-width: 600px) { .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .metric-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 13px 14px;
+    }
+    .metric-box strong {
+      display: block; font-size: 22px; font-weight: 800; letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric-box span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+    /* Hero Dual Device Stage */
+    .hero-stage {
+      display: flex; justify-content: center; align-items: center; gap: 14px;
+    }
+    .phone-frame {
+      background: #101010; border: 2px solid #2f2f2f; border-radius: 28px; padding: 8px;
+      box-shadow: var(--shadow); width: min(230px, 46%); transition: transform 0.25s ease; cursor: zoom-in;
+    }
+    .phone-frame.offset { transform: translateY(20px); }
+    .phone-frame:hover { transform: translateY(-4px); }
+    .phone-frame img { width: 100%; display: block; border-radius: 20px; height: auto; }
+    .phone-cap {
+      text-align: center; font-size: 11px; color: #bdbdbd; margin-top: 7px; font-weight: 600;
+    }
+
+    /* Section */
+    section { padding: 48px 0; border-top: 1px solid var(--border); }
+    .sec-head {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+      gap: 14px; margin-bottom: 24px;
+    }
+    .sec-head h2 { margin: 4px 0 0; font-size: 26px; letter-spacing: -0.04em; font-weight: 800; }
+    .sec-desc { color: var(--muted); font-size: 14px; max-width: 58ch; margin: 6px 0 0; }
+
+    /* Filters */
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .f-btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+      padding: 7px 13px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 650;
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .f-btn.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+    /* Gallery Grid */
+    .gallery {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px;
+    }
+    .shot-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      overflow: hidden; display: flex; flex-direction: column;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .shot-card[hidden] { display: none; }
+    .shot-card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+    .shot-media {
+      background: var(--surface-2); padding: 16px 24px 0; cursor: zoom-in;
+      display: flex; justify-content: center;
+    }
+    .shot-media img {
+      width: 100%; max-width: 210px; border-radius: 18px 18px 0 0;
+      border: 1px solid var(--border); border-bottom: 0; display: block;
+    }
+    .shot-body { padding: 15px 16px 17px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .shot-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag {
+      font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+      background: var(--pill); color: var(--muted); border: 1px solid var(--border);
+    }
+    .shot-body h3 { margin: 0; font-size: 15.5px; letter-spacing: -0.02em; font-weight: 750; }
+    .shot-body p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+    /* Architecture & Tech Grid */
+    .arch-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+    }
+    @media (max-width: 900px) { .arch-grid { grid-template-columns: 1fr; } }
+    .arch-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+    }
+    .arch-step {
+      font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: var(--muted); margin-bottom: 8px;
+    }
+    .arch-card h3 { margin: 0 0 8px; font-size: 17px; letter-spacing: -0.02em; }
+    .arch-card p { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
+    .code-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .code-pill {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px; padding: 3px 8px; border-radius: 6px;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    }
+
+    /* Pipeline SVG */
+    .pipeline-card {
+      margin-top: 18px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px; overflow-x: auto;
+    }
+    .pipeline-row {
+      display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 10px; min-width: 760px;
+    }
+    .pipe-node {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+      position: relative;
+    }
+    .pipe-node small { display: block; font-size: 10.5px; font-weight: 700; color: var(--muted); }
+    .pipe-node b { display: block; font-size: 13.5px; margin: 4px 0; }
+    .pipe-node span { display: block; font-size: 12px; color: var(--muted); }
+
+    /* QA Table */
+    .qa-wrap {
+      overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+    }
+    .qa-table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px;
+    }
+    .qa-table th, .qa-table td {
+      padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border);
+    }
+    .qa-table th { background: var(--surface-2); font-size: 12px; color: var(--muted); font-weight: 700; }
+    .qa-table tr:last-child td { border-bottom: 0; }
+    .status-pass {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: var(--accent); color: var(--accent-fg);
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.86);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      max-width: 440px; width: 100%; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 20px; padding: 16px; text-align: center;
+    }
+    .lightbox-inner img { width: 100%; max-height: 76vh; object-fit: contain; border-radius: 14px; }
+    .lightbox-cap { margin: 10px 0 8px; font-size: 13.5px; color: var(--muted); }
+    .lb-close {
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      padding: 8px 16px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 0 44px;
+      font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <div class="brand">
+        <span class="brand-mark">T</span>
+        <span>TECO · 테코</span>
+        <span class="ver-badge">v1.4 · build 5</span>
+      </div>
+      <nav class="nav-links" aria-label="포트폴리오 섹션">
+        <a href="#screens">실제 앱 화면</a>
+        <a href="#architecture">핵심 아키텍처</a>
+        <a href="#verification">품질·검증 수치</a>
+        <a href="https://github.com/Jump2540/teco/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a>
+      </nav>
+      <button type="button" class="theme-btn" id="themeToggle" onclick="toggleTheme()">라이트 모드</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" style="border-top:0;">
+      <div>
+        <div class="kicker">ANDROID NATIVE · WEBVIEW HYBRID · AUTOMATION</div>
+        <h1>정밀 스케줄링과 멀티 에이전트<br/>스웜을 담은 테니스 예약 앱</h1>
+        <p>
+          <strong>TECO</strong>는 대구 북구 테니스협회(<code>dbgta.or.kr</code>) 모바일 예약·조회·취소 흐름을
+          Kotlin 네이티브 엔진과 모노크롬 Paper WebView SPA로 통합 구현한 Android 15 대응 하이브리드 애플리케이션입니다.
+          실제 Android 15 에뮬레이터에서 구동한 최신 <strong>v1.4 (build 5)</strong> 실사용 캡처를 기반으로 구성했습니다.
+        </p>
+        <div class="hero-cta">
+          <a class="btn-primary" href="#screens">실제 앱 화면 10종 보기 ↓</a>
+          <a class="btn-ghost" href="https://github.com/Jump2540/teco" target="_blank" rel="noreferrer">GitHub 저장소 보기 ↗</a>
+        </div>
+        <div class="metrics-strip">
+          <div class="metric-box"><strong>43 / 43</strong><span>JS 단위·통합 통과</span></div>
+          <div class="metric-box"><strong>67 / 67</strong><span>Kotlin·HTTP 테스트 통과</span></div>
+          <div class="metric-box"><strong>51 / 51</strong><span>UI 전수 감사 0건 결함</span></div>
+          <div class="metric-box"><strong>1.88 s</strong><span>R8 APK 콜드 스타트</span></div>
+        </div>
+      </div>
+
+      <div class="hero-stage">
+        <figure class="phone-frame" onclick="openLightbox('./assets/01_exec_standby_dark.png', '실행 센터 — T-35s 예열 및 정밀 예약 대기 카운트다운 (Dark)')">
+          <img src="./assets/01_exec_standby_dark.png" alt="실행 센터 예약 대기 화면" />
+          <figcaption class="phone-cap">실행 대기 콘솔 (Dark)</figcaption>
+        </figure>
+        <figure class="phone-frame offset" onclick="openLightbox('./assets/04_tasks_folders_light.png', '예약 작업 큐 — 다중 작업·코트·폴백 관리 (Light Paper)')">
+          <img src="./assets/04_tasks_folders_light.png" alt="예약 작업 큐 라이트 페이퍼 화면" />
+          <figcaption class="phone-cap">예약 작업 큐 (Light Paper)</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="screens">
+      <div class="sec-head">
+        <div>
+          <div class="kicker">LIVE ANDROID 15 CAPTURES · v1.4 (build 5)</div>
+          <h2>실제 앱 사용 화면 쇼케이스</h2>
+          <p class="sec-desc">에뮬레이터(API 35, 1080×2400)에서 Keystore 암호화 세션·작업·스웜 리포트를 구동해 직접 캡처한 실제 화면입니다. 이미지를 클릭하면 확대됩니다.</p>
+        </div>
+        <div class="filters" role="group" aria-label="화면 필터">
+          <button type="button" class="f-btn active" data-filter="all">전체 (10)</button>
+          <button type="button" class="f-btn" data-filter="exec">실행·스웜</button>
+          <button type="button" class="f-btn" data-filter="vault">세션·보안</button>
+          <button type="button" class="f-btn" data-filter="tasks">작업·배정</button>
+          <button type="button" class="f-btn" data-filter="dark">다크 테마</button>
+          <button type="button" class="f-btn" data-filter="light">라이트 테마</button>
+        </div>
+      </div>
+
+      <div class="gallery" id="gallery">
+        <article class="shot-card" data-cats="exec dark">
+          <div class="shot-media" onclick="openLightbox('./assets/01_exec_standby_dark.png', '01. 실행 센터 — AlarmManager 정밀 예약 대기 및 시차 보정')">
+            <img src="./assets/01_exec_standby_dark.png" alt="실행 센터 대기 화면" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">실행·스웜</span><span class="tag">Dark</span></div>
+            <h3>실행 센터 · 정밀 타이머 대기</h3>
+            <p>목표 시각 카운트다운, T-35s 예열 안내, HTTP Date 기반 시계 편차 보정, 스웜 배수 및 세션 준비 요약을 한 화면에 배치했습니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="exec dark">
+          <div class="shot-media" onclick="openLightbox('./assets/02_dash_hub_dark.png', '02. 운영 현황 대시보드 — 세션별 예약 이력 및 실행 상태 매트릭스')">
+            <img src="./assets/02_dash_hub_dark.png" alt="운영 현황 대시보드" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">실행·스웜</span><span class="tag">Dark</span></div>
+            <h3>운영 현황 Control Hub</h3>
+            <p>전체·준비 가능·대기·점검 필요 지표를 실시간 집계하고 세션별 최근 예약 이력과 즉시 수정 진입점을 제공합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="vault dark">
+          <div class="shot-media" onclick="openLightbox('./assets/03_sessions_vault_dark.png', '03. 세션 관리 — Android Keystore AES-256-GCM 암호화 볼트')">
+            <img src="./assets/03_sessions_vault_dark.png" alt="세션 관리 Keystore 볼트" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">세션·보안</span><span class="tag">Dark</span></div>
+            <h3>세션 관리 · Keystore Vault</h3>
+            <p>비밀번호와 PHPSESSID를 Android Keystore(AES-256-GCM)에 격리 보관하며 만료/정상 상태를 일괄 진단·갱신합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="tasks light">
+          <div class="shot-media" onclick="openLightbox('./assets/04_tasks_folders_light.png', '04. 예약 작업 큐 — 날짜/폴더 그룹 정렬 및 다중 작업 제어')">
+            <img src="./assets/04_tasks_folders_light.png" alt="예약 작업 큐" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">작업·배정</span><span class="tag">Light</span></div>
+            <h3>예약 작업 큐 · 폴더 관리</h3>
+            <p>작업·계정·날짜 검색, 목록/폴더 전환, 다중 선택 실행·삭제와 준비 가능 상태 분포를 컴팩트하게 제공합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="tasks light">
+          <div class="shot-media" onclick="openLightbox('./assets/05_task_wizard_slots_light.png', '05. 4단계 작업 등록 마법사 — DBGTA 운영 규칙 및 잔여 코트 실시간 조회')">
+            <img src="./assets/05_task_wizard_slots_light.png" alt="4단계 작업 마법사" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">작업·배정</span><span class="tag">Light</span></div>
+            <h3>4단계 작업 마법사 · 가드레일</h3>
+            <p>D+7 오픈 기간과 4코트 07~09시 마감 규칙을 자동 검증하며 실서버 잔여 코트 시간대를 즉시 조회합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="tasks dark">
+          <div class="shot-media" onclick="openLightbox('./assets/06_smart_allocator_dark.png', '06. 스마트 자동 배정 — 최근 미예약 계정 우선 균등 할당 검토')">
+            <img src="./assets/06_smart_allocator_dark.png" alt="스마트 자동 배정" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">작업·배정</span><span class="tag">Dark</span></div>
+            <h3>스마트 간편 배정 위저드</h3>
+            <p>최근 7일/14일 예약 이력이 없는 세션을 우선 선별해 원하는 코트·시간대(계정당 최대 2타임)로 자동 분배합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="vault light">
+          <div class="shot-media" onclick="openLightbox('./assets/07_reservations_list_light.png', '07. 실서버 예약 내역 — 확정 일정·드라이런 시뮬레이션·원터치 취소')">
+            <img src="./assets/07_reservations_list_light.png" alt="실서버 예약 내역" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">세션·보안</span><span class="tag">Light</span></div>
+            <h3>실서버 예약 조회 · 드라이런</h3>
+            <p>다음 확정 일정(D-5) 하이라이트와 실서버 미전송 드라이런 시뮬레이션, 안전한 예약 취소 연동을 지원합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="exec dark">
+          <div class="shot-media" onclick="openLightbox('./assets/08_run_center_report_dark.png', '08. 스웜 실행 결과 리포트 — 실서버 등재 대조 및 PNG 이미지 리포트')">
+            <img src="./assets/08_run_center_report_dark.png" alt="실행 결과 리포트" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">실행·스웜</span><span class="tag">Dark</span></div>
+            <h3>스웜 실행 결과 · 실패 재시도</h3>
+            <p>HTTP 200 응답에 그치지 않고 실서버 예약 목록 대조까지 마친 결과 요약, PNG 리포트 생성 및 실패 건 재시도를 제공합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="exec dark">
+          <div class="shot-media" onclick="openLightbox('./assets/09_exec_options_policy_dark.png', '09. 실행 엔진 정책 — 스웜 프리셋·시차 분산·정찰 에이전트 설정')">
+            <img src="./assets/09_exec_options_policy_dark.png" alt="실행 엔진 스웜 정책" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">실행·스웜</span><span class="tag">Dark</span></div>
+            <h3>병렬 스웜 · 사전 점검 정책</h3>
+            <p>작업당 1~4명의 Striker 동시 타격 워커와 발사 시차(0~120ms), 정찰 에이전트(Scout) 활성화 정책을 제어합니다.</p>
+          </div>
+        </article>
+
+        <article class="shot-card" data-cats="vault light">
+          <div class="shot-media" onclick="openLightbox('./assets/10_about_architecture_light.png', '10. 시스템 아키텍처 & v1.4 중앙 업데이트 정보')">
+            <img src="./assets/10_about_architecture_light.png" alt="앱 정보 및 아키텍처" loading="eager" />
+          </div>
+          <div class="shot-body">
+            <div class="shot-tags"><span class="tag">세션·보안</span><span class="tag">Light</span></div>
+            <h3>시스템 아키텍처 · 중앙 업데이트</h3>
+            <p>v1.4 (build 5) 메타데이터와 GitHub Releases SHA-256·서명 키 일치 검증 업데이터 구조를 확인할 수 있습니다.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="sec-head">
+        <div>
+          <div class="kicker">ENGINEERING ARCHITECTURE</div>
+          <h2>핵심 설계 및 문제 해결</h2>
+          <p class="sec-desc">네트워크 불안정·OS 백그라운드 제약·중복 예약 위험을 구조적으로 차단하기 위한 네이티브 계층 설계입니다.</p>
+        </div>
+      </div>
+
+      <div class="arch-grid">
+        <div class="arch-card">
+          <div class="arch-step">01 · PRECISION SWARM ENGINE</div>
+          <h3>Scout · Strikers · Verifier 3단계 실행</h3>
+          <p>사전 잔여 코트 병렬 스캔(Scout) 후 시차 분산 요청(Strikers)을 발사하며, <code>AtomicBoolean</code> 승자 게이트와 실서버 목록 대조(Verifier)로 거짓 성공·중복 예약을 차단합니다.</p>
+          <div class="code-pills">
+            <span class="code-pill">ParallelAgentCoordinator.kt</span>
+            <span class="code-pill">DbgtaHttpClient.kt</span>
+          </div>
+        </div>
+        <div class="arch-card">
+          <div class="arch-step">02 · SECURITY & KEYSTORE VAULT</div>
+          <h3>AES-256-GCM 하드웨어 격리 저장</h3>
+          <p>자격 증명을 WebView <code>localStorage</code>에서 분리해 Android Keystore에 암호화 보관하고, <code>WebViewAssetLoader</code>와 엄격한 CSP·<code>FileSafety</code> 경로 검증을 적용했습니다.</p>
+          <div class="code-pills">
+            <span class="code-pill">CredentialVault.kt</span>
+            <span class="code-pill">FileSafety.kt</span>
+            <span class="code-pill">JsBridgeSerializer.kt</span>
+          </div>
+        </div>
+        <div class="arch-card">
+          <div class="arch-step">03 · ANDROID 15 LIFECYCLE & UPDATE</div>
+          <h3>Doze 우회 스케줄링 & 무결성 자가 업데이트</h3>
+          <p><code>AlarmManager.setAlarmClock</code>, FGS(<code>dataSync</code>), 포그라운드/백그라운드 실행 상호 배제 락과 더불어 SHA-256 + 서명 인증서 일치 검증 후 설치기를 호출합니다.</p>
+          <div class="code-pills">
+            <span class="code-pill">StellaReservationService.kt</span>
+            <span class="code-pill">StellaAlarmReceiver.kt</span>
+            <span class="code-pill">AppUpdateManager.kt</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline-card">
+        <div class="kicker" style="margin-bottom:10px;">RESERVATION EXECUTION & IDEMPOTENCY FLOW</div>
+        <div class="pipeline-row">
+          <div class="pipe-node">
+            <small>T - 35s</small>
+            <b>Pre-Warm & Skew</b>
+            <span>HTTP Date 헤더 시차 보정 및 세션·소켓 예열</span>
+          </div>
+          <div class="pipe-node">
+            <small>T - 0s</small>
+            <b>Atomic Claim Lock</b>
+            <span>포그라운드/백그라운드 이중 발송 선점 잠금</span>
+          </div>
+          <div class="pipe-node">
+            <small>STAGE 1</small>
+            <b>Scout & Strikers</b>
+            <span>오픈 코트 병렬 스캔 및 시차 분산 멀티 POST</span>
+          </div>
+          <div class="pipe-node">
+            <small>STAGE 2</small>
+            <b>Verifier Real Check</b>
+            <span>5xx/타임아웃 시 맹목 재시도 금지·목록 실조회</span>
+          </div>
+          <div class="pipe-node">
+            <small>STAGE 3</small>
+            <b>Fallback & Report</b>
+            <span>미확정 시 대체 코트 전환 및 PNG 리포트 저장</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="verification">
+      <div class="sec-head">
+        <div>
+          <div class="kicker">PRODUCTION VERIFICATION LEDGER</div>
+          <h2>v1.4 검증 및 품질 지표</h2>
+          <p class="sec-desc">릴리스 전 전수 감사와 자동화 회귀 테스트로 실제 동작이 확인된 수치만 기록했습니다.</p>
+        </div>
+      </div>
+
+      <div class="qa-wrap"><table class="qa-table">
+        <thead>
+          <tr>
+            <th>검증 레이어</th>
+            <th>검증 범위</th>
+            <th>결과</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>프론트엔드 단위·통합</td>
+            <td>XSS 차단, Keystore 마이그레이션, 스웜 상태, 상대 날짜 회귀 (<code>tests/tool_frontend.test.mjs</code>)</td>
+            <td><span class="status-pass">43 / 43 통과</span></td>
+          </tr>
+          <tr>
+            <td>Kotlin · HTTP 통합</td>
+            <td><code>LocalTestHttpServer</code> 기반 EUC-KR 파싱, 타임아웃·5xx 중복 방지, 업데이트 서명 검증</td>
+            <td><span class="status-pass">67 / 67 통과</span></td>
+          </tr>
+          <tr>
+            <td>브라우저 실클릭 · 디자인 감사</td>
+            <td>Headless Edge CDP 16대 워크플로(예외 0건) 및 Dark/Light/360px 51면 시각 검사</td>
+            <td><span class="status-pass">16 / 16 · 51 / 51</span></td>
+          </tr>
+          <tr>
+            <td>Android 15 R8 Release · 업그레이드</td>
+            <td>비행기 모드 복구, DocumentsUI 3종 파일, <code>v1.3 → v1.4</code> 무삭제 업그레이드, Logcat 치명 오류 0건</td>
+            <td><span class="status-pass">R8 실구동 통과</span></td>
+          </tr>
+        </tbody>
+      </table></div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>TECO (테코) v1.4 (build 5) · Developed by minseo (컨트리뷰션: 신철우)</span>
+    <span>Captured on Android 15 (API 35) · R8 Minified Build</span>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" onclick="closeLightbox(event)">
+    <div class="lightbox-inner" onclick="event.stopPropagation()">
+      <img id="lbImg" src="" alt="" />
+      <div class="lightbox-cap" id="lbCap"></div>
+      <button type="button" class="lb-close" onclick="closeLightbox()">닫기</button>
+    </div>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      root.setAttribute('data-theme', next);
+      document.getElementById('themeToggle').textContent = next === 'light' ? '다크 모드' : '라이트 모드';
+    }
+
+    document.querySelectorAll('.f-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.f-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const filter = btn.dataset.filter;
+        document.querySelectorAll('.shot-card').forEach((card) => {
+          const cats = (card.dataset.cats || '').split(/\s+/);
+          card.hidden = filter !== 'all' && !cats.includes(filter);
+        });
+      });
+    });
+
+    function openLightbox(src, cap) {
+      const lb = document.getElementById('lightbox');
+      document.getElementById('lbImg').src = src;
+      document.getElementById('lbImg').alt = cap;
+      document.getElementById('lbCap').textContent = cap;
+      lb.classList.add('open');
+    }
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('open');
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLightbox();
+    });
+  </script>
+</body>
+</html>
