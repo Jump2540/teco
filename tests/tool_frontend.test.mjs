@@ -10,6 +10,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TOOL_HTML_PATH = path.resolve(__dirname, '../app/src/main/assets/tool.html');
 
+function relDate(daysOffset = 5) {
+    const d = new Date(Date.now() + daysOffset * 86400000);
+    return [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, '0'),
+        String(d.getDate()).padStart(2, '0')
+    ].join('-');
+}
+
 function createElementStub(tagName = 'div', id = '') {
     const classSet = new Set();
     const attrs = new Map();
@@ -242,6 +251,15 @@ function loadToolHtmlContext(initialStorage = {}, bridgeOverrides = {}) {
         showSystemNotification: (...args) => {
             bridgeCalls.push(['showSystemNotification', ...args]);
         },
+        openExternalBrowser: (...args) => { bridgeCalls.push(['openExternalBrowser', ...args]); },
+        setSystemThemeNative: (...args) => { bridgeCalls.push(['setSystemThemeNative', ...args]); },
+        setBgEnabledNative: (...args) => { bridgeCalls.push(['setBgEnabledNative', ...args]); },
+        requestNotificationPermissionNative: () => { bridgeCalls.push(['requestNotificationPermissionNative']); return true; },
+        getAgentSwarmConfigNative: () => JSON.stringify({ agentCount: 3, staggerMs: 45, aggressiveRetry: true }),
+        cancelAppUpdateDownloadNative: () => { bridgeCalls.push(['cancelAppUpdateDownloadNative']); return true; },
+        installPendingUpdateNative: () => { bridgeCalls.push(['installPendingUpdateNative']); return true; },
+        shareFileNative: (...args) => { bridgeCalls.push(['shareFileNative', ...args]); },
+        shareImageNative: (...args) => { bridgeCalls.push(['shareImageNative', ...args]); return true; },
         vibrate: () => {},
         ...bridgeOverrides,
     };
@@ -461,7 +479,7 @@ test('startup migrates legacy plaintext secrets to native vault and scrubs expor
         { id: 'acc_1', name: '테코계정', userId: 'kim', userPw: 'secretPw!', phpsessid: 'sess123', uniqid: 'uniq456' }
     ];
     const legacyTasks = [
-        { accountId: 'acc_1', name: '테코계정', userId: 'kim', userPw: 'secretPw!', phpsessid: 'sess123', uniqid: 'uniq456', court: '2코트', date: '2026-12-01' }
+        { accountId: 'acc_1', name: '테코계정', userId: 'kim', userPw: 'secretPw!', phpsessid: 'sess123', uniqid: 'uniq456', court: '2코트', date: relDate(4) }
     ];
     const { ctx, storageMap, bridgeCalls } = loadToolHtmlContext({
         aurora_registered_accounts: JSON.stringify(legacyAccounts),
@@ -584,9 +602,10 @@ test('onServerPingResult renders real HTTP status and clock skew without HTML in
 });
 
 test('executeBatch tracks real async onSendReservationResult failure vs success and syncs clearLastExecutionResultNative', async () => {
+    const dBatch = relDate(5);
     const scheduledTasks = [
-        { accountId: 'acc_ok', name: '성공계정', userId: 'u1', court: '2코트', date: '2026-12-10', time1: '06:00' },
-        { accountId: 'acc_fail', name: '실패계정', userId: 'u2', court: '3코트', date: '2026-12-10', time1: '07:00' }
+        { accountId: 'acc_ok', name: '성공계정', userId: 'u1', court: '2코트', date: dBatch, time1: '06:00' },
+        { accountId: 'acc_fail', name: '실패계정', userId: 'u2', court: '3코트', date: dBatch, time1: '07:00' }
     ];
     let ctxRef;
     const { ctx, storageMap, bridgeCalls } = loadToolHtmlContext(
@@ -649,9 +668,10 @@ test('executeBatch normalizes matched accountId, passes separate court/displayNa
         { id: 'vault_id_2', name: '김철수2팀', userId: 'kim2', hasSession: true }
     ];
     // Stale tasks lack accountId (legacy format)
+    const dStale = relDate(5);
     const staleTasks = [
-        { name: '홍길동1팀', userId: 'hong1', court: '3코트', date: '2026-12-10', time1: '17 ~ 18', time2: '선택안함' },
-        { name: '김철수2팀', userId: 'kim2', court: '4코트', date: '2026-12-10', time1: '18 ~ 19', time2: '19 ~ 20' }
+        { name: '홍길동1팀', userId: 'hong1', court: '3코트', date: dStale, time1: '17 ~ 18', time2: '선택안함' },
+        { name: '김철수2팀', userId: 'kim2', court: '4코트', date: dStale, time1: '18 ~ 19', time2: '19 ~ 20' }
     ];
     let ctxRef;
     let inFlight = 0;
@@ -701,7 +721,7 @@ test('executeBatch normalizes matched accountId, passes separate court/displayNa
 
 test('scheduler applies server clock skew, pre-warms at T-35s, and aborts foreground fire when claimScheduledExecutionNative returns false', () => {
     const reg = [{ id: 'acc_1', name: '테코', userId: 'u1', hasSession: true }];
-    const tasks = [{ accountId: 'acc_1', name: '테코', userId: 'u1', court: '2코트', date: '2026-12-04', time1: '07 ~ 08' }];
+    const tasks = [{ accountId: 'acc_1', name: '테코', userId: 'u1', court: '2코트', date: relDate(4), time1: '07 ~ 08' }];
     const scheduledPayloads = [];
     const sendCalls = [];
 
@@ -808,13 +828,14 @@ test('appendLog appends O(1) child rows and caps retained entries per session', 
 });
 
 test('executeBatch performs live court failover and enforces ground-truth verifyBookingOnServerNative', async () => {
+    const dFb = relDate(5);
     const tasks = [
         {
             accountId: 'acc_fb',
             name: '폴백성공',
             userId: 'u1',
             court: '2코트',
-            date: '2026-12-04',
+            date: dFb,
             time1: '09 ~ 10',
             time2: '10 ~ 11',
             fallbackPolicy: 'SAME_TIME_OTHER_COURT'
@@ -824,7 +845,7 @@ test('executeBatch performs live court failover and enforces ground-truth verify
             name: '미등재감지',
             userId: 'u2',
             court: '1코트',
-            date: '2026-12-04',
+            date: dFb,
             time1: '13 ~ 14',
             time2: '선택안함',
             fallbackPolicy: 'NONE'
@@ -862,7 +883,7 @@ test('executeBatch performs live court failover and enforces ground-truth verify
                             status: 'CONFIRMED',
                             confirmedOnServer: true,
                             fetchLatencyMs: 68,
-                            matchedSummary: '2026-12-04 · 3코트 09~11',
+                            matchedSummary: `${dFb} · 3코트 09~11`,
                             message: '실서버 확정'
                         }));
                     } else {
@@ -896,6 +917,7 @@ test('executeBatch performs live court failover and enforces ground-truth verify
 
 test('onBackgroundExecutionCompleted reflects actual failure counts honestly instead of hardcoded success', () => {
     const { ctx, elementsById } = loadToolHtmlContext();
+    const dBg = relDate(4);
     const failReport = {
         totalTargets: 2,
         successCount: 0,
@@ -904,8 +926,8 @@ test('onBackgroundExecutionCompleted reflects actual failure counts honestly ins
         recoveredCount: 0,
         unconfirmedCount: 1,
         items: [
-            { name: '테코1', court: '2코트', date: '2026-12-04', time1: '09 ~ 10', status: 'FAILED', responseMsg: '이미 마감됨' },
-            { name: '테코2', court: '1코트', date: '2026-12-04', time1: '10 ~ 11', status: 'FAILED', responseMsg: '목록 미등재' }
+            { name: '테코1', court: '2코트', date: dBg, time1: '09 ~ 10', status: 'FAILED', responseMsg: '이미 마감됨' },
+            { name: '테코2', court: '1코트', date: dBg, time1: '10 ~ 11', status: 'FAILED', responseMsg: '목록 미등재' }
         ]
     };
     const b64 = Buffer.from(JSON.stringify(failReport), 'utf8').toString('base64');
@@ -916,8 +938,9 @@ test('onBackgroundExecutionCompleted reflects actual failure counts honestly ins
 });
 
 test('multi-agent swarm UI dispatches runMultiAgentBatchNative, renders XSS-safe live worker snapshots, and forwards config', async () => {
+    const dSwarm = relDate(5);
     const tasks = [
-        { accountId: 'acc_s1', name: '스웜1', userId: 'u1', court: '2코트', date: '2026-12-04', time1: '09 ~ 10', time2: '선택안함' }
+        { accountId: 'acc_s1', name: '스웜1', userId: 'u1', court: '2코트', date: dSwarm, time1: '09 ~ 10', time2: '선택안함' }
     ];
     let ctxRef;
     const swarmCalls = [];
@@ -952,7 +975,7 @@ test('multi-agent swarm UI dispatches runMultiAgentBatchNative, renders XSS-safe
                             name: '스웜1',
                             userId: 'u1',
                             court: '2코트',
-                            date: '2026-12-04',
+                            date: dSwarm,
                             time1: '09 ~ 10',
                             time2: '선택안함',
                             status: 'COMPLETED',
@@ -996,7 +1019,7 @@ test('multi-agent swarm UI dispatches runMultiAgentBatchNative, renders XSS-safe
 
 test('toggleTimerReservation forwards multi-agent swarm config to native scheduler', () => {
     const reg = [{ id: 'acc_1', name: '테코', userId: 'u1', hasSession: true }];
-    const tasks = [{ accountId: 'acc_1', name: '테코', userId: 'u1', court: '2코트', date: '2026-12-04', time1: '07 ~ 08' }];
+    const tasks = [{ accountId: 'acc_1', name: '테코', userId: 'u1', court: '2코트', date: relDate(4), time1: '07 ~ 08' }];
     const schedCalls = [];
 
     const { ctx, elementsById } = loadToolHtmlContext(
@@ -1098,13 +1121,14 @@ test('inline reservation target preview escapes XSS and toggleSchedTaskActive fi
 });
 
 test('custom fallbacks array takes priority before automatic policy and honors even when fallbackPolicy is NONE', async () => {
+    const dCfb = relDate(5);
     const tasks = [
         {
             accountId: 'acc_cfb',
             name: '지정폴백',
             userId: 'u1',
             court: '2코트',
-            date: '2026-12-04',
+            date: dCfb,
             time1: '09 ~ 10',
             time2: '10 ~ 11',
             fallbackPolicy: 'NONE',
@@ -1148,7 +1172,7 @@ test('custom fallbacks array takes priority before automatic policy and honors e
                         status: 'CONFIRMED',
                         confirmedOnServer: true,
                         fetchLatencyMs: 40,
-                        matchedSummary: '2026-12-04 · 1코트 13~14',
+                        matchedSummary: `${dCfb} · 1코트 13~14`,
                         message: '실서버 확정'
                     }));
                 });
@@ -1210,7 +1234,7 @@ test('Smart Allocator saOpen & buildPlan work cleanly with flat getUniqueBaseAcc
             { id: 'acc_b', name: '이서연', userId: 'seoyeon_2', hasSession: true, sessionStatus: 'VALID' }
         ]),
         aurora_accounts: JSON.stringify([
-            { id: 't_1', accountId: 'acc_a', name: '기존작업', userId: 'minseo_1', court: '1코트', date: '2026-12-13', time1: '09 ~ 10', time2: '선택안함', hasSession: true }
+            { id: 't_1', accountId: 'acc_a', name: '기존작업', userId: 'minseo_1', court: '1코트', date: relDate(6), time1: '09 ~ 10', time2: '선택안함', hasSession: true }
         ])
     });
     const $ = id => ctx.document.getElementById(id);
@@ -1430,10 +1454,12 @@ test('Account & task auto-login preserves userId, Keystore session across modal 
     assert.equal(savedRegs[0].hasSession, true);
 
     // Edit/save task later without retyping password/session must NOT wipe vault cookies
+    const dEditSave = relDate(5);
+    const dEditDot = dEditSave.replace(/-/g, '.');
     ctx.openModal(-1);
     ctx.document.getElementById('m_account_picker').value = '0';
     ctx.onAccountPickerSelect('0');
-    ctx.document.getElementById('m_date').value = '2026-12-07';
+    ctx.document.getElementById('m_date').value = dEditSave;
     ctx.document.getElementById('m_court').value = '2코트';
     ctx.document.getElementById('m_time1').value = '07 ~ 08';
     ctx.document.getElementById('m_time2').value = '선택안함';
@@ -1444,11 +1470,11 @@ test('Account & task auto-login preserves userId, Keystore session across modal 
 
     // NO-column reservation HTML table parses cleanly
     const parsedRows = ctx.parseReservationsFromHtml(
-        '<table><tr><th>NO</th><th>날짜</th><th>코트</th></tr><tr><td>1</td><td>2026.12.7</td><td>2코트 07 ~ 08</td><td><a href="del.php?idx=1">취소</a></td></tr></table>',
+        `<table><tr><th>NO</th><th>날짜</th><th>코트</th></tr><tr><td>1</td><td>${dEditDot}</td><td>2코트 07 ~ 08</td><td><a href="del.php?idx=1">취소</a></td></tr></table>`,
         savedRegs[0]
     );
     assert.equal(parsedRows.length, 1);
-    assert.equal(parsedRows[0].date, '2026-12-07');
+    assert.equal(parsedRows[0].date, dEditSave);
 });
 
 test('onAppResumed, live schedule re-sync, batch refresh failure tracking, and async profile deletion work cleanly', async () => {
@@ -1470,8 +1496,8 @@ test('onAppResumed, live schedule re-sync, batch refresh failure tracking, and a
                 { id: 'acc_2', name: '계정2', userId: 'u2', hasPassword: true, hasSession: true, sessionStatus: 'VALID' }
             ]),
             aurora_accounts: JSON.stringify([
-                { accountId: 'acc_1', name: '계정1', userId: 'u1', hasPassword: true, hasSession: true, court: '1코트', date: '2026-12-10', time1: '07 ~ 08', time2: '선택안함' },
-                { accountId: 'acc_2', name: '계정2', userId: 'u2', hasPassword: true, hasSession: true, court: '2코트', date: '2026-12-10', time1: '09 ~ 10', time2: '선택안함' }
+                { accountId: 'acc_1', name: '계정1', userId: 'u1', hasPassword: true, hasSession: true, court: '1코트', date: relDate(6), time1: '07 ~ 08', time2: '선택안함' },
+                { accountId: 'acc_2', name: '계정2', userId: 'u2', hasPassword: true, hasSession: true, court: '2코트', date: relDate(6), time1: '09 ~ 10', time2: '선택안함' }
             ]),
             aurora_bg_enabled: 'true'
         },
@@ -1584,7 +1610,7 @@ test('Round 3 logic: network failure preserves VALID status, Vault is not overwr
     ctx.prompt = () => { nativeDialogCalled = true; return 'x'; };
 
     // 1. Network timeout on fetch preserves VALID status; auth error on cancel marks EXPIRED
-    ctx.onReservationFetchResult('reg_keep', true, Buffer.from('<html><a href="logout.php">로그아웃</a><table><tr><td>2026-12-10</td><td>1코트 07 ~ 08</td></tr></table></html>', 'utf8').toString('base64'));
+    ctx.onReservationFetchResult('reg_keep', true, Buffer.from(`<html><a href="logout.php">로그아웃</a><table><tr><td>${relDate(6)}</td><td>1코트 07 ~ 08</td></tr></table></html>`, 'utf8').toString('base64'));
     let liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
     assert.equal(liveStatus.reg_keep, 'VALID');
 
@@ -1609,7 +1635,7 @@ test('Round 3 logic: network failure preserves VALID status, Vault is not overwr
     elementsById.get('m_user_id').value = 'kim_u';
     elementsById.get('m_user_pw').value = 'new_pw';
     elementsById.get('m_php').value = 'manual_php_123';
-    elementsById.get('m_date').value = '2026-12-20';
+    elementsById.get('m_date').value = relDate(10);
     elementsById.get('m_court').value = '2코트';
     elementsById.get('m_time1').value = '09 ~ 10';
     ctx.saveAccount();
@@ -1659,7 +1685,7 @@ test('onScheduledTargetRecalibrated, showInlineExitHint, permission status sync,
                 { id: 'acc_perm', name: '테스터', userId: 'tester1', hasSession: true, hasPassword: true }
             ]),
             aurora_accounts: JSON.stringify([
-                { id: 'task_perm', accountId: 'acc_perm', name: '테스터', userId: 'tester1', court: '1코트', date: '2026-12-25', time1: '09 ~ 10', time2: '선택안함', hasSession: true, enabled: true }
+                { id: 'task_perm', accountId: 'acc_perm', name: '테스터', userId: 'tester1', court: '1코트', date: relDate(12), time1: '09 ~ 10', time2: '선택안함', hasSession: true, enabled: true }
             ])
         },
         {
@@ -1720,7 +1746,7 @@ test('Safe 3-mode import prevents accidental overwrite on cancel and normalizes 
             { id: 'acc_orig', name: '기존유저', userId: 'orig_id', hasSession: true, hasPassword: true }
         ]),
         aurora_accounts: JSON.stringify([
-            { id: 't_orig', accountId: 'acc_orig', name: '기존유저', userId: 'orig_id', court: '1코트', date: '2026-12-20', time1: '09 ~ 10', time2: '선택안함', enabled: true }
+            { id: 't_orig', accountId: 'acc_orig', name: '기존유저', userId: 'orig_id', court: '1코트', date: relDate(8), time1: '09 ~ 10', time2: '선택안함', enabled: true }
         ])
     });
 
@@ -1744,7 +1770,7 @@ test('Safe 3-mode import prevents accidental overwrite on cancel and normalizes 
     assert.equal(regs.length, 2);
 
     // 3. Task import cancel keeps existing task; extra replaces; merge normalizes fields
-    const taskPayload = [{ name: '가져온작업', userId: 'orig_id', targetCourt: '3코트', targetTime: '14 ~ 15', date: '2026-12-28' }];
+    const taskPayload = [{ name: '가져온작업', userId: 'orig_id', targetCourt: '3코트', targetTime: '14 ~ 15', date: relDate(14) }];
     const taskFile = { name: 'tasks.json', text: async () => JSON.stringify(taskPayload) };
 
     const taskCancel = ctx.handleTaskImport({ files: [taskFile], value: 'x' });
@@ -1794,7 +1820,7 @@ test('Runtime flow fixes: fragment URL rejection, onclick cancel extraction, pic
         recoveredCount: 0,
         unconfirmedCount: 0,
         items: [
-            { accountId: 'acc_reg_1', name: '홍길동', userId: 'hong', court: '2코트', date: '2026-12-20', time1: '09 ~ 10', status: 'COMPLETED', responseMsg: '예약 확정' }
+            { accountId: 'acc_reg_1', name: '홍길동', userId: 'hong', court: '2코트', date: relDate(10), time1: '09 ~ 10', status: 'COMPLETED', responseMsg: '예약 확정' }
         ]
     };
 
@@ -1854,7 +1880,7 @@ test('Full audit fixes: task duplicate, closing double-tap guard, JS loop abort,
             aurora_accounts: JSON.stringify([
                 {
                     id: 'task_1', accountId: 'acc_1', name: '김테코', userId: 'teco1',
-                    court: '2코트', date: '2026-12-27', time1: '09 ~ 10', time2: '10 ~ 11',
+                    court: '2코트', date: relDate(11), time1: '09 ~ 10', time2: '10 ~ 11',
                     fallbackPolicy: 'NONE', fallbacks: [{ court: '3코트', time1: '11 ~ 12', time2: '선택안함' }],
                     folder: '주말A', hasPassword: true, hasSession: true, enabled: true
                 }
@@ -1948,7 +1974,8 @@ test('Full audit fixes: task duplicate, closing double-tap guard, JS loop abort,
 });
 
 test('JS 1x execution verifies ambiguous HTTP 5xx/timeout BEFORE retries and halts on CONFIRMED or UNVERIFIED', async () => {
-    const task = { accountId: 'acc_amb', name: '김테코', userId: 'u_amb', court: '2코트', date: '2026-12-28', time1: '09 ~ 10', time2: '선택안함', fallbackPolicy: 'SAME_TIME_OTHER_COURT' };
+    const dAmb = relDate(12);
+    const task = { accountId: 'acc_amb', name: '김테코', userId: 'u_amb', court: '2코트', date: dAmb, time1: '09 ~ 10', time2: '선택안함', fallbackPolicy: 'SAME_TIME_OTHER_COURT' };
 
     // Case A: 502 + CONFIRMED -> 1 POST total, recovered cleanly without blind retry
     let sendsA = 0;
@@ -1962,7 +1989,7 @@ test('JS 1x execution verifies ambiguous HTTP 5xx/timeout BEFORE retries and hal
             },
             verifyBookingOnServerNative: (reqId) => {
                 verifiesA += 1;
-                setImmediate(() => caseA.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'CONFIRMED', confirmedOnServer: true, matchedSummary: '2026-12-28 2코트 09~10' })));
+                setImmediate(() => caseA.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'CONFIRMED', confirmedOnServer: true, matchedSummary: `${dAmb} 2코트 09~10` })));
             }
         }
     );
@@ -2017,7 +2044,7 @@ test('JS 1x execution verifies ambiguous HTTP 5xx/timeout BEFORE retries and hal
                     if (verifiedC === 1) {
                         caseC.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'UNCONFIRMED', confirmedOnServer: false, message: '미등재' }));
                     } else {
-                        caseC.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'CONFIRMED', confirmedOnServer: true, matchedSummary: '2026-12-28 2코트 09~10' }));
+                        caseC.ctx.onBookingVerifyResult(reqId, JSON.stringify({ status: 'CONFIRMED', confirmedOnServer: true, matchedSummary: `${dAmb} 2코트 09~10` }));
                     }
                 });
             }
@@ -2040,7 +2067,7 @@ test('Live rescheduling via quickStepTime, onTimeInputChange, and onServerPingRe
     const scheduledPayloads = [];
     const { ctx, elementsById, storageMap } = loadToolHtmlContext(
         {
-            aurora_accounts: JSON.stringify([{ accountId: 'acc1', name: '김테코', userId: 'u1', court: '1코트', date: '2026-12-29', time1: '09 ~ 10', hasSession: true, enabled: true }]),
+            aurora_accounts: JSON.stringify([{ accountId: 'acc1', name: '김테코', userId: 'u1', court: '1코트', date: relDate(12), time1: '09 ~ 10', hasSession: true, enabled: true }]),
             aurora_registered_accounts: JSON.stringify([{ id: 'acc1', name: '김테코', userId: 'u1', hasSession: true }]),
             aurora_bg_enabled: 'true'
         },
@@ -2096,8 +2123,9 @@ test('Live rescheduling via quickStepTime, onTimeInputChange, and onServerPingRe
 
 test('Cancel sync, post-exec auth recovery, native execution lock, and persistent RunCenter history across reload', async () => {
     const initialReg = [{ id: 'acc_sync', name: '김동기', userId: 'usync', hasSession: true, sessionStatus: 'EXPIRED' }];
-    const initialTasks = [{ id: 'task_sync', accountId: 'acc_sync', name: '새이름작업', userId: 'usync', court: '1코트', date: '2026-12-30', time1: '09 ~ 10', time2: '선택안함', hasSession: true, enabled: true }];
-    const preBookings = [{ date: '2026-12-30', court: '1코트', time: '09 ~ 10', status: '예약중', deleteUrl: '/m/sub01_07_02_del.php?idx=91' }];
+    const dSync = relDate(13);
+    const initialTasks = [{ id: 'task_sync', accountId: 'acc_sync', name: '새이름작업', userId: 'usync', court: '1코트', date: dSync, time1: '09 ~ 10', time2: '선택안함', hasSession: true, enabled: true }];
+    const preBookings = [{ date: dSync, court: '1코트', time: '09 ~ 10', status: '예약중', deleteUrl: '/m/sub01_07_02_del.php?idx=91' }];
 
     const canceledUrls = [];
     let fetchCalls = 0;
@@ -2138,7 +2166,7 @@ test('Cancel sync, post-exec auth recovery, native execution lock, and persisten
     assert.equal(JSON.parse(storageMap.get('aurora_live_session_status')).acc_sync, 'VALID');
 
     // 3. Optimistic cancel removes booking immediately on onCancelResult
-    const cancelProm = ctx.cancelReservation('/m/sub01_07_02_del.php?idx=91', 0, '2026-12-30', '1코트');
+    const cancelProm = ctx.cancelReservation('/m/sub01_07_02_del.php?idx=91', 0, dSync, '1코트');
     await new Promise(r => setTimeout(r, 15));
     ctx.resolveConfirmModal(true);
     await cancelProm;
@@ -2152,7 +2180,7 @@ test('Cancel sync, post-exec auth recovery, native execution lock, and persisten
     ctx.window.rcRecordCompletedReport({
         retryCount: 2,
         cancelled: false,
-        items: [{ accountId: 'acc_sync', userId: 'usync', name: '옛이름', court: '1코트', date: '2026-12-30', time1: '09 ~ 10', status: 'FAILED', responseMsg: '시간 종료' }]
+        items: [{ accountId: 'acc_sync', userId: 'usync', name: '옛이름', court: '1코트', date: dSync, time1: '09 ~ 10', status: 'FAILED', responseMsg: '시간 종료' }]
     }, '백그라운드 실행');
     const persistedHist = JSON.parse(storageMap.get('teco_run_history_v1'));
     assert.equal(persistedHist[0].items[0].accountId, 'acc_sync');
@@ -2328,7 +2356,7 @@ test('Corrupted localStorage & legacy migration recovery repairs invalid JSON wi
             aurora_accounts: JSON.stringify([
                 {
                     id: 'task_keep', accountId: 'acc_keep', name: '김보존', userId: 'keep1',
-                    court: '2코트', date: '2026-12-20', time1: '09 ~ 10', time2: '선택안함',
+                    court: '2코트', date: relDate(10), time1: '09 ~ 10', time2: '선택안함',
                     folder: '사라진그룹', hasPassword: true, hasSession: true, enabled: true
                 }
             ]),
@@ -2365,7 +2393,7 @@ test('Import file guards, HTML layout mismatch retention, transient login/timeou
             aurora_accounts: JSON.stringify([
                 {
                     id: 'task_net', accountId: 'acc_net', name: '유저A', userId: 'user_a',
-                    court: '2코트', date: '2026-12-20', time1: '09 ~ 10', time2: '선택안함',
+                    court: '2코트', date: relDate(10), time1: '09 ~ 10', time2: '선택안함',
                     hasPassword: true, hasSession: true, enabled: true
                 }
             ])
@@ -2405,7 +2433,7 @@ test('Import file guards, HTML layout mismatch retention, transient login/timeou
     ctx.onReservationFetchResult(
         'acc_net',
         true,
-        Buffer.from('<html><a href="logout.php">로그아웃</a><table><tr><td>2026-12-20</td><td>2코트 09:00~10:00</td></tr></table></html>', 'utf8').toString('base64')
+        Buffer.from(`<html><a href="logout.php">로그아웃</a><table><tr><td>${relDate(10)}</td><td>2코트 09:00~10:00</td></tr></table></html>`, 'utf8').toString('base64')
     );
     let liveStatus = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status') || '{}');
     assert.equal(liveStatus.acc_net, 'VALID');
@@ -2572,10 +2600,10 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.3 (build 4)
+    // 2. Fallback version displays v1.4 (build 5)
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.3');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 4');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.4');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 5');
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
