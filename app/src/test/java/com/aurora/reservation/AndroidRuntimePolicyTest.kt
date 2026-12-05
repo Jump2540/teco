@@ -120,4 +120,36 @@ class AndroidRuntimePolicyTest {
         assertTrue(obj.getString("oemGuideTitle").isNotBlank())
         assertTrue(obj.getString("oemGuideSteps").isNotBlank())
     }
+
+    @Test
+    fun `resolveHapticFeedbackCode maps tactile categories cleanly across Android API levels`() {
+        assertEquals(
+            android.view.HapticFeedbackConstants.CLOCK_TICK,
+            MainActivity.resolveHapticFeedbackCode("tick", 35)
+        )
+        assertEquals(
+            android.view.HapticFeedbackConstants.CONFIRM,
+            MainActivity.resolveHapticFeedbackCode("confirm", 35)
+        )
+        assertEquals(
+            android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+            MainActivity.resolveHapticFeedbackCode("confirm", 29)
+        )
+        assertEquals(
+            android.view.HapticFeedbackConstants.REJECT,
+            MainActivity.resolveHapticFeedbackCode("reject", 35)
+        )
+        assertEquals(
+            android.view.HapticFeedbackConstants.LONG_PRESS,
+            MainActivity.resolveHapticFeedbackCode("reject", 29)
+        )
+        assertEquals(
+            android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+            MainActivity.resolveHapticFeedbackCode("tap", 35)
+        )
+        assertEquals(
+            android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+            MainActivity.resolveHapticFeedbackCode(null, 35)
+        )
+    }
 }

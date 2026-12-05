@@ -2600,10 +2600,10 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.5 (build 6)
+    // 2. Fallback version displays v1.6 (build 7)
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.5');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 6');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.6');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 7');
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
@@ -2729,4 +2729,71 @@ test('Unified v1.5 motion system handles directional tabs, safe modal open/close
 
     // Wait briefly so closing timers clear cleanly before VM teardown
     await new Promise(r => setTimeout(r, 40));
+});
+
+test('Global v1.6 tactile button feedback, native haptic bridge, flash alerts, and list stagger respect motion-lite safely', async () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    for (const token of ['teTapPop', 'teChipPop', 'teCheckPop', 'teStatePulse', 'teShakeError', 'teStaggerRow', '#te-ripple-root', 'te-ripple-wave']) {
+        assert.ok(html.includes(token), `Generated tool.html must include v1.6 feedback token: ${token}`);
+    }
+
+    const hapticCalls = [];
+    const { ctx } = loadToolHtmlContext({}, {
+        performHapticFeedbackNative: (kind) => { hapticCalls.push(kind); return true; }
+    });
+    if (!ctx.document.documentElement) ctx.document.documentElement = createElementStub('html');
+    ctx.window.getComputedStyle = () => ({});
+
+    // 1. Semantic haptic dispatches & debounces safely, skipping decorative ticks when motion-lite is active
+    assert.equal(ctx.window.tecoHaptic('confirm'), true);
+    assert.equal(ctx.window.tecoHaptic('tick'), false, 'Rapid duplicate haptic calls within 18ms must debounce cleanly');
+    await new Promise(r => setTimeout(r, 25));
+    ctx.document.documentElement.classList.add('motion-lite');
+    assert.equal(ctx.window.tecoHaptic('tick'), false, 'Decorative tick haptic must respect motion-lite');
+    assert.equal(ctx.window.tecoHaptic('reject'), true, 'Critical confirm/reject haptics still forward safely');
+    ctx.document.documentElement.classList.remove('motion-lite');
+    assert.deepEqual(hapticCalls, ['confirm', 'reject']);
+
+    // 2. Flash error/success feedback sets transient CSS animation classes and cleans up automatically
+    await new Promise(r => setTimeout(r, 25));
+    const banner = createElementStub('div');
+    ctx.window.tecoFlashFeedback(banner, 'error');
+    assert.equal(banner.classList.contains('te-feedback-error'), true);
+    assert.equal(hapticCalls[hapticCalls.length - 1], 'reject');
+    await new Promise(r => setTimeout(r, 310));
+    assert.equal(banner.classList.contains('te-feedback-error'), false);
+
+    // 3. Stagger helper indexes up to 10 visible items smoothly and falls back to container fade above 24 items
+    const smallList = createElementStub('div');
+    const smallItems = Array.from({ length: 4 }, () => {
+        const it = createElementStub('button');
+        const props = Object.create(null);
+        it.style.setProperty = (k, v) => { props[k] = v; };
+        it._props = props;
+        return it;
+    });
+    smallList.querySelectorAll = () => smallItems;
+    ctx.window.tecoStaggerList(smallList, '.sm-row');
+    assert.equal(smallItems[0].classList.contains('te-stagger-item'), true);
+    assert.equal(smallItems[3]._props['--te-stagger-i'], '3');
+
+    const hugeList = createElementStub('div');
+    const hugeItems = Array.from({ length: 30 }, () => createElementStub('button'));
+    hugeList.querySelectorAll = () => hugeItems;
+    ctx.window.tecoStaggerList(hugeList, '.sm-row');
+    assert.equal(hugeList.classList.contains('te-list-fade'), true);
+    assert.equal(hugeItems[0].classList.contains('te-stagger-item'), false);
+
+    // 4. motion-lite suppresses decorative flash & stagger cleanly
+    ctx.document.documentElement.classList.add('motion-lite');
+    const mutedBanner = createElementStub('div');
+    ctx.window.tecoFlashFeedback(mutedBanner, 'success');
+    assert.equal(mutedBanner.classList.contains('te-feedback-success'), false);
+    const mutedList = createElementStub('div');
+    const mutedItem = createElementStub('button');
+    mutedList.querySelectorAll = () => [mutedItem];
+    ctx.window.tecoStaggerList(mutedList, '.sm-row');
+    assert.equal(mutedItem.classList.contains('te-stagger-item'), false);
+
+    await new Promise(r => setTimeout(r, 390));
 });

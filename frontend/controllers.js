@@ -154,7 +154,7 @@
     /* === 3. Motion, Settings & Nav Rail Sync === */
     window.tecoAnimateEnter = function (el, cls = 'te-panel-enter', duration = 260) {
         if (!el || !window.isTecoMotionActive?.()) return;
-        const classes = ['te-panel-enter', 'te-step-fwd', 'te-step-back', 'te-drawer-enter', 'te-list-fade', 'sl-enter', 'sl-enter-back'];
+        const classes = ['te-panel-enter', 'te-step-fwd', 'te-step-back', 'te-drawer-enter', 'te-list-fade', 'sl-enter', 'sl-enter-back', 'te-state-pulse', 'te-tap-pop', 'te-chip-pop'];
         clearTimeout(el._teEnterTid);
         el.classList?.remove(...classes);
         void el.offsetWidth;
@@ -163,6 +163,262 @@
             el.classList?.remove(cls);
         }, duration);
     };
+
+    window.tecoStaggerList = function (container, selector = ':scope > *') {
+        if (!container || typeof container.querySelectorAll !== 'function' || !window.isTecoMotionActive?.()) return;
+        if (window._activeExecutionRun) return;
+        const items = Array.from(container.querySelectorAll(selector));
+        if (!items.length) return;
+        clearTimeout(container._teStaggerTid);
+        if (items.length > 24) {
+            window.tecoAnimateEnter?.(container, 'te-list-fade', 200);
+            return;
+        }
+        const limit = Math.min(items.length, 10);
+        for (let i = 0; i < limit; i++) {
+            const item = items[i];
+            if (!item || !item.classList) continue;
+            item.classList.remove('te-stagger-item');
+            item.style?.setProperty?.('--te-stagger-i', String(i));
+        }
+        void container.offsetWidth;
+        for (let i = 0; i < limit; i++) {
+            items[i]?.classList?.add('te-stagger-item');
+        }
+        container._teStaggerTid = setTimeout(() => {
+            for (let i = 0; i < limit; i++) {
+                items[i]?.classList?.remove('te-stagger-item');
+            }
+        }, 360);
+    };
+
+    function initGlobalButtonFeedback() {
+        if (typeof document === 'undefined' || document.documentElement?.dataset?.tecoFeedbackBound) return;
+        if (document.documentElement?.dataset) document.documentElement.dataset.tecoFeedbackBound = '1';
+
+        const INTERACTIVE_SEL = [
+            'button', '[role="button"]', '[role="switch"]', 'summary',
+            '.btn', '.chip', '.nav-item', '.fab', '.task-btn', '.icon-btn', '.acc-btn-icon',
+            '.pk-trigger', '.pk-row', '.pk-day', '.pk-preset', '.setting-link',
+            '.sm-row', '.mg-work-row', '.rv-row', '.rx-row', '.hub-session-row',
+            '.bd-row', '.sd-session', '.rs-job', '.rc-item', '.rc-row',
+            '.folder-header', '.nx-history', '.nx-config', '.upgrade-condition', '.tw-step-dot'
+        ].join(',');
+
+        const isElDisabled = (el) => {
+            if (!el) return true;
+            if (el.disabled) return true;
+            if (el.getAttribute?.('aria-disabled') === 'true') return true;
+            return !!el.closest?.('[disabled]');
+        };
+
+        const inferFeedbackKind = (el) => {
+            if (!el) return 'tap';
+            const cls = el.classList;
+            const id = String(el.id || '');
+            const act = String(el.dataset?.folderAction || el.dataset?.taskAction || '');
+            if (cls?.contains('btn-danger') || cls?.contains('confirm-btn-danger') || cls?.contains('acc-btn-delete') || act === 'delete' || id === 'bd-primary') {
+                return 'reject';
+            }
+            if (id === 'schedBtn' || id === 'btnRunAll' || id === 'btnRunSel' || id === 'pk-apply' || id === 'tw-next' || id === 'sa-next' || id === 'sa-apply' ||
+                cls?.contains('fab') || cls?.contains('btn-filled') || cls?.contains('mg-primary') || cls?.contains('sl-done') || el.closest?.('.nx-console')) {
+                return 'confirm';
+            }
+            if (el.tagName === 'SUMMARY' || cls?.contains('nav-item') || cls?.contains('chip') || cls?.contains('setting-toggle') ||
+                cls?.contains('pk-row') || cls?.contains('pk-day') || cls?.contains('pk-step') || cls?.contains('step-chip') ||
+                cls?.contains('tw-step-dot') || cls?.contains('folder-header') || el.getAttribute?.('role') === 'switch' ||
+                el.closest?.('.nx-seg,.tx-seg,.mg-metrics,.ax-hub-metrics,.rx-metrics,.eo-policy,.sa-policy,.rs-scenarios,.work-view-grid')) {
+                return 'tick';
+            }
+            return 'tap';
+        };
+
+        const isInvertedFill = (el) => {
+            if (!el || !el.classList) return false;
+            const c = el.classList;
+            return c.contains('btn-filled') || c.contains('btn-danger') || c.contains('confirm-btn-danger') ||
+                c.contains('mg-primary') || c.contains('pk-apply') || c.contains('fab') || c.contains('sl-done') ||
+                el.getAttribute?.('aria-pressed') === 'true' || c.contains('selected');
+        };
+
+        let rippleRoot = null;
+        const getRippleRoot = () => {
+            if (rippleRoot && rippleRoot.isConnected) return rippleRoot;
+            if (!document.body) return null;
+            rippleRoot = document.getElementById('te-ripple-root');
+            if (!rippleRoot) {
+                rippleRoot = document.createElement('div');
+                rippleRoot.id = 'te-ripple-root';
+                rippleRoot.setAttribute('aria-hidden', 'true');
+                document.body.appendChild(rippleRoot);
+            }
+            return rippleRoot;
+        };
+
+        const activeRipples = new Set();
+        const cancelAllRipples = () => {
+            activeRipples.forEach(node => {
+                try { node.style.transition = 'opacity 70ms ease-out'; node.style.opacity = '0'; } catch (_) {}
+                setTimeout(() => { try { node.remove(); } catch (_) {} }, 80);
+            });
+            activeRipples.clear();
+        };
+
+        const spawnRipple = (el, clientX, clientY) => {
+            if (!window.isTecoMotionActive?.() || typeof el.getBoundingClientRect !== 'function') return null;
+            const host = getRippleRoot();
+            if (!host) return null;
+            const rect = el.getBoundingClientRect();
+            if (!rect || rect.width < 6 || rect.height < 6) return null;
+            const clip = document.createElement('div');
+            clip.className = 'te-ripple-clip';
+            if (isInvertedFill(el)) clip.dataset.rippleTone = 'inv';
+            let br = '10px';
+            try {
+                if (typeof getComputedStyle === 'function') br = getComputedStyle(el).borderRadius || br;
+            } catch (_) {}
+            clip.style.left = rect.left + 'px';
+            clip.style.top = rect.top + 'px';
+            clip.style.width = rect.width + 'px';
+            clip.style.height = rect.height + 'px';
+            clip.style.borderRadius = br;
+
+            const wave = document.createElement('span');
+            wave.className = 'te-ripple-wave';
+            const size = Math.max(rect.width, rect.height) * 2.15;
+            const rx = (typeof clientX === 'number' && clientX > 0) ? (clientX - rect.left) : rect.width * 0.5;
+            const ry = (typeof clientY === 'number' && clientY > 0) ? (clientY - rect.top) : rect.height * 0.5;
+            wave.style.left = rx + 'px';
+            wave.style.top = ry + 'px';
+            wave.style.width = size + 'px';
+            wave.style.height = size + 'px';
+            clip.appendChild(wave);
+            host.appendChild(clip);
+            activeRipples.add(clip);
+
+            let cleaned = false;
+            const cleanup = () => {
+                if (cleaned) return;
+                cleaned = true;
+                activeRipples.delete(clip);
+                try { clip.remove(); } catch (_) {}
+            };
+            if (typeof wave.animate === 'function') {
+                const anim = wave.animate(
+                    [
+                        { transform: 'translate(-50%, -50%) scale(0.16)', opacity: 0.44 },
+                        { transform: 'translate(-50%, -50%) scale(1)', opacity: 0 }
+                    ],
+                    { duration: 310, easing: 'cubic-bezier(0.2, 0.7, 0.25, 1)', fill: 'forwards' }
+                );
+                anim.onfinish = cleanup;
+                anim.oncancel = cleanup;
+            }
+            setTimeout(cleanup, 360);
+            return clip;
+        };
+
+        let pressed = null;
+        const releasePress = (withPop = false) => {
+            if (!pressed) return;
+            const cur = pressed;
+            pressed = null;
+            const target = cur.el;
+            const finish = () => {
+                if (!target) return;
+                try { delete target.dataset.tePress; } catch (_) {}
+                if (withPop && window.isTecoMotionActive?.() && target.classList) {
+                    clearTimeout(target._tePopTid);
+                    target.classList.remove('te-tap-pop');
+                    void target.offsetWidth;
+                    target.classList.add('te-tap-pop');
+                    target._tePopTid = setTimeout(() => target.classList?.remove('te-tap-pop'), 230);
+                }
+            };
+            const elapsed = Date.now() - cur.downAt;
+            if (withPop && elapsed < 90 && window.isTecoMotionActive?.()) {
+                setTimeout(finish, 90 - elapsed);
+            } else {
+                finish();
+            }
+        };
+
+        document.addEventListener('pointerdown', (e) => {
+            const target = e.target?.closest?.(INTERACTIVE_SEL);
+            if (!target || isElDisabled(target)) return;
+            if (pressed && pressed.el !== target) releasePress(false);
+            if (target.dataset) target.dataset.tePress = '1';
+            if (window.isTecoMotionActive?.() && typeof target.getBoundingClientRect === 'function' && target.style?.setProperty) {
+                const r = target.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) {
+                    target.style.setProperty('--tap-x', Math.round(((e.clientX - r.left) / r.width) * 100) + '%');
+                    target.style.setProperty('--tap-y', Math.round(((e.clientY - r.top) / r.height) * 100) + '%');
+                }
+            }
+            const rippleClip = spawnRipple(target, e.clientX, e.clientY);
+            pressed = { el: target, x: e.clientX || 0, y: e.clientY || 0, downAt: Date.now(), rippleClip };
+            window.tecoHaptic?.(inferFeedbackKind(target));
+        }, true);
+
+        document.addEventListener('pointermove', (e) => {
+            if (!pressed) return;
+            const dx = Math.abs((e.clientX || 0) - pressed.x);
+            const dy = Math.abs((e.clientY || 0) - pressed.y);
+            if (dx > 10 || dy > 10) {
+                if (pressed.rippleClip) {
+                    try { pressed.rippleClip.style.opacity = '0'; } catch (_) {}
+                }
+                releasePress(false);
+            }
+        }, { capture: true, passive: true });
+
+        document.addEventListener('pointerup', () => {
+            releasePress(true);
+        }, true);
+
+        document.addEventListener('pointercancel', () => {
+            cancelAllRipples();
+            releasePress(false);
+        }, true);
+
+        document.addEventListener('scroll', () => {
+            if (activeRipples.size) cancelAllRipples();
+            if (pressed) releasePress(false);
+        }, { capture: true, passive: true });
+
+        document.addEventListener('click', (e) => {
+            const target = e.target?.closest?.(INTERACTIVE_SEL);
+            if (!target || isElDisabled(target)) return;
+            if (e.detail === 0) {
+                window.tecoHaptic?.(inferFeedbackKind(target));
+                spawnRipple(target);
+            }
+            const isToggleable = target.matches?.('.chip,.pk-row,.pk-day,[aria-pressed],[aria-checked],[role="switch"],.work-view-grid button,.eo-policy button,.sa-policy button,.rs-scenarios button,.mg-metrics button,.ax-hub-metrics button,.rx-metrics button');
+            if (isToggleable && window.isTecoMotionActive?.()) {
+                setTimeout(() => {
+                    if (!target.isConnected) return;
+                    clearTimeout(target._teChipTid);
+                    target.classList?.remove('te-chip-pop');
+                    void target.offsetWidth;
+                    target.classList?.add('te-chip-pop');
+                    target._teChipTid = setTimeout(() => target.classList?.remove('te-chip-pop'), 240);
+                }, 0);
+            }
+        }, true);
+
+        document.addEventListener('change', (e) => {
+            const cb = e.target;
+            if (!cb || cb.type !== 'checkbox') return;
+            window.tecoHaptic?.('tick');
+            if (window.isTecoMotionActive?.() && cb.classList) {
+                clearTimeout(cb._teCheckTid);
+                cb.classList.remove('te-check-pop');
+                void cb.offsetWidth;
+                cb.classList.add('te-check-pop');
+                cb._teCheckTid = setTimeout(() => cb.classList?.remove('te-check-pop'), 230);
+            }
+        }, true);
+    }
 
     function initSmoothDetails() {
         if (typeof document === 'undefined' || document.documentElement?.dataset?.tecoDetailsBound) return;
@@ -506,6 +762,7 @@
             if ($('hub-session-list') && signature !== html) {
                 $('hub-session-list').innerHTML = html;
                 signature = html;
+                window.tecoStaggerList?.($('hub-session-list'), '.hub-session-row');
             }
             if (view === 'overview') {
                 put('hub-unknown-resv', rows.filter(r => r.history === null).length);
@@ -636,6 +893,9 @@
             if (html !== lastSig || !box.innerHTML) {
                 box.innerHTML = html;
                 lastSig = html;
+                window.tecoStaggerList?.(box, '.sm-row');
+            } else if (force) {
+                window.tecoStaggerList?.(box, '.sm-row');
             }
         };
 
@@ -936,7 +1196,10 @@
                 }
                 wlEl.className = 'work-list wl-list ' + (view === 'cards' ? 'work-cardgrid' : view === 'timeline' ? 'work-timeline' : '') + (force ? ' work-enter' : '');
                 wlEl.innerHTML = content;
-                if (force) window.tecoAnimateEnter?.(wlEl, 'te-panel-enter', 260);
+                if (force) {
+                    window.tecoAnimateEnter?.(wlEl, 'te-panel-enter', 260);
+                    window.tecoStaggerList?.(wlEl, '.mg-work-row, .wl-day');
+                }
                 sig = key;
             }
         }
@@ -1268,7 +1531,10 @@
                 if (boxEl.dataset?.sig !== out || !boxEl.innerHTML) {
                     boxEl.innerHTML = out;
                     if (boxEl.dataset) boxEl.dataset.sig = out;
-                    if (animate) { boxEl.classList.remove('rv-in'); void boxEl.offsetWidth; boxEl.classList.add('rv-in'); }
+                    if (animate) {
+                        boxEl.classList.remove('rv-in'); void boxEl.offsetWidth; boxEl.classList.add('rv-in');
+                        window.tecoStaggerList?.(boxEl, '.rx-row, .rx-group');
+                    }
                 }
             }
         }
@@ -2061,8 +2327,8 @@
                     running: ['03 / PROCESSING', '예약 요청 중', '스웜 워커가 병렬 예약 요청을 처리하고 있습니다.'],
                     done: ['04 / COMPLETE', '실행을 마쳤어요', '아래 결과 카드 또는 실행 센터에서 상세 확인하세요.']
                 }[phase];
-                if ($('folio-index')) $('folio-index').textContent = copy[0];
-                if ($('folio-headline')) $('folio-headline').textContent = copy[1];
+                if ($('folio-index')) { $('folio-index').textContent = copy[0]; window.tecoAnimateEnter?.($('folio-index'), 'te-state-pulse', 260); }
+                if ($('folio-headline')) { $('folio-headline').textContent = copy[1]; window.tecoAnimateEnter?.($('folio-headline'), 'te-state-pulse', 260); }
                 if ($('folio-description')) $('folio-description').textContent = copy[2];
                 prevPhase = phase;
             }
@@ -2181,6 +2447,7 @@
                     window.tecoAnimateEnter?.($('rc-content'), rcStageMotion, 250);
                     rcStageMotion = '';
                 }
+                window.tecoStaggerList?.($('rc-content'), '.rc-row');
             }
             lfUpdate();
         }
@@ -2869,6 +3136,7 @@
                 list.append(b);
             });
             content.append(list);
+            window.tecoStaggerList?.(list, '.pk-row');
         }
         function renderDate() {
             content.replaceChildren();
@@ -2898,7 +3166,7 @@
             ['시', '분', '초'].forEach((nm, i) => {
                 const u = mk('div', 'pk-timeunit'), up = mk('button', 'pk-step', '+'), dn = mk('button', 'pk-step', '−'), f = mk('input');
                 f.id = 'pk-unit-' + i; f.inputMode = 'numeric'; f.maxLength = 2; f.value = pad(Number(a[i] || 0));
-                const stepFn = d => { f.value = pad(((Number(f.value) || 0) + d + (i === 0 ? 24 : 60)) % (i === 0 ? 24 : 60)); };
+                const stepFn = d => { f.value = pad(((Number(f.value) || 0) + d + (i === 0 ? 24 : 60)) % (i === 0 ? 24 : 60)); window.tecoAnimateEnter?.(f, 'te-state-pulse', 220); };
                 up.onclick = () => stepFn(1); dn.onclick = () => stepFn(-1);
                 u.append(mk('label', '', nm), up, f, dn); g.append(u);
             });
@@ -2952,6 +3220,7 @@
                 const i = data().indexOf(o);
                 return `<button type="button" class="bd-row" aria-pressed="${picked.has(o)}" onclick="bdToggle(${i})"><span class="bd-check" aria-hidden="true">✓</span><span class="bd-row-main"><b>${esc(o.name || '이름 없음')}</b><small>${esc(sub(o))}</small></span></button>`;
             }).join('') || '<div class="bd-empty">표시할 항목이 없습니다.</div>';
+            window.tecoStaggerList?.($('bd-list'), '.bd-row');
             $('bd-foot-status').textContent = n ? `${n}개 선택됨` : '선택한 항목 없음';
             $('bd-primary').disabled = !n || isExecutionBusy();
         }
@@ -3497,8 +3766,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.5',
-            versionCode: 6,
+            versionName: '1.6',
+            versionCode: 7,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -3845,6 +4114,7 @@
     renderAgentSwarmConfigUI();
     initOfflineMaterialIcons();
     initSmoothDetails();
+    initGlobalButtonFeedback();
     initNavMotionIndicator();
     initPageDetailController();
     initUpgradeUXControls();

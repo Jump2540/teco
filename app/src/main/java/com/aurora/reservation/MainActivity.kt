@@ -30,6 +30,7 @@ import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -67,6 +68,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Main host Activity serving the offline web UI safely through WebViewAssetLoader
@@ -1973,6 +1975,24 @@ class MainActivity : AppCompatActivity() {
             }.getOrDefault(false)
         }
 
+        private val lastHapticAtMs = AtomicLong(0L)
+
+        @JavascriptInterface
+        fun performHapticFeedbackNative(kind: String?): Boolean {
+            val now = System.currentTimeMillis()
+            val prev = lastHapticAtMs.get()
+            if (now - prev < 20L || !lastHapticAtMs.compareAndSet(prev, now)) {
+                return false
+            }
+            val code = resolveHapticFeedbackCode(kind)
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && ::webView.isInitialized) {
+                    runCatching { webView.performHapticFeedback(code) }
+                }
+            }
+            return true
+        }
+
         @JavascriptInterface
         fun exitApp() {
             runOnUiThread {
@@ -2018,6 +2038,22 @@ class MainActivity : AppCompatActivity() {
             val activity = instanceRef?.get() ?: return
             if (!activity.isFinishing && !activity.isDestroyed && targetTimestampMs > 0L) {
                 activity.evalJs("onScheduledTargetRecalibrated", targetTimestampMs)
+            }
+        }
+
+        fun resolveHapticFeedbackCode(kind: String?, sdkInt: Int = Build.VERSION.SDK_INT): Int {
+            return when (kind?.trim()?.lowercase()) {
+                "tick", "tab", "switch", "chip", "step" -> HapticFeedbackConstants.CLOCK_TICK
+                "confirm", "primary", "success", "apply" -> {
+                    if (sdkInt >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                    else HapticFeedbackConstants.VIRTUAL_KEY
+                }
+                "reject", "danger", "error", "warn" -> {
+                    if (sdkInt >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT
+                    else HapticFeedbackConstants.LONG_PRESS
+                }
+                "long" -> HapticFeedbackConstants.LONG_PRESS
+                else -> HapticFeedbackConstants.VIRTUAL_KEY
             }
         }
     }

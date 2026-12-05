@@ -1,8 +1,9 @@
-# TECO (테코) v1.5
+# TECO (테코) v1.6
 
 대구 북구 테니스협회(`dbgta.or.kr`) 모바일 예약·조회·취소 자동화를 위한 **Android 네이티브 + WebView 하이브리드 애플리케이션**입니다.
 
 ### 버전 히스토리
+- **v1.6 (build 7)**: 전역 버튼 피드백(Ink 리플 레이어·최소 프레스 유지·릴리즈 스프링)·시맨틱 네이티브 햅틱 브리지(`performHapticFeedbackNative`)·리스트 순차 스태거 및 상태 펄스/에러 셰이크 모션 강화
 - **v1.5 (build 6)**: 전 화면·모달·피커·단계 마법사·폴더·`<details>` 아코디언·다크/라이트 테마 전환(`ValueAnimator` 시스템 바 연동) 부드러운 모션 및 방향성 애니메이션 통합
 - **v1.4 (build 5)**: 테스트 코드 신뢰성 강화(상대 날짜·브리지 모의 객체·E2E 예외/파일 선택 단언), R8 릴리스 APK·인플레이스 업그레이드(`v1.3 → v1.4`) 검증 완료
 - **포트폴리오 & 실사용 스크린샷**: [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md) · 인터랙티브 웹 쇼케이스 [`docs/portfolio/index.html`](docs/portfolio/index.html)

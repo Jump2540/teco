@@ -2056,6 +2056,47 @@ html.theme-switching:not(.motion-lite) .eo-server {
   from { opacity: 1; }
   to   { opacity: 0; }
 }
+@keyframes teTapPop {
+  0%   { scale: .972; }
+  55%  { scale: 1.018; }
+  100% { scale: 1; }
+}
+@keyframes teChipPop {
+  0%   { scale: .94; }
+  55%  { scale: 1.045; }
+  100% { scale: 1; }
+}
+@keyframes teCheckPop {
+  0%   { transform: scale(.8); }
+  60%  { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+@keyframes teRadioPop {
+  0%   { transform: scale(0); opacity: .2; }
+  65%  { transform: scale(1.22); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes teStatePulse {
+  0%   { opacity: .68; transform: translate3d(0, 3px, 0) scale(.985); }
+  60%  { opacity: 1; transform: translate3d(0, -1px, 0) scale(1.015); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes teShakeError {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 0, 0); }
+  45% { transform: translate3d(5px, 0, 0); }
+  70% { transform: translate3d(-3px, 0, 0); }
+  88% { transform: translate3d(2px, 0, 0); }
+}
+@keyframes teSuccessPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(22, 101, 68, .28); }
+  50%  { box-shadow: 0 0 0 6px rgba(22, 101, 68, .10); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 101, 68, 0); }
+}
+@keyframes teStaggerRow {
+  from { opacity: 0; transform: translate3d(0, 9px, 0) scale(.99); }
+  to   { opacity: 1; transform: none; }
+}
 
 /* 3. Navigation Bar, Rail Pill, FAB & Tab Switching */
 html:not(.motion-lite) .tab.active,
@@ -2071,13 +2112,24 @@ html:not(.motion-lite) .tab.active > :nth-child(4) { animation-delay: 60ms !impo
 html:not(.motion-lite) .tab.active > :nth-child(n+5) { animation-delay: 75ms !important; }
 
 html:not(.motion-lite) .nav-motion-indicator {
-  transition: transform 255ms var(--tm-ease), width 255ms var(--tm-ease), opacity 180ms var(--tm-ease) !important;
+  transition: transform 270ms cubic-bezier(.22, 1.15, .34, 1), width 260ms var(--tm-ease), opacity 180ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .bnav .nav-item .nav-pill {
+  transition: transform 210ms var(--tm-spring), scale 180ms var(--tm-spring) !important;
+}
+html:not(.motion-lite) .bnav .nav-item:is(:active, [data-te-press="1"]) .nav-pill {
+  transform: scale(.91) !important;
 }
 html:not(.motion-lite) .bnav .nav-item.active .nav-pill .material-symbols-outlined {
-  animation: teNavIconPop 260ms var(--tm-spring) both !important;
+  animation: teNavIconPop 270ms var(--tm-spring) both !important;
 }
 html:not(.motion-lite) .fab.vis {
-  animation: teFabIn 230ms var(--tm-spring) backwards !important;
+  animation: teFabIn 240ms var(--tm-spring) backwards !important;
+  transition: transform 190ms var(--tm-spring), scale 190ms var(--tm-spring), box-shadow 200ms var(--tm-ease), background-color 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .fab:is(:active, [data-te-press="1"]) {
+  scale: .90 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .18) !important;
 }
 
 /* 4. Modals & Full-Screen Subpages (Opaque Enter + Smooth Scrim & Exit Transitions) */
@@ -2362,21 +2414,101 @@ html:not(.motion-lite) :is(.update-banner, .missed-boot-banner, #tw-error, #sa-r
 html:not(.motion-lite) #pastLogNoticeBanner[style*="block"] {
   animation: teBannerIn 220ms var(--tm-ease) backwards !important;
 }
+html:not(.motion-lite) .te-stagger-item {
+  animation: teStaggerRow 220ms var(--tm-ease) backwards !important;
+  animation-delay: calc(var(--te-stagger-i, 0) * 16ms) !important;
+}
+html:not(.motion-lite) .te-state-pulse {
+  animation: teStatePulse 240ms var(--tm-spring) both !important;
+}
+html:not(.motion-lite) .te-feedback-error {
+  animation: teShakeError 260ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) .te-feedback-success {
+  animation: teSuccessPulse 420ms var(--tm-ease) both !important;
+}
 
-/* 7. Tactile Controls, Toggles, Progress Tracks & Chevrons */
-html:not(.motion-lite) :is(button, .chip, .setting-toggle, .pk-radio, .tx-item input, .pk-trigger, .pk-day, .pk-row, .nav-item, input, textarea, select, [role=switch], .eo-policy button, .sa-policy button, .bd-row, .sd-session) {
-  transition: background-color var(--tm-fast) var(--tm-ease), color var(--tm-fast) var(--tm-ease), border-color var(--tm-fast) var(--tm-ease), box-shadow var(--tm-fast) var(--tm-ease), opacity var(--tm-fast) var(--tm-ease), scale var(--tm-fast) var(--tm-ease);
+/* 7. Global Button Feedback, Ink Ripple Layer, Micro-Springs, Progress Tracks & Chevrons */
+#te-ripple-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483500;
+  overflow: hidden;
+}
+.te-ripple-clip {
+  position: fixed;
+  pointer-events: none;
+  overflow: hidden;
+  will-change: opacity;
+}
+.te-ripple-wave {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(17, 17, 17, .15) 0%, rgba(17, 17, 17, .05) 48%, transparent 72%);
+  transform: translate(-50%, -50%) scale(.16);
+}
+:root.dark .te-ripple-wave {
+  background: radial-gradient(circle, rgba(255, 255, 255, .20) 0%, rgba(255, 255, 255, .07) 48%, transparent 72%);
+}
+.te-ripple-clip[data-ripple-tone="inv"] .te-ripple-wave {
+  background: radial-gradient(circle, rgba(255, 255, 255, .28) 0%, rgba(255, 255, 255, .10) 48%, transparent 72%);
+}
+:root.dark .te-ripple-clip[data-ripple-tone="inv"] .te-ripple-wave {
+  background: radial-gradient(circle, rgba(0, 0, 0, .24) 0%, rgba(0, 0, 0, .08) 48%, transparent 72%);
+}
+
+html:not(.motion-lite) :is(button, .chip, .setting-toggle, .pk-radio, .tx-item input, .pk-trigger, .pk-day, .pk-row, .nav-item, input, textarea, select, [role=switch], .eo-policy button, .sa-policy button, .bd-row, .sd-session, .sm-row, .mg-work-row, .rv-row, .rx-row, .hub-session-row, .rc-row, .folder-header, .setting-link, .nx-history, .nx-config, .upgrade-condition) {
+  transition: background-color 140ms var(--tm-ease), color 140ms var(--tm-ease), border-color 140ms var(--tm-ease), box-shadow 160ms var(--tm-ease), opacity 140ms var(--tm-ease), scale 155ms var(--tm-spring), filter 130ms var(--tm-ease);
 }
 html:not(.motion-lite) :is(.setting-toggle, [role=switch], .pk-radio)::before,
 html:not(.motion-lite) :is(.setting-toggle, [role=switch], .pk-radio)::after {
-  transition: transform 220ms var(--tm-spring), translate 220ms var(--tm-spring), background-color 160ms var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+  transition: transform 225ms var(--tm-spring), translate 225ms var(--tm-spring), width 160ms var(--tm-ease), background-color 160ms var(--tm-ease), opacity 160ms var(--tm-ease) !important;
 }
-html:not(.motion-lite) :is(button, .chip, [role=button], summary):not(:disabled):not([aria-disabled=true]):active {
-  scale: .98;
+html:not(.motion-lite) :is(.setting-toggle, [role=switch]):is(:active, [data-te-press="1"])::after {
+  transform: scale(1.08, .92);
+}
+html:not(.motion-lite) .pk-row[aria-checked="true"] .pk-radio::after {
+  animation: teRadioPop 220ms var(--tm-spring) both !important;
+}
+html:not(.motion-lite) :is(button, .chip, [role=button], summary, .setting-link, .folder-header):not(:disabled):not([aria-disabled=true]):is(:active, [data-te-press="1"]) {
+  scale: .97;
   transform: none !important;
 }
-html:not(.motion-lite) :is(.nav-item, .task-btn, .icon-btn, .acc-btn-icon):not(:disabled):active {
-  scale: .95;
+html:not(.motion-lite) :is(.nav-item, .task-btn, .icon-btn, .acc-btn-icon, .pk-close, .bd-icon, .sa-icon, .pk-step, .pk-day):not(:disabled):is(:active, [data-te-press="1"]) {
+  scale: .925;
+}
+html:not(.motion-lite) :is(.sm-row, .mg-work-row, .rv-row, .rx-row, .hub-session-row, .rc-row, .bd-row, .sd-session):not(:disabled):is(:active, [data-te-press="1"]) {
+  scale: .986;
+  background-color: var(--md-surface-container-high) !important;
+}
+html:not(.motion-lite) :is(.btn-filled, .mg-primary, .pk-apply, .sl-done):not(:disabled):is(:active, [data-te-press="1"]) {
+  scale: .968;
+  filter: brightness(.92);
+}
+html.dark:not(.motion-lite) :is(.btn-filled, .mg-primary, .pk-apply, .sl-done):not(:disabled):is(:active, [data-te-press="1"]) {
+  filter: brightness(.9);
+}
+html:not(.motion-lite) .te-tap-pop:not(:disabled) {
+  animation: teTapPop 210ms var(--tm-spring) both !important;
+}
+html:not(.motion-lite) .te-chip-pop:not(:disabled) {
+  animation: teChipPop 230ms var(--tm-spring) both !important;
+}
+html:not(.motion-lite) .te-check-pop {
+  animation: teCheckPop 220ms var(--tm-spring) both !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  html:not(.motion-lite) :is(.btn, .chip, .pk-trigger, .pk-preset, .setting-link, .nx-history, .nx-config, .upgrade-condition, .fab):not(:disabled):not([aria-disabled=true]):hover {
+    filter: brightness(.97);
+  }
+  html.dark:not(.motion-lite) :is(.btn, .chip, .pk-trigger, .pk-preset, .setting-link, .nx-history, .nx-config, .upgrade-condition, .fab):not(:disabled):not([aria-disabled=true]):hover {
+    filter: brightness(1.08);
+  }
+  html:not(.motion-lite) :is(.sm-row, .mg-work-row, .rv-row, .rx-row, .hub-session-row, .rc-row, .bd-row, .pk-row, .sl-list button, .sl-more-row):not(:disabled):hover {
+    background-color: var(--finish-hover) !important;
+  }
 }
 html:not(.motion-lite) .tx-bars i,
 html:not(.motion-lite) .nx-dist i,
@@ -2397,6 +2529,9 @@ html:not(.motion-lite) :is(.folder-chevron, .tw-chevron, .tx3-chevron, .tx2-chev
 }
 
 /* 8. Accessibility / Motion-Lite Override (always takes top precedence) */
+html.motion-lite #te-ripple-root {
+  display: none !important;
+}
 html.motion-lite *,
 html.motion-lite *::before,
 html.motion-lite *::after {
@@ -2405,6 +2540,9 @@ html.motion-lite *::after {
   scroll-behavior: auto !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  #te-ripple-root {
+    display: none !important;
+  }
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
