@@ -35,13 +35,9 @@
         }
 
         /* Splash Screen */
-        .splash{position:fixed;inset:0;z-index:999;background:var(--md-surface);display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .4s ease, visibility .4s ease;animation:splashAutoFade 1.2s ease 0.6s forwards;}
+        .splash{position:fixed;inset:0;z-index:999;background:var(--md-surface);display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 280ms cubic-bezier(.22,1,.36,1),transform 280ms cubic-bezier(.22,1,.36,1),visibility 0s linear 0s;}
+        .splash.is-leaving{opacity:0 !important;transform:scale(1.02) !important;visibility:hidden !important;pointer-events:none !important;transition:opacity 280ms cubic-bezier(.22,1,.36,1),transform 280ms cubic-bezier(.22,1,.36,1),visibility 0s linear 280ms !important;}
         .splash.hide{opacity:0 !important;pointer-events:none !important;visibility:hidden !important;display:none !important;}
-        @keyframes splashAutoFade {
-            0% { opacity: 1; visibility: visible; }
-            90% { opacity: 0; visibility: visible; }
-            100% { opacity: 0; visibility: hidden; pointer-events: none; }
-        }
         .splash-logo{font-size:38px;font-weight:700;color:var(--md-primary);letter-spacing:-1px;margin-bottom:6px;}
         .splash-sub{font-size:12px;color:var(--md-on-surface-variant);font-weight:500;letter-spacing:1.5px;text-transform:uppercase;}
         .splash-progress-track{width:220px;height:4px;background:var(--md-surface-container-high);border-radius:99px;margin-top:36px;overflow:hidden;position:relative;}
@@ -343,10 +339,11 @@
         .folder-title-box{display:flex;align-items:center;gap:6px;flex:1;}
         .folder-title{font-size:13.5px;font-weight:600;color:var(--md-on-surface);}
         .folder-count{font-size:10.5px;background:var(--md-surface-container-high);padding:2px 7px;border-radius:99px;color:var(--md-on-surface-variant);font-weight:500;}
-        .folder-chevron{font-size:20px;color:var(--md-on-surface-variant);transition:transform .25s cubic-bezier(0.4, 0, 0.2, 1);}
+        .folder-chevron{font-size:20px;color:var(--md-on-surface-variant);transition:transform .24s cubic-bezier(.22,1,.36,1);}
         .folder-card.collapsed .folder-chevron{transform:rotate(-90deg);}
-        .folder-body{transition:all .25s ease;}
-        .folder-card.collapsed .folder-body{display:none;}
+        .folder-body{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .26s cubic-bezier(.22,1,.36,1),opacity .2s cubic-bezier(.22,1,.36,1);}
+        .folder-body-inner{min-height:0;overflow:hidden;}
+        .folder-card.collapsed .folder-body{grid-template-rows:0fr;opacity:0;pointer-events:none;}
         .folder-actions{display:flex;align-items:center;gap:4px;}
 
         /* Task Cards */
@@ -1063,7 +1060,6 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .modal-bg.page-full{position:fixed!important;inset:0!important;align-items:flex-start!important;justify-content:center!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-width:none;background:var(--md-surface)!important;backdrop-filter:none!important;animation:none!important;z-index:150!important;padding:0!important;display:none}
 .modal-bg.page-full.open{display:flex!important;opacity:1!important}
 .modal-bg.page-full .modal-sheet{width:100%!important;max-width:720px!important;min-height:100%!important;height:auto!important;max-height:none!important;overflow:visible!important;flex:none!important;background:var(--md-surface)!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:var(--safe-top) 0 calc(20px + var(--safe-bottom))!important;transform:none!important}
-.modal-bg.page-full.open .modal-sheet{animation:detailPageIn .32s cubic-bezier(.2,.85,.25,1) both!important}
 @keyframes detailPageIn{from{opacity:.3;transform:translateX(20px)}to{opacity:1;transform:none}}
 .modal-bg.page-full .modal-handle{display:none!important}
 .modal-bg.page-full .modal-sheet>.modal-hdr{background:var(--md-surface)!important;min-height:66px;padding:12px 16px!important;border:0!important;gap:10px;align-items:center}
@@ -1160,35 +1156,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 #modal #m_court_chips,#smartBookingModal #sb_court_chips{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#modal #m_time1_chips,#modal #m_time2_chips,#smartBookingModal #sb_time_chips{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#modal #m_date_chips,#smartBookingModal #sb_filter_chips{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#modal :is(#m_court_chips,#m_time1_chips,#m_time2_chips,#m_date_chips) .chip:not(.selected),#smartBookingModal :is(#sb_court_chips,#sb_time_chips,#sb_filter_chips) .chip:not(.selected){display:flex!important;justify-content:center;align-items:center;text-align:center;min-height:43px;padding:7px 3px!important;border-radius:9px!important;border:1px solid var(--md-outline-variant)!important;background:var(--md-surface)!important;color:var(--md-on-surface)!important;font-size:11px!important;white-space:normal!important;line-height:1.35;cursor:pointer}#modal :is(#m_court_chips,#m_time1_chips,#m_time2_chips,#m_date_chips) .chip.selected,#smartBookingModal :is(#sb_court_chips,#sb_time_chips,#sb_filter_chips) .chip.selected{display:flex!important;justify-content:center;align-items:center;text-align:center;min-height:43px;padding:7px 3px!important;border-radius:9px!important;font-size:11px!important;white-space:normal!important;line-height:1.35;cursor:pointer}#modal .chip.selected,#smartBookingModal .chip.selected{background:var(--md-primary)!important;color:var(--md-on-primary)!important;border-color:var(--md-primary)!important}.tx-item{position:relative;border-bottom:1px solid var(--md-outline-variant);padding:12px 4px!important;gap:10px!important}.tx-item input[type=checkbox]{appearance:none;width:24px;height:24px;border:1px solid var(--md-outline);border-radius:7px;flex:none;display:grid;place-items:center;background:var(--md-surface);cursor:pointer}.tx-item input:checked{background:var(--md-primary);border-color:var(--md-primary)}.tx-item input:checked:after{content:'✓';color:var(--md-on-primary);font-size:16px;font-weight:800}.tx-item:has(input:checked){background:var(--md-surface-container-low)}.tx-item label{cursor:pointer}.tx-item label b{font-size:14px}.tx-item label small{line-height:1.5}.tx-summary{border-radius:12px!important}.tx-filter-grid{gap:10px!important}.tx-tools>input{min-height:44px!important}.tx-toolbar button{min-height:36px!important}.eo-seg button{min-height:40px!important}.eo-seg button.selected{box-shadow:inset 0 0 0 1px var(--md-primary)}
 @keyframes pkIn{from{transform:translateY(16px);opacity:.5}to{transform:none;opacity:1}}@media(max-height:680px){.pk-panel{gap:9px;padding:13px 15px}.pk-row{min-height:46px}.pk-overlay.full .pk-panel{gap:12px}.pk-day{min-height:36px}}@media(prefers-reduced-motion:reduce){.pk-panel{animation:none}}.motion-lite .pk-panel{animation:none}
 
-/* === LAYER 36: #teco-motion-system === */
-:root{--tm-ease:cubic-bezier(.2,.75,.22,1);--tm-fast:150ms;--tm-open:240ms;--tm-close:170ms}
-html:not(.motion-lite) .tab.active,html:not(.motion-lite) .tab.active>*{animation:none!important}
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay),html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay)>:is(.modal-sheet,.confirm-modal-card,.loading-card,.pk-panel){animation:none!important}
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay){opacity:0!important;pointer-events:none;transition:opacity var(--tm-close) var(--tm-ease)!important}
-html:not(.motion-lite) :is(.modal-bg.open,.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden])){opacity:1!important;pointer-events:auto}
-html:not(.motion-lite) .modal-bg.page-full.open{transition:none!important;opacity:1!important}
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay)>:is(.modal-sheet,.confirm-modal-card,.loading-card,.pk-panel){transform:none!important;translate:0 18px;opacity:0;scale:1;transition:translate var(--tm-close) var(--tm-ease),scale var(--tm-close) var(--tm-ease),opacity var(--tm-close) var(--tm-ease)!important}
-html:not(.motion-lite) :is(.modal-bg.page-full,.pk-overlay.full)>:is(.modal-sheet,.pk-panel){translate:18px 0}
-html:not(.motion-lite) :is(.confirm-modal-bg,.loading-overlay)>:is(.confirm-modal-card,.loading-card){translate:0 5px;scale:.97}
-html:not(.motion-lite) :is(.modal-bg.open,.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden]))>:is(.modal-sheet,.confirm-modal-card,.loading-card,.pk-panel){translate:0 0;scale:1;opacity:1;transition-duration:var(--tm-open)!important}
-@supports (transition-behavior:allow-discrete){
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay){transition:opacity var(--tm-close) var(--tm-ease),display var(--tm-close) allow-discrete!important}
-html:not(.motion-lite) :is(.modal-bg.open,.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden])){transition-duration:var(--tm-open)!important}
-@starting-style{
-html:not(.motion-lite) :is(.modal-bg.open:not(.page-full),.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden])){opacity:0!important}
-html:not(.motion-lite) :is(.modal-bg.open,.pk-overlay:not([hidden]))>:is(.modal-sheet,.pk-panel){opacity:0;translate:0 22px}
-html:not(.motion-lite) :is(.modal-bg.page-full.open,.pk-overlay.full:not([hidden]))>:is(.modal-sheet,.pk-panel){opacity:0;translate:20px 0}
-html:not(.motion-lite) :is(.confirm-modal-bg.open,.loading-overlay.active)>:is(.confirm-modal-card,.loading-card){opacity:0;scale:.97;translate:0 5px}
-}}
-html:not(.motion-lite) :is(button,.chip,.setting-toggle,.pk-radio,.tx-item input,.pk-trigger,.pk-day,.pk-row,.nav-item,input,textarea,select,[role=switch]){transition:background-color var(--tm-fast) var(--tm-ease),color var(--tm-fast) var(--tm-ease),border-color var(--tm-fast) var(--tm-ease),box-shadow var(--tm-fast) var(--tm-ease),opacity var(--tm-fast) var(--tm-ease),transform var(--tm-fast) var(--tm-ease),scale var(--tm-fast) var(--tm-ease)!important}
-html:not(.motion-lite) :is(.setting-toggle,[role=switch],.pk-radio)::before,html:not(.motion-lite) :is(.setting-toggle,[role=switch],.pk-radio)::after{transition:transform 200ms var(--tm-ease),translate 200ms var(--tm-ease),background-color 150ms var(--tm-ease),opacity 150ms var(--tm-ease)!important}
-html:not(.motion-lite) :is(button,.chip,[role=button]):not(:disabled):not([aria-disabled=true]):active{scale:.98}
-html:not(.motion-lite) .nav-motion-indicator{transition:transform 230ms var(--tm-ease),width 230ms var(--tm-ease),opacity 150ms var(--tm-ease)!important}
-html:not(.motion-lite) .tx-bars i{transition:flex-grow 240ms var(--tm-ease),opacity 150ms var(--tm-ease)!important}
-html:not(.motion-lite) .timer-fill{transition:width 120ms linear!important}
-html:not(.motion-lite) .toast{transition:opacity 180ms var(--tm-ease),transform 230ms var(--tm-ease)!important}
-html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* === LAYER 36: #teco-motion-system (base layout hooks — unified animation in LAYER MOTION) === */
+:root{--tm-ease:cubic-bezier(.22,1,.36,1);--tm-ease-exit:cubic-bezier(.4,0,1,1);--tm-spring:cubic-bezier(.34,1.45,.64,1);--tm-fast:150ms;--tm-open:260ms;--tm-close:195ms}
 
 /* === LAYER 37: #block-37 === */
 #lf-mini-next[hidden],#lf-mini[hidden],#lf-monitor[hidden],#lf-stop[hidden],#lf-wait-stop[hidden]{display:none!important}.folio:has(#lf-mini:not([hidden])) .folio-schedule{display:none!important}.folio:has(#lf-mini:not([hidden])) .folio-message p{display:none!important}#lf-mini{padding:7px 0 3px;border-top:1px solid #bab9b3;color:#171717;display:grid;gap:7px;min-width:0}.lf-mini-head,.lf-mini-foot,.lf-monitor-top,.lf-progress-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.lf-mini-head{font-size:12px;font-weight:700}.lf-mini-foot{font-size:10px;line-height:1.2}.lf-mini-foot span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.lf-mini-foot button{color:#171717!important;font-size:11px;min-height:26px;flex:none;font-weight:700}.lf-track{height:5px;border-radius:4px;background:#aaa5;overflow:hidden}.lf-track i{display:block;width:0;height:100%;border-radius:4px;background:currentColor;transition:width 260ms cubic-bezier(.2,.75,.22,1)}#lf-monitor{border:1px solid var(--md-outline-variant);background:var(--md-surface-container-low);border-radius:16px;padding:15px;margin:12px 0 18px;display:grid;gap:10px}.lf-monitor-top{font-size:11px;color:var(--md-on-surface-variant)}.lf-title{font-size:29px;font-weight:750;letter-spacing:-.06em;line-height:1.15}.lf-main-status{font-size:13px;min-height:20px;color:var(--md-on-surface-variant)}.lf-progress-label{font-size:11px;font-variant-numeric:tabular-nums}.lf-progress-label b{font-size:15px}.lf-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.lf-steps span{border-top:2px solid var(--md-outline-variant);padding:7px 2px;text-align:center;font-size:10px;color:var(--md-on-surface-variant);transition:border-color .2s,color .2s,opacity .2s}.lf-steps span.active{border-color:var(--md-primary);color:var(--md-on-surface);font-weight:750}.lf-steps span.past{border-color:var(--md-outline)}.lf-current{border-top:1px solid var(--md-outline-variant);padding-top:10px;display:grid;gap:4px;min-width:0}.lf-current span,.lf-current small{font-size:11px;color:var(--md-on-surface-variant)}.lf-current b{font-size:16px;overflow-wrap:anywhere}.lf-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.lf-metrics div{padding:9px 5px;border-top:1px solid var(--md-outline-variant);display:grid;gap:2px}.lf-metrics b{font-size:24px;font-variant-numeric:tabular-nums}.lf-metrics small{font-size:10px;color:var(--md-on-surface-variant)}.lf-stop{width:100%;min-height:44px;border:1px solid var(--md-outline);border-radius:9px;font-size:12px;font-weight:650}.lf-stop:disabled{opacity:.5}.lf-filter{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:3px!important}.lf-filter button{padding:6px 2px!important;min-width:0!important;font-size:11px!important}.lf-motion{animation:lf-reveal .23s cubic-bezier(.2,.75,.22,1) both}@keyframes lf-reveal{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}.motion-lite .lf-motion{animation:none!important}.motion-lite .lf-track i{transition:none!important}@media(prefers-reduced-motion:reduce){.lf-motion{animation:none!important}.lf-track i{transition:none!important}}@media(max-height:680px){#lf-mini{gap:4px;padding:4px 0 0}.lf-mini-foot button{min-height:22px}}
@@ -1997,6 +1966,460 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
   #tab-sched .nx-exec{gap:14px!important;}
 }
 
+/* === LAYER MOTION (v1.5): Unified Smooth Screen, Modal, Overlay, Theme & Element Transitions === */
+html:not(.motion-lite) {
+  scroll-behavior: smooth;
+}
+
+/* 1. Theme Crossfade (synchronized with Android MainActivity ArgbEvaluator 260ms bar transition) */
+html.theme-switching:not(.motion-lite) body,
+html.theme-switching:not(.motion-lite) .bnav,
+html.theme-switching:not(.motion-lite) .card,
+html.theme-switching:not(.motion-lite) .setting-group,
+html.theme-switching:not(.motion-lite) .nx-controls,
+html.theme-switching:not(.motion-lite) .nx-console,
+html.theme-switching:not(.motion-lite) .rx-overview,
+html.theme-switching:not(.motion-lite) .control-hub,
+html.theme-switching:not(.motion-lite) .folder-card,
+html.theme-switching:not(.motion-lite) .folder-header,
+html.theme-switching:not(.motion-lite) .task-card,
+html.theme-switching:not(.motion-lite) .modal-sheet,
+html.theme-switching:not(.motion-lite) .pk-panel,
+html.theme-switching:not(.motion-lite) .confirm-modal-card,
+html.theme-switching:not(.motion-lite) .ax-log-session,
+html.theme-switching:not(.motion-lite) .ax-dashboard-status,
+html.theme-switching:not(.motion-lite) .server-panel,
+html.theme-switching:not(.motion-lite) .eo-policy,
+html.theme-switching:not(.motion-lite) .eo-server {
+  transition: background-color 260ms var(--tm-ease), color 220ms var(--tm-ease), border-color 240ms var(--tm-ease) !important;
+}
+
+/* 2. Keyframe Vocabulary (GPU-composited transform & opacity only) */
+@keyframes teTabEnter {
+  from { opacity: .05; transform: translate3d(var(--motion-direction, 16px), 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teSectionEnter {
+  from { opacity: .45; transform: translate3d(0, 7px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teStepFwd {
+  from { opacity: .25; transform: translate3d(18px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teStepBack {
+  from { opacity: .25; transform: translate3d(-18px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes tePanelEnter {
+  from { opacity: .35; transform: translate3d(0, 8px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teDrawerEnter {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scaleY(.97); transform-origin: top center; }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teListFade {
+  from { opacity: .45; transform: translate3d(0, 4px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teBannerIn {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(.99); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teRowIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teNavIconPop {
+  0%   { transform: scale(.86); }
+  55%  { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+@keyframes teFabIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.84); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teMorphFull {
+  from { opacity: .55; transform: translate3d(18px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teMorphCompact {
+  from { opacity: .55; transform: translate3d(-14px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teDialogIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.95); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teDialogOut {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translate3d(0, 8px, 0) scale(.96); }
+}
+@keyframes teBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes teBackdropOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+/* 3. Navigation Bar, Rail Pill, FAB & Tab Switching */
+html:not(.motion-lite) .tab.active,
+html:not(.motion-lite) #tab-sched.active {
+  animation: teTabEnter 250ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .tab.active > :is(.ax-heading, .rv-top, .rx-head, .nx-top, .nx-console, .nx-controls, .nx-now, .ax-hub-metrics, .ax-segments, .control-hub, .mg-metrics, .work-summary, .rx-overview, .setting-group, .server-panel, .ax-log-session, .ax-plugin-intro):not([hidden]) {
+  animation: teSectionEnter 230ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .tab.active > :nth-child(2) { animation-delay: 20ms !important; }
+html:not(.motion-lite) .tab.active > :nth-child(3) { animation-delay: 40ms !important; }
+html:not(.motion-lite) .tab.active > :nth-child(4) { animation-delay: 60ms !important; }
+html:not(.motion-lite) .tab.active > :nth-child(n+5) { animation-delay: 75ms !important; }
+
+html:not(.motion-lite) .nav-motion-indicator {
+  transition: transform 255ms var(--tm-ease), width 255ms var(--tm-ease), opacity 180ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .bnav .nav-item.active .nav-pill .material-symbols-outlined {
+  animation: teNavIconPop 260ms var(--tm-spring) both !important;
+}
+html:not(.motion-lite) .fab.vis {
+  animation: teFabIn 230ms var(--tm-spring) backwards !important;
+}
+
+/* 4. Modals & Full-Screen Subpages (Opaque Enter + Smooth Scrim & Exit Transitions) */
+html:not(.motion-lite) :is(.modal-bg, .confirm-modal-bg):not(.page-full) {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 1 !important;
+  pointer-events: none;
+  transition: background-color 220ms var(--tm-ease), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) :is(.modal-bg, .confirm-modal-bg):not(.page-full).open {
+  background-color: rgba(0, 0, 0, .58) !important;
+  opacity: 1 !important;
+  pointer-events: auto;
+  transition: background-color var(--tm-open) var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) :is(.modal-bg, .confirm-modal-bg):not(.page-full)[data-closing="1"] {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: background-color var(--tm-close) var(--tm-ease-exit), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  pointer-events: none;
+  transition: opacity 180ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full.open {
+  opacity: 1 !important;
+  pointer-events: auto;
+}
+html:not(.motion-lite) .modal-bg.page-full[data-closing="1"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg:not(.page-full) > .modal-sheet {
+  transform: none !important;
+  translate: 0 28px !important;
+  opacity: .96 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity 110ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .modal-bg:not(.page-full)[data-closing="1"] > .modal-sheet {
+  translate: 0 28px !important;
+  opacity: 0 !important;
+  transition: translate var(--tm-close) var(--tm-ease-exit), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg:not(.page-full).open > .modal-sheet {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity 140ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full > .modal-sheet {
+  transform: none !important;
+  translate: 26px 0 !important;
+  opacity: 1 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full[data-closing="1"] > .modal-sheet {
+  translate: 24px 0 !important;
+  opacity: 0 !important;
+  transition: translate var(--tm-close) var(--tm-ease-exit), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full.open > .modal-sheet {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full.open > .modal-sheet.te-morph-full,
+html:not(.motion-lite) .modal-sheet.te-morph-full {
+  animation: teMorphFull 250ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) .page-preview.te-morph-compact {
+  animation: teMorphCompact 230ms var(--tm-ease) both !important;
+}
+
+/* Confirm Dialog & Global Loading Overlay (fade+scale enter and exit) */
+html:not(.motion-lite) .confirm-modal-bg > .confirm-modal-card {
+  transform: none !important;
+  translate: 0 8px !important;
+  scale: .95 !important;
+  opacity: .92 !important;
+  transition: translate 220ms var(--tm-ease), scale 220ms var(--tm-spring), opacity 140ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .confirm-modal-bg[data-closing="1"] > .confirm-modal-card {
+  translate: 0 8px !important;
+  scale: .95 !important;
+  opacity: 0 !important;
+  transition: translate 180ms var(--tm-ease-exit), scale 180ms var(--tm-ease-exit), opacity 165ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .confirm-modal-bg.open > .confirm-modal-card {
+  translate: 0 0 !important;
+  scale: 1 !important;
+  opacity: 1 !important;
+  transition: translate 230ms var(--tm-ease), scale 230ms var(--tm-spring), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay {
+  display: flex !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 190ms var(--tm-ease-exit), visibility 0s linear 190ms !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay.active {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transition: opacity 220ms var(--tm-ease), visibility 0s linear 0s !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay > .loading-card {
+  transform: none !important;
+  translate: 0 8px !important;
+  scale: .95 !important;
+  opacity: 0 !important;
+  transition: translate 180ms var(--tm-ease-exit), scale 180ms var(--tm-ease-exit), opacity 165ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay.active > .loading-card {
+  translate: 0 0 !important;
+  scale: 1 !important;
+  opacity: 1 !important;
+  transition: translate 220ms var(--tm-ease), scale 220ms var(--tm-spring), opacity 200ms var(--tm-ease) !important;
+}
+
+/* 5. Native Dialog (#detailNotice), Unified Picker (#pk-overlay), Bulk Delete (#bd-page), Smart Allocator (#sa-page) */
+html:not(.motion-lite) #detailNotice[open] {
+  animation: teDialogIn 210ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) #detailNotice[open]::backdrop {
+  animation: teBackdropIn 180ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) #detailNotice[data-closing="1"] {
+  animation: teDialogOut 165ms var(--tm-ease-exit) both !important;
+  pointer-events: none !important;
+}
+html:not(.motion-lite) #detailNotice[data-closing="1"]::backdrop {
+  animation: teBackdropOut 160ms var(--tm-ease-exit) both !important;
+}
+
+html:not(.motion-lite) #pk-overlay:not(.full) {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+  transition: background-color 220ms var(--tm-ease), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full).pk-open {
+  background-color: #0009 !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition: background-color 220ms var(--tm-ease), opacity 140ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full)[data-closing="1"] {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: background-color 185ms var(--tm-ease-exit), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full) > .pk-panel {
+  animation: none !important;
+  transform: none !important;
+  translate: 0 26px !important;
+  opacity: .96 !important;
+  transition: translate 245ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full).pk-open > .pk-panel {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full)[data-closing="1"] > .pk-panel {
+  translate: 0 26px !important;
+  opacity: 0 !important;
+  transition: translate 185ms var(--tm-ease-exit), opacity 175ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay.full {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 245ms var(--tm-ease), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay.full.pk-open {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition: translate 250ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #pk-overlay.full[data-closing="1"] {
+  translate: 24px 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: translate 185ms var(--tm-ease-exit), opacity 180ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay.full > .pk-panel {
+  animation: none !important;
+  transform: none !important;
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+html:not(.motion-lite) #bd-page {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 250ms var(--tm-ease), opacity 190ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #bd-page.bd-open {
+  opacity: 1 !important;
+  translate: 0 0 !important;
+  pointer-events: auto !important;
+  transition: translate 255ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #bd-page[data-closing="1"] {
+  opacity: 0 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 195ms var(--tm-ease-exit), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #bd-page > .bd-shell {
+  animation: none !important;
+  transform: none !important;
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+html:not(.motion-lite) #sa-page {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 255ms var(--tm-ease), opacity 190ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #sa-page.sa-open {
+  opacity: 1 !important;
+  translate: 0 0 !important;
+  pointer-events: auto !important;
+  transition: translate 255ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #sa-page[data-closing="1"] {
+  opacity: 0 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 195ms var(--tm-ease-exit), opacity 190ms var(--tm-ease-exit) !important;
+}
+
+/* 6. Directional Subviews, Steps, Drawers, Alerts & Lists */
+html:not(.motion-lite) .te-step-fwd,
+html:not(.motion-lite) #modal .tw-step.tw-enter {
+  animation: teStepFwd 235ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-step-back,
+html:not(.motion-lite) #modal .tw-step.tw-enter-back {
+  animation: teStepBack 235ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-panel-enter {
+  animation: tePanelEnter 240ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-drawer-enter,
+html:not(.motion-lite) #tab-tasks #work-filters.polish-open {
+  animation: teDrawerEnter 220ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-list-fade {
+  animation: teListFade 190ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .sl-enter {
+  animation: slIn 230ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .sl-enter-back {
+  animation: teStepBack 230ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .rv-list.rv-in {
+  animation: rvIn 240ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .wl-list.work-enter .wl-day {
+  animation: teSectionEnter 240ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) #modal .fb-card {
+  animation: teRowIn 220ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) :is(.update-banner, .missed-boot-banner, #tw-error, #sa-rule-warning, #m_rule_warning):not([hidden]),
+html:not(.motion-lite) #pastLogNoticeBanner[style*="block"] {
+  animation: teBannerIn 220ms var(--tm-ease) backwards !important;
+}
+
+/* 7. Tactile Controls, Toggles, Progress Tracks & Chevrons */
+html:not(.motion-lite) :is(button, .chip, .setting-toggle, .pk-radio, .tx-item input, .pk-trigger, .pk-day, .pk-row, .nav-item, input, textarea, select, [role=switch], .eo-policy button, .sa-policy button, .bd-row, .sd-session) {
+  transition: background-color var(--tm-fast) var(--tm-ease), color var(--tm-fast) var(--tm-ease), border-color var(--tm-fast) var(--tm-ease), box-shadow var(--tm-fast) var(--tm-ease), opacity var(--tm-fast) var(--tm-ease), scale var(--tm-fast) var(--tm-ease);
+}
+html:not(.motion-lite) :is(.setting-toggle, [role=switch], .pk-radio)::before,
+html:not(.motion-lite) :is(.setting-toggle, [role=switch], .pk-radio)::after {
+  transition: transform 220ms var(--tm-spring), translate 220ms var(--tm-spring), background-color 160ms var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) :is(button, .chip, [role=button], summary):not(:disabled):not([aria-disabled=true]):active {
+  scale: .98;
+  transform: none !important;
+}
+html:not(.motion-lite) :is(.nav-item, .task-btn, .icon-btn, .acc-btn-icon):not(:disabled):active {
+  scale: .95;
+}
+html:not(.motion-lite) .tx-bars i,
+html:not(.motion-lite) .nx-dist i,
+html:not(.motion-lite) .work-distribution span {
+  transition: flex-grow 260ms var(--tm-ease), width 280ms var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) :is(#tw-fill, #sa-fill, #sa-progress, #lf-fill, #bd-meter-fill, #tx2-fill, .rc-progress i, .diag-scan-fill, .stats-bar-fill, .upd-progress-fill, .rx-meter i, .loading-prog-bar) {
+  transition: width 280ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #hub-arc {
+  transition: stroke-dashoffset 320ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .timer-fill {
+  transition: width 120ms linear !important;
+}
+html:not(.motion-lite) :is(.folder-chevron, .tw-chevron, .tx3-chevron, .tx2-chev, .sl-settings-fold > summary i, .rs-picker summary .rs-arrow, .sa-details > summary::after, .rd-fold summary::after, .rr-fold summary::after, .exec-time-fold summary span) {
+  transition: transform 220ms var(--tm-ease) !important;
+}
+
+/* 8. Accessibility / Motion-Lite Override (always takes top precedence) */
+html.motion-lite *,
+html.motion-lite *::before,
+html.motion-lite *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
     </style>
 </head>
 <body>
@@ -2052,7 +2475,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         </div>
         <h2 id="detailNoticeTitle">확인 필요</h2>
         <p id="detailNoticeText" hidden></p>
-        <button type="button" autofocus onclick="const d=document.getElementById('detailNotice');if(d.close)d.close();else d.removeAttribute('open')">확인</button>
+        <button type="button" autofocus onclick="window.closeDetailNotice ? window.closeDetailNotice() : (function(d){if(d&&d.close)d.close();else if(d)d.removeAttribute('open');})(document.getElementById('detailNotice'))">확인</button>
     </div>
 </dialog>
 
@@ -2085,7 +2508,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.4</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.5</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -2690,7 +3113,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.4</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.5</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -3065,7 +3488,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.1</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.5 (build 6)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -3852,7 +4275,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.4</b><span id="upd-cur-code">build 5</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.5</b><span id="upd-cur-code">build 6</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -4341,15 +4764,28 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         window.syncFolioConsole?.();
     }
 
+    window.isTecoMotionActive = function() {
+        if (document.documentElement?.classList?.contains('motion-lite')) return false;
+        try {
+            if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+        } catch (_) {}
+        return typeof window.getComputedStyle === 'function';
+    };
+    window._tecoAnimDelay = function(ms = 210) {
+        return window.isTecoMotionActive() ? ms : 0;
+    };
     window._safeModalOpen = function(modal) {
         if (!modal) return;
         clearTimeout(modal._closeTid);
         delete modal.dataset.closing;
+        if (modal.style && modal.style.zIndex) modal.style.zIndex = '';
+        const sheet = modal.querySelector?.('.modal-sheet');
+        if (sheet) sheet.classList.remove('te-morph-full');
         modal.style.display = 'flex';
         void modal.offsetHeight;
         modal.classList.add('open');
     };
-    window._safeModalClose = function(modal, delayMs = 240, afterClose) {
+    window._safeModalClose = function(modal, delayMs = 220, afterClose) {
         if (!modal) return;
         const active = document.activeElement;
         if (active && typeof active.blur === 'function' && typeof modal.contains === 'function' && modal.contains(active)) {
@@ -4358,11 +4794,15 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         clearTimeout(modal._closeTid);
         modal.dataset.closing = '1';
         modal.classList.remove('open');
+        const effectiveDelay = window.isTecoMotionActive() ? delayMs : Math.min(delayMs, 16);
         modal._closeTid = setTimeout(() => {
             delete modal.dataset.closing;
-            if (!modal.classList.contains('open')) modal.style.display = 'none';
+            if (!modal.classList.contains('open')) {
+                modal.style.display = 'none';
+                if (modal.style && modal.style.zIndex) modal.style.zIndex = '';
+            }
             if (typeof afterClose === 'function') afterClose();
-        }, delayMs);
+        }, effectiveDelay);
     };
     let _inputModalResolve = null;
     window.showInputModal = function(title, desc, initialValue = '', placeholder = '이름 입력', okLabel = '저장') {
@@ -4804,11 +5244,34 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
     /* === Non-Blocking Status Sink & Inline Controls Feedback (Zero Viewport Overlap) === */
     let toastTimer = null;
+    window.closeDetailNotice = function() {
+        const dlg = document.getElementById('detailNotice');
+        if (!dlg) return;
+        clearTimeout(dlg._closeTid);
+        const finish = () => {
+            delete dlg.dataset.closing;
+            try {
+                if (dlg.close && dlg.open) dlg.close();
+                else dlg.removeAttribute?.('open');
+            } catch (_) {
+                dlg.removeAttribute?.('open');
+            }
+            dlg.open = false;
+        };
+        if (!window.isTecoMotionActive?.()) {
+            finish();
+            return;
+        }
+        dlg.dataset.closing = '1';
+        dlg._closeTid = setTimeout(finish, 165);
+    };
     window.openDetailNotice = function(title, text) {
         const dlg = document.getElementById('detailNotice');
         const tEl = document.getElementById('detailNoticeTitle');
         const pEl = document.getElementById('detailNoticeText');
         if (!dlg) return;
+        clearTimeout(dlg._closeTid);
+        delete dlg.dataset.closing;
         if (tEl) tEl.textContent = title || '확인 필요';
         if (pEl) {
             pEl.textContent = text || '';
@@ -4818,8 +5281,13 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             dlg.dataset.boundBackdrop = '1';
             dlg.addEventListener('click', (ev) => {
                 if (ev.target === dlg) {
-                    if (dlg.close) dlg.close();
-                    else dlg.removeAttribute('open');
+                    window.closeDetailNotice();
+                }
+            });
+            dlg.addEventListener('cancel', (ev) => {
+                if (window.isTecoMotionActive?.()) {
+                    ev.preventDefault();
+                    window.closeDetailNotice();
                 }
             });
         }
@@ -4885,12 +5353,20 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     /* === Bulletproof Splash Screen Auto-Dismiss === */
     function dismissSplash() {
         const splash = document.getElementById('splash');
-        if (splash && !splash.classList.contains('hide')) {
+        if (!splash || splash.classList.contains('hide') || splash.classList.contains('is-leaving')) return;
+        if (!window.isTecoMotionActive?.()) {
             splash.classList.add('hide');
             splash.style.opacity = '0';
             splash.style.pointerEvents = 'none';
-            setTimeout(() => { splash.style.display = 'none'; }, 400);
+            splash.style.display = 'none';
+            return;
         }
+        splash.classList.add('is-leaving');
+        setTimeout(() => {
+            splash.classList.remove('is-leaving');
+            splash.classList.add('hide');
+            splash.style.display = 'none';
+        }, 290);
     }
 
     function initSplash() {
@@ -4909,20 +5385,25 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
     /* === About Modal === */
     function openAboutModal() {
-        const m = document.getElementById('aboutModal');
-        m.style.display = 'flex';
-        void m.offsetHeight;
-        m.classList.add('open');
+        window._safeModalOpen(document.getElementById('aboutModal'));
     }
     function closeAboutModal() {
-        window._safeModalClose(document.getElementById('aboutModal'), 240);
+        window._safeModalClose(document.getElementById('aboutModal'), 220);
     }
     function handleAboutOverlay(e) { if (e.target === e.currentTarget) closeAboutModal(); }
 
 
     function toggleTheme() {
-        document.documentElement.classList.toggle('dark');
-        const d = document.documentElement.classList.contains('dark');
+        const root = document.documentElement;
+        if (root?.classList && window.isTecoMotionActive?.()) {
+            clearTimeout(root._themeSwitchTid);
+            root.classList.add('theme-switching');
+            root._themeSwitchTid = setTimeout(() => {
+                root.classList.remove('theme-switching');
+            }, 310);
+        }
+        root?.classList?.toggle?.('dark');
+        const d = !!root?.classList?.contains?.('dark');
         localStorage.setItem('aurora_theme', d ? 'dark' : 'light');
         const ti = document.getElementById('themeIcon');
         if (ti) ti.textContent = d ? 'light_mode' : 'dark_mode';
@@ -4932,11 +5413,11 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     (function() {
         const s = localStorage.getItem('aurora_theme');
         if (s === 'light') {
-            document.documentElement.classList.remove('dark');
+            document.documentElement?.classList?.remove?.('dark');
             const ti = document.getElementById('themeIcon');
             if (ti) ti.textContent = 'dark_mode';
         }
-        try { window.AndroidBridge?.setSystemThemeNative?.(document.documentElement.classList.contains('dark')); } catch (_) {}
+        try { window.AndroidBridge?.setSystemThemeNative?.(!!document.documentElement?.classList?.contains?.('dark')); } catch (_) {}
     })();
 
     /* === Dynamic Alert Clock & Approaching Time Detection (1Hz Visibility-Aware) === */
@@ -5724,7 +6205,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 }
 
                 // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.4').trim();
+                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.5').trim();
                 safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
                 ctx.fillStyle = '#d4d4d8';
                 ctx.font = '700 13px "Roboto Mono", sans-serif';
@@ -5942,7 +6423,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
                 ctx.fillStyle = '#a1a1aa';
                 ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.4'}`, 74, footerY + 18);
+                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.5'}`, 74, footerY + 18);
 
                 const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
                 ctx.fillStyle = '#71717a';
@@ -7117,7 +7598,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
             const isCollapsed = collapsedSet.has(folderName);
             return `
-            <div class="folder-card ${isCollapsed ? 'collapsed' : ''}">
+            <div class="folder-card ${isCollapsed ? 'collapsed' : ''}" data-folder-card="${escapeAttr(folderName)}">
                 <div class="folder-header" data-folder-action="collapse" data-folder="${escapeAttr(folderName)}">
                     <div class="folder-title-box">
                         <span class="material-symbols-outlined folder-chevron">expand_more</span>
@@ -7132,7 +7613,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                         <button class="btn btn-filled btn-sm" data-folder-action="run" data-folder="${escapeAttr(folderName)}"><span class="material-symbols-outlined" style="font-size:14px;">play_arrow</span>실행</button>
                     </div>
                 </div>
-                <div class="folder-body">${taskItemsHtml}</div>
+                <div class="folder-body"><div class="folder-body-inner">${taskItemsHtml}</div></div>
             </div>`;
         });
 
@@ -7204,12 +7685,25 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         if (e && e.target && e.target.closest('.folder-actions')) return;
 
         const idx = collapsedFolders.indexOf(folderName);
+        const nowCollapsed = idx < 0;
         if (idx >= 0) {
             collapsedFolders.splice(idx, 1);
         } else {
             collapsedFolders.push(folderName);
         }
         localStorage.setItem('aurora_collapsed_folders', JSON.stringify(collapsedFolders));
+        const listEl = document.getElementById('taskCardList');
+        const card = listEl && Array.from(listEl.children || []).find(el => el.dataset?.folderCard === folderName);
+        if (card) {
+            card.classList.toggle('collapsed', nowCollapsed);
+            if (listEl.dataset) delete listEl.dataset.sig;
+            const icon = document.getElementById('toggleAllFoldersIcon');
+            const allFolders = getAllFolders();
+            if (icon && allFolders.length) {
+                icon.textContent = allFolders.every(f => collapsedFolders.includes(f)) ? 'unfold_more' : 'unfold_less';
+            }
+            return;
+        }
         renderCards();
     }
 
@@ -7226,6 +7720,16 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             showToast('모든 폴더 접기', 'unfold_less');
         }
         localStorage.setItem('aurora_collapsed_folders', JSON.stringify(collapsedFolders));
+        const listEl = document.getElementById('taskCardList');
+        const cards = listEl ? Array.from(listEl.children || []).filter(el => el.classList?.contains('folder-card')) : [];
+        if (cards.length) {
+            const collapsedSet = new Set(collapsedFolders);
+            cards.forEach(card => card.classList.toggle('collapsed', collapsedSet.has(card.dataset?.folderCard || '')));
+            if (listEl.dataset) delete listEl.dataset.sig;
+            const icon = document.getElementById('toggleAllFoldersIcon');
+            if (icon) icon.textContent = !isAllCollapsed ? 'unfold_more' : 'unfold_less';
+            return;
+        }
         renderCards();
     }
 
@@ -7853,7 +8357,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.4',
+            version: 'v1.5',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -7866,7 +8370,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.4',
+            version: 'v1.5',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -7879,7 +8383,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.4',
+            version: 'v1.5',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -11705,6 +12209,85 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     }
 
     /* === 3. Motion, Settings & Nav Rail Sync === */
+    window.tecoAnimateEnter = function (el, cls = 'te-panel-enter', duration = 260) {
+        if (!el || !window.isTecoMotionActive?.()) return;
+        const classes = ['te-panel-enter', 'te-step-fwd', 'te-step-back', 'te-drawer-enter', 'te-list-fade', 'sl-enter', 'sl-enter-back'];
+        clearTimeout(el._teEnterTid);
+        el.classList?.remove(...classes);
+        void el.offsetWidth;
+        el.classList?.add(cls);
+        el._teEnterTid = setTimeout(() => {
+            el.classList?.remove(cls);
+        }, duration);
+    };
+
+    function initSmoothDetails() {
+        if (typeof document === 'undefined' || document.documentElement?.dataset?.tecoDetailsBound) return;
+        if (document.documentElement?.dataset) document.documentElement.dataset.tecoDetailsBound = '1';
+        document.addEventListener('click', (e) => {
+            const summary = e.target?.closest?.('details > summary');
+            if (!summary || !window.isTecoMotionActive?.()) return;
+            if (e.target.closest('button, a, input, select')) return;
+            const details = summary.parentElement;
+            if (!details || typeof details.animate !== 'function') return;
+            e.preventDefault();
+            if (details._teAnim) {
+                try { details._teAnim.cancel(); } catch (_) {}
+                details._teAnim = null;
+            }
+            const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+            if (details.open) {
+                const startH = details.offsetHeight;
+                details.open = false;
+                const endH = details.offsetHeight;
+                if (startH <= endH) return;
+                details.open = true;
+                details.style.overflow = 'hidden';
+                details.style.height = startH + 'px';
+                const anim = details.animate(
+                    { height: [startH + 'px', endH + 'px'] },
+                    { duration: 210, easing: ease }
+                );
+                details._teAnim = anim;
+                anim.onfinish = () => {
+                    details._teAnim = null;
+                    details.open = false;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+                anim.oncancel = () => {
+                    details._teAnim = null;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+            } else {
+                const startH = details.offsetHeight;
+                details.style.overflow = 'hidden';
+                details.open = true;
+                const endH = details.offsetHeight;
+                if (endH <= startH) {
+                    details.style.overflow = '';
+                    return;
+                }
+                const anim = details.animate(
+                    { height: [startH + 'px', endH + 'px'] },
+                    { duration: 240, easing: ease }
+                );
+                details._teAnim = anim;
+                anim.onfinish = () => {
+                    details._teAnim = null;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+                anim.oncancel = () => {
+                    details._teAnim = null;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+            }
+        }, true);
+    }
+
     function initNavMotionIndicator() {
         const nav = document.querySelector('.bnav');
         if (!nav) return;
@@ -11725,7 +12308,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             const prev = prevIdx;
             const idxChanged = idx !== prevIdx;
             if (idxChanged) {
-                activeTab.style.setProperty('--motion-direction', idx < prevIdx ? '-10px' : '10px');
+                activeTab.style.setProperty('--motion-direction', (prevIdx >= 0 && idx < prevIdx) ? '-16px' : '16px');
                 prevIdx = idx;
             }
             document.querySelectorAll('.bnav [data-up-tab]').forEach(b => {
@@ -11738,7 +12321,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             });
             const btn = nav.querySelector('.nav-item.active');
             if (btn && btn.offsetWidth > 0) {
-                const shouldSnap = prev < 0 || !idxChanged || (idx >= 0 && Math.abs(idx - prev) > 1);
+                const shouldSnap = prev < 0 || !idxChanged;
                 if (shouldSnap) {
                     rail.style.setProperty('transition', 'none', 'important');
                 }
@@ -11768,14 +12351,22 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         }
     }
 
+    let _settingsCur = 'display';
     function settingsView(v) {
-        if (!['display', 'engine', 'data'].includes(v)) v = 'display';
-        ['display', 'engine', 'data'].forEach(k => {
+        const order = ['display', 'engine', 'data'];
+        if (!order.includes(v)) v = 'display';
+        const prevI = order.indexOf(_settingsCur);
+        const nextI = order.indexOf(v);
+        _settingsCur = v;
+        order.forEach(k => {
             const el = document.getElementById('settings-' + k);
             if (el) el.hidden = k !== v;
             const btn = document.querySelector(`[data-settings="${k}"]`);
             if (btn) btn.classList.toggle('selected', k === v);
         });
+        if (prevI !== nextI) {
+            window.tecoAnimateEnter?.(document.getElementById('settings-' + v), nextI < prevI ? 'te-step-back' : 'te-step-fwd', 250);
+        }
         syncSettings();
     }
 
@@ -11906,13 +12497,19 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         };
 
         window.hubView = function (v) {
+            const order = ['sessions', 'overview', 'tools'];
+            const prevI = order.indexOf(view);
+            const nextI = order.indexOf(v);
             view = v;
-            ['sessions', 'overview', 'tools'].forEach(k => {
+            order.forEach(k => {
                 const p = $('hub-' + k); if (p) p.hidden = k !== v;
                 const t = $('hub-' + k + '-tab'); if (t) t.classList.toggle('selected', k === v);
             });
             if ($('ax-hub-counts')) $('ax-hub-counts').hidden = v !== 'sessions';
             if (v === 'overview') renderDashboard();
+            if (prevI !== nextI) {
+                window.tecoAnimateEnter?.($('hub-' + v), nextI < prevI ? 'te-step-back' : 'te-step-fwd', 250);
+            }
         };
 
         window.hubPage = function () {};
@@ -11975,9 +12572,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         window.closeHubDetail = function () {
             const m = $('hubDetailModal');
             if (!m) return;
-            m.classList.remove('open');
-            m.style.display = 'none';
             detailIndex = -1;
+            window._safeModalClose(m, 200);
         };
 
         window.openHubDetail = function (i) {
@@ -11995,10 +12591,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 (r.history === null ? '<div class="hub-detail-item">조회 기록 없음</div>' : r.history.length ? r.history.map(x => `<div class="hub-detail-item">${escapeHtml(x.date || '날짜 미확인')} · ${escapeHtml(x.courtStr || x.court || '')}<br><small>${escapeHtml(x.status || '상태 미확인')}</small></div>`).join('') : '<div class="hub-detail-item">확정된 예약 없음</div>') +
                 `</div><div class="hub-detail-actions"><button type="button" class="btn btn-filled" onclick="hubInspectReservation()">실서버 예약 조회</button><button type="button" class="btn btn-tonal" onclick="closeHubDetail();switchTab('accounts')">세션 관리</button></div>`;
             if ($('hub-detail-body')) $('hub-detail-body').innerHTML = h;
-            const m = $('hubDetailModal');
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('hubDetailModal'));
         };
 
         window.hubInspectReservation = function () {
@@ -12135,18 +12728,14 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                     `<span>${escapeHtml(t.name || '작업')}</span><small>${escapeHtml((t.date || '') + ' · ' + (t.court || ''))} ›</small></button>`
                 ).join('') || '<div class="rv-empty">연결 작업 없음</div>';
             }
-            const m = $('smDetailModal');
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('smDetailModal'));
         };
 
         window.smClose = function () {
             const m = $('smDetailModal');
             if (!m) return;
-            m.classList.remove('open');
-            m.style.display = 'none';
             detail = null;
+            window._safeModalClose(m, 200);
         };
 
         function currentIdx() {
@@ -12397,21 +12986,26 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             const key = view + '|' + courtHTML + '|' + content;
             const wlEl = $('work-list');
             if (wlEl && (key !== sig || (force && !wlEl.innerHTML))) {
-                if ($('work-court-box') && $('work-court-box').innerHTML !== courtHTML) $('work-court-box').innerHTML = courtHTML;
+                const courtBox = $('work-court-box');
+                if (courtBox && courtBox.innerHTML !== courtHTML) {
+                    courtBox.innerHTML = courtHTML;
+                    if (force && courtHTML) window.tecoAnimateEnter?.(courtBox, 'te-panel-enter', 240);
+                }
                 wlEl.className = 'work-list wl-list ' + (view === 'cards' ? 'work-cardgrid' : view === 'timeline' ? 'work-timeline' : '') + (force ? ' work-enter' : '');
                 wlEl.innerHTML = content;
+                if (force) window.tecoAnimateEnter?.(wlEl, 'te-panel-enter', 260);
                 sig = key;
             }
         }
 
         window.renderWorkBoard = renderWorkBoard;
-        window.workWeek = n => { week = shift(week, n * 7); day = ''; renderWorkBoard(true); };
+        window.workWeek = n => { week = shift(week, n * 7); day = ''; renderWorkBoard(true); window.tecoAnimateEnter?.($('work-court-box'), n < 0 ? 'te-step-back' : 'te-step-fwd', 220); };
         window.workDay = d => { day = day === d ? '' : d; renderWorkBoard(true); };
         window.workJumpDate = d => { if (validDate(d)) { week = monday(d); day = d; renderWorkBoard(true); } };
         window.workMatrixDate = d => { matrixDay = d; matrixSlot = ''; matrixCourt = ''; renderWorkBoard(true); };
         window.workMatrixCell = (s, c) => { if (matrixSlot === s && matrixCourt === c) { matrixSlot = ''; matrixCourt = ''; } else { matrixSlot = s; matrixCourt = c; } renderWorkBoard(true); };
         window.workSort = () => { reverseWork = !reverseWork; renderWorkBoard(true); };
-        window.workView = v => { view = v; day = ''; matrixSlot = ''; matrixCourt = ''; localStorage.setItem('teco_work_view', v); window.bumpUiStateVersion?.(); if (v === 'folders') renderCards(); renderWorkBoard(true); };
+        window.workView = v => { view = v; day = ''; matrixSlot = ''; matrixCourt = ''; localStorage.setItem('teco_work_view', v); window.bumpUiStateVersion?.(); if (v === 'folders') { renderCards(); window.tecoAnimateEnter?.($('taskCardList'), 'te-panel-enter', 250); } renderWorkBoard(true); };
         window.workFilter = () => { day = ''; matrixSlot = ''; matrixCourt = ''; week = ''; window.bumpUiStateVersion?.(); renderWorkBoard(true); };
         window.workCourt = c => { if ($('work-court-filter')) $('work-court-filter').value = $('work-court-filter').value === c ? 'all' : c; workFilter(); };
         window.workPage = () => {};
@@ -12440,6 +13034,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if (!box) return;
             const on = box.classList.toggle('polish-open');
             if ($('polish-filter-toggle')) $('polish-filter-toggle').setAttribute('aria-expanded', String(on));
+            if (on) window.tecoAnimateEnter?.(box, 'te-drawer-enter', 220);
         };
         window.polishResetWork = () => {
             if ($('work-search')) $('work-search').value = '';
@@ -12478,16 +13073,13 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 const act = String(b.getAttribute('onclick') || '');
                 b.disabled = isExecutionBusy() && !act.includes("'reservation'");
             });
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen(m);
         };
         window.closeWorkDetail = () => {
             const m = $('workDetailModal');
             if (!m) return;
-            m.classList.remove('open');
-            m.style.display = 'none';
             detail = -1;
+            window._safeModalClose(m, 200);
         };
         window.workDetailAction = a => {
             const i = detail;
@@ -12744,7 +13336,14 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if (!skipFetch) refreshCurrentReservation();
         };
         window.rxMarkUpdated = () => { updated = new Date().toLocaleTimeString('ko-KR', { hour12: false }); window.bumpUiStateVersion?.(); rxRender(true); };
-        window.rxToggle = () => { const box = $('rv-filter'); if (!box) return; box.hidden = !box.hidden; $('rx-filter-toggle')?.setAttribute('aria-expanded', String(!box.hidden)); syncUnifiedPickers?.(); };
+        window.rxToggle = () => {
+            const box = $('rv-filter'); if (!box) return;
+            const nextShow = !!box.hidden;
+            box.hidden = !nextShow;
+            $('rx-filter-toggle')?.setAttribute('aria-expanded', String(nextShow));
+            syncUnifiedPickers?.();
+            if (nextShow) window.tecoAnimateEnter?.(box, 'te-drawer-enter', 220);
+        };
         window.rxReset = () => { if ($('rv-query')) $('rv-query').value = ''; if ($('rx-court')) $('rx-court').value = 'all'; if ($('rx-date')) $('rx-date').value = ''; if ($('rx-auth')) $('rx-auth').value = 'all'; rvScope(-2); };
         window.rxRemove = k => { if (k === 'court' && $('rx-court')) $('rx-court').value = 'all'; if (k === 'date' && $('rx-date')) $('rx-date').value = ''; if (k === 'auth' && $('rx-auth')) $('rx-auth').value = 'all'; rvFilter(); };
         window.rxNext = () => { const a = collectRecords(getResvAccounts(), currentSelectedAccountIndex).filter(x => x.k === 'active').sort((a, b) => a.d.key.localeCompare(b.d.key))[0]; if (a) openRecord(a); };
@@ -12779,12 +13378,9 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if ($('rv-detail-note')) $('rv-detail-note').textContent = x.r.source === 'simulation' ? '드라이런 시뮬레이션으로 생성된 가상 기록입니다. 실제 서버에는 영향이 없습니다.' : 'DBGTA 예약 확인 페이지(/m/sub01_07_02.html) 조회 기준입니다.';
             const canCancel = x.k === 'active' && (x.r.source === 'simulation' || (!!sanitizeUrlPath(x.r.deleteUrl) && sessState(x.a) !== 'EXPIRED'));
             if ($('rv-detail-cancel')) $('rv-detail-cancel').hidden = !canCancel;
-            const m = $('rvDetailModal');
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('rvDetailModal'));
         }
-        window.rvClose = () => { const m = $('rvDetailModal'); if (!m) return; m.classList.remove('open'); m.style.display = 'none'; detail = null; };
+        window.rvClose = () => { const m = $('rvDetailModal'); if (!m) return; detail = null; window._safeModalClose(m, 200); };
         window.rvDetailAccount = () => {
             if (!detail) return;
             const a = detail.a;
@@ -12887,8 +13483,43 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             bar.append(b); p.append(bar);
         }
         function fit(m) { if (!opened(m) || m.classList.contains('page-full')) return; const s = m.querySelector('.modal-sheet'); if (s && s.getBoundingClientRect().height > (window.visualViewport?.height || innerHeight) - 8) full(m); }
-        function full(m, anchor) { if (m.classList.contains('page-compact')) m.classList.remove('page-compact'); if (!m.classList.contains('page-full')) m.classList.add('page-full'); m.dataset.detailMode = 'full'; m.scrollTop = 0; if (anchor) requestAnimationFrame(() => { const e = m.querySelector(anchor); if (e) { const y = e.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 12; if (y > 80) m.scrollTop = y; } }); }
-        function small(m) { if (m.classList.contains('page-full')) m.classList.remove('page-full'); if (!m.classList.contains('page-compact')) m.classList.add('page-compact'); m.dataset.detailMode = 'compact'; m.scrollTop = 0; preview(m); requestAnimationFrame(() => fit(m)); }
+        function full(m, anchor) {
+            const wasCompact = m.classList.contains('page-compact');
+            if (wasCompact) m.classList.remove('page-compact');
+            if (!m.classList.contains('page-full')) m.classList.add('page-full');
+            m.dataset.detailMode = 'full';
+            m.scrollTop = 0;
+            if (wasCompact && window.isTecoMotionActive?.()) {
+                const s = m.querySelector('.modal-sheet');
+                if (s) {
+                    clearTimeout(s._teMorphTid);
+                    s.classList.remove('te-morph-full');
+                    void s.offsetWidth;
+                    s.classList.add('te-morph-full');
+                    s._teMorphTid = setTimeout(() => s.classList.remove('te-morph-full'), 260);
+                }
+            }
+            if (anchor) requestAnimationFrame(() => { const e = m.querySelector(anchor); if (e) { const y = e.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 12; if (y > 80) m.scrollTop = y; } });
+        }
+        function small(m) {
+            const wasFull = m.classList.contains('page-full');
+            if (wasFull) m.classList.remove('page-full');
+            if (!m.classList.contains('page-compact')) m.classList.add('page-compact');
+            m.dataset.detailMode = 'compact';
+            m.scrollTop = 0;
+            preview(m);
+            if (wasFull && window.isTecoMotionActive?.()) {
+                const p = m.querySelector('.page-preview');
+                if (p) {
+                    clearTimeout(p._teMorphTid);
+                    p.classList.remove('te-morph-compact');
+                    void p.offsetWidth;
+                    p.classList.add('te-morph-compact');
+                    p._teMorphTid = setTimeout(() => p.classList.remove('te-morph-compact'), 250);
+                }
+            }
+            requestAnimationFrame(() => fit(m));
+        }
         window._compactBackModal = m => { if (compactIds.has(m.id) && m.classList.contains('page-full')) { small(m); return true; } return false; };
 
         window.initPageDetailController = function () {
@@ -13145,11 +13776,13 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                     if (t) { setErr(t); if (i !== step) { goStep(i); setErr(t); } return; }
                 }
             }
+            const prevStep = step;
             step = n; high = Math.max(high, n); setErr('');
+            const dirCls = n < prevStep ? 'tw-enter-back' : 'tw-enter';
             m.querySelectorAll('[data-tw-step]').forEach(e => {
                 e.hidden = Number(e.dataset.twStep) !== n;
-                e.classList.remove('tw-enter');
-                if (!e.hidden) { void e.offsetWidth; e.classList.add('tw-enter'); }
+                e.classList.remove('tw-enter', 'tw-enter-back');
+                if (!e.hidden) { void e.offsetWidth; e.classList.add(dirCls); }
             });
             m.querySelectorAll('[data-tw-go]').forEach(e => {
                 const i = Number(e.dataset.twGo);
@@ -13598,16 +14231,24 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if ($('rc-title')) $('rc-title').textContent = title;
             if ($('rc-tabs')) $('rc-tabs').hidden = !!(detail || selectedRun);
             document.querySelectorAll('[data-rc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rc === view)));
-            if ($('rc-content') && h !== sig) { $('rc-content').innerHTML = h; sig = h; }
+            if ($('rc-content') && h !== sig) {
+                $('rc-content').innerHTML = h;
+                sig = h;
+                if (rcStageMotion) {
+                    window.tecoAnimateEnter?.($('rc-content'), rcStageMotion, 250);
+                    rcStageMotion = '';
+                }
+            }
             lfUpdate();
         }
+        let rcStageMotion = '';
         window.rcRender = rcRender;
-        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; if (page) { page.classList.add('open'); page.style.display = 'flex'; } sig = ''; rcRender(); };
-        window.closeRunCenter = () => { if (page) { page.classList.remove('open'); page.style.display = 'none'; } detail = null; selectedRun = null; window._restoreExecOptionsChild?.('runCenterPage'); };
-        window.rcBack = () => { if (detail) { detail = null; sig = ''; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = ''; rcRender(); return; } closeRunCenter(); };
-        window.rcView = v => { view = v; selectedRun = null; detail = null; sig = ''; rcRender(); };
-        window.rcRun = id => { selectedRun = id; detail = null; sig = ''; rcRender(); };
-        window.rcItem = (id, i) => { detail = { id, i }; sig = ''; rcRender(); };
+        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; rcStageMotion = ''; window._safeModalOpen(page); sig = ''; rcRender(); };
+        window.closeRunCenter = () => { detail = null; selectedRun = null; rcStageMotion = ''; window._safeModalClose(page, 210); window._restoreExecOptionsChild?.('runCenterPage'); };
+        window.rcBack = () => { rcStageMotion = 'te-step-back'; if (detail) { detail = null; sig = ''; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = ''; rcRender(); return; } rcStageMotion = ''; closeRunCenter(); };
+        window.rcView = v => { const order = ['check', 'live', 'history', 'issues']; const pi = order.indexOf(view), ni = order.indexOf(v); rcStageMotion = (pi >= 0 && ni >= 0 && ni !== pi) ? (ni < pi ? 'te-step-back' : 'te-step-fwd') : 'te-panel-enter'; view = v; selectedRun = null; detail = null; sig = ''; rcRender(); };
+        window.rcRun = id => { rcStageMotion = 'te-step-fwd'; selectedRun = id; detail = null; sig = ''; rcRender(); };
+        window.rcItem = (id, i) => { rcStageMotion = 'te-step-fwd'; detail = { id, i }; sig = ''; rcRender(); };
         window.rcRetryRunFailed = async function (runId) {
             if (isExecutionBusy()) {
                 showToast('실행 중', 'hourglass_top', '현재 예약 대기 또는 실행이 진행 중입니다.', 'warn');
@@ -13662,24 +14303,51 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             const m = $(id); if (!m) return;
             if (id === 'execOptionsPage' && !returnSlView) childModal = null;
             if ($('execTimePageValue')) $('execTimePageValue').textContent = $('targetTime')?.value || '미설정';
-            m.classList.add('page-full', 'open'); m.style.display = 'flex'; m.scrollTop = 0;
-            if (id === 'execOptionsPage') { slOpen(returnSlView || 'home'); returnSlView = null; }
+            if (!m.classList.contains('page-full')) m.classList.add('page-full');
+            window._safeModalOpen(m);
+            m.scrollTop = 0;
+            if (id === 'execOptionsPage') { slOpen(returnSlView || 'home', false); returnSlView = null; }
             if (id === 'execWorkPage') txOpenInit();
             if (id === 'execSessionPage') txRenderSessions();
         };
         window.closeExecMore = function (id) {
             const m = $(id); if (!m) return;
-            m.classList.remove('open'); m.style.display = 'none';
+            if (childModal === id && id !== 'execOptionsPage') {
+                const delay = window._tecoAnimDelay?.(210) ?? 0;
+                if (m.style) m.style.zIndex = '160';
+                window._safeModalClose(m, delay);
+                const optsPage = $('execOptionsPage');
+                window._restoreExecOptionsChild?.(id);
+                if (optsPage?.style) {
+                    const sheet = optsPage.querySelector?.('.modal-sheet');
+                    if (sheet) {
+                        sheet.style.transition = 'none';
+                        void sheet.offsetWidth;
+                        requestAnimationFrame?.(() => { sheet.style.transition = ''; });
+                    }
+                }
+                return;
+            }
+            window._safeModalClose(m, 210);
             window._restoreExecOptionsChild?.(id);
         };
         window._execOptionsBack = () => { if (slView && slView !== 'home') { slOpen('home'); return true; } return false; };
-        window.slOpen = function (v) {
+        window.slOpen = function (v, animateSub = true) {
+            const prevSl = slView;
             slView = v;
             const titles = { home: '세부 실행 설정', target: '실행 대상 및 시각', policy: '스웜 · 재시도 정책', fallback: '대체 예약 전략', engine: '서버 · 시계 · 알람', conditions: '실행 조건', reset: '설정 초기화' };
-            page?.querySelectorAll('[data-sl-view]').forEach(e => { e.hidden = e.dataset.slView !== v; });
+            let targetSec = null;
+            page?.querySelectorAll('[data-sl-view]').forEach(e => {
+                const match = e.dataset.slView === v;
+                e.hidden = !match;
+                if (match) targetSec = e;
+            });
             const h3 = page?.querySelector('.modal-hdr h3');
             if (h3) h3.textContent = titles[v] || '세부 실행 설정';
             if (page) page.scrollTop = 0;
+            if (animateSub && targetSec && prevSl !== v) {
+                window.tecoAnimateEnter?.(targetSec, v === 'home' ? 'sl-enter-back' : 'sl-enter', 240);
+            }
             syncOptionsUI();
         };
         window.eoSet = function (k, v) {
@@ -13925,9 +14593,18 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             draft = schedTarget === 'all' ? new Set(accountsData.map(tKey)) : new Set(accountsData.filter(t => t.enabled !== false).map(tKey));
             initial = new Set(draft); undo = []; wSig = ''; txResetFilters(); syncUnifiedPickers?.();
         }
-        window.tx3Toggle = () => { const b = $('tx3-tools'); if (!b) return; b.hidden = !b.hidden; $('tx3-toggle')?.setAttribute('aria-expanded', String(!b.hidden)); if ($('tx3-toggle-text')) $('tx3-toggle-text').textContent = b.hidden ? '펼치기' : '접기'; syncUnifiedPickers?.(); };
-        window.txToggleFilters = () => { const e = $('tx2-filters'); if (!e) return; e.hidden = !e.hidden; $('tx2-filter-toggle')?.setAttribute('aria-expanded', String(!e.hidden)); syncUnifiedPickers?.(); };
-        window.txTogglePresets = () => { const e = $('tx2-preset-body'); if (!e) return; e.hidden = !e.hidden; $('tx2-preset-toggle')?.setAttribute('aria-expanded', String(!e.hidden)); };
+        function toggleDisclosurePanel(el, btn, labelEl) {
+            if (!el) return;
+            const show = !!el.hidden;
+            el.hidden = !show;
+            btn?.setAttribute('aria-expanded', String(show));
+            if (labelEl) labelEl.textContent = show ? '접기' : '펼치기';
+            syncUnifiedPickers?.();
+            if (show) window.tecoAnimateEnter?.(el, 'te-drawer-enter', 220);
+        }
+        window.tx3Toggle = () => toggleDisclosurePanel($('tx3-tools'), $('tx3-toggle'), $('tx3-toggle-text'));
+        window.txToggleFilters = () => toggleDisclosurePanel($('tx2-filters'), $('tx2-filter-toggle'));
+        window.txTogglePresets = () => toggleDisclosurePanel($('tx2-preset-body'), $('tx2-preset-toggle'));
         window.txQuick = v => { if ($('tx-picked')) $('tx-picked').value = v; txRenderTargets(); };
         window.txResetFilters = () => { if ($('tx-query')) $('tx-query').value = ''; ['tx-account', 'tx-folder', 'tx-court', 'tx-date', 'tx-health', 'tx-picked', 'tx2-time'].forEach(id => { if ($(id)) $(id).value = 'all'; }); txRenderTargets(); };
         window.txLoadPreset = pi => {
@@ -14051,10 +14728,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if ($('ax-log-title')) $('ax-log-title').textContent = title;
             if ($('ax-log-body')) $('ax-log-body').innerHTML = html;
             const m = $('axLogPage');
-            if (m) { m.style.display = 'flex'; m.classList.add('open'); m.scrollTop = 0; }
+            if (m) { window._safeModalOpen(m); m.scrollTop = 0; }
         }
-        window.axLogClose = () => { const m = $('axLogPage'); if (m) { m.classList.remove('open'); m.style.display = 'none'; } };
-        window.polishLogFilter = f => { logFilter = f; sig = ''; axRenderLogs(f); };
+        window.axLogClose = () => { const m = $('axLogPage'); if (m) window._safeModalClose(m, 200); };
+        window.polishLogFilter = f => { logFilter = f; sig = ''; axRenderLogs(f); window.tecoAnimateEnter?.($('logArea'), 'te-list-fade', 200); };
         window.axSyncStats = function () {
             const sessId = currentViewingSessionId === 'live' ? currentLogSessionId : currentViewingSessionId;
             const sess = logSessionsHistory.find(s => s.id === sessId);
@@ -14123,7 +14800,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             ].map((a, i) => `<button type="button" onclick="${a[0]}"><span class="ax-num">0${i + 1}</span><span><b>${a[1]}</b><small>${a[2]}</small></span><span>›</span></button>`).join('')}</div>`);
         };
         window.axNewLog = () => { startNewManualLogSession(); returnToLiveLogSession(); axLogRefresh(); };
-        window.axPluginFilter = f => { pluginFilter = f; renderPluginHub(); };
+        window.axPluginFilter = f => { pluginFilter = f; renderPluginHub(); window.tecoAnimateEnter?.($('pluginListContainer'), 'te-list-fade', 200); };
         window.renderPluginHub = function () {
             const list = $('pluginListContainer'); if (!list) return;
             const rows = [];
@@ -14192,18 +14869,40 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 b.disabled = e.disabled || ((e.id === 'targetTime' || e.id === 'eo-time' || e.id === 'setting-retry') && busyNow);
             });
         };
+        let calAnimDir = 0;
         function openPk(e, b) {
             if (!e || b?.disabled) return;
-            active = e; opener = b; draft = e.value;
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
+            active = e; opener = b; draft = e.value; calAnimDir = 0;
             const k = kind(e);
             root.classList.toggle('full', k !== 'select' || (e.options?.length || 0) > 5);
             $('pk-title').textContent = names[e.id] || e.getAttribute('aria-label') || '선택';
             $('pk-kicker').textContent = ({ select: 'SELECT / OPTION', date: 'SELECT / CALENDAR', time: 'SELECT / TIME', folder: 'SELECT / FOLDER' })[k];
             $('pk-note').textContent = k === 'select' ? '원하는 항목을 선택하세요.' : k === 'date' ? '달력에서 날짜를 선택하세요.' : k === 'time' ? '시·분·초를 입력하세요.' : '폴더를 선택하거나 입력하세요.';
+            root.classList.remove('pk-open');
             root.hidden = false; $('pk-apply').disabled = false; content.replaceChildren();
             if (k === 'select') renderSel(); else if (k === 'date') { const d = parseLocalYmd(draft) || new Date(); month = new Date(d.getFullYear(), d.getMonth(), 1); renderDate(); } else if (k === 'time') renderTime(); else renderFolder();
+            void root.offsetHeight;
+            root.classList.add('pk-open');
         }
-        function closePk() { root.hidden = true; active = null; draft = ''; opener?.focus({ preventScroll: true }); }
+        function closePk() {
+            clearTimeout(root._closeTid);
+            const delay = window._tecoAnimDelay?.(185) ?? 0;
+            root.classList.remove('pk-open');
+            active = null; draft = '';
+            opener?.focus?.({ preventScroll: true });
+            if (!delay) {
+                delete root.dataset.closing;
+                root.hidden = true;
+                return;
+            }
+            root.dataset.closing = '1';
+            root._closeTid = setTimeout(() => {
+                delete root.dataset.closing;
+                if (!root.classList.contains('pk-open')) root.hidden = true;
+            }, delay);
+        }
         function applyPk() {
             if (!active) return closePk();
             const e = active, k = kind(e);
@@ -14233,8 +14932,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             const cur = mk('div', 'pk-current'); cur.append('선택 날짜: ', mk('b', '', draft || '선택 안 함'));
             const head = mk('div', 'pk-calhead'), prev = mk('button', 'pk-nav', '‹'), next = mk('button', 'pk-nav', '›');
             head.append(prev, mk('strong', '', `${month.getFullYear()}년 ${month.getMonth() + 1}월`), next);
-            prev.onclick = () => { month.setMonth(month.getMonth() - 1); renderDate(); };
-            next.onclick = () => { month.setMonth(month.getMonth() + 1); renderDate(); };
+            prev.onclick = () => { calAnimDir = -1; month.setMonth(month.getMonth() - 1); renderDate(); };
+            next.onclick = () => { calAnimDir = 1; month.setMonth(month.getMonth() + 1); renderDate(); };
             const grid = mk('div', 'pk-calendar');
             ['일', '월', '화', '수', '목', '금', '토'].forEach(x => grid.append(mk('span', 'pk-week', x)));
             for (let i = 0; i < month.getDay(); i++) grid.append(mk('span'));
@@ -14242,10 +14941,14 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             for (let d = 1; d <= new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); d++) {
                 const ds = dayStr(new Date(month.getFullYear(), month.getMonth(), d)), b = mk('button', 'pk-day' + (ds === today ? ' today' : ''), String(d));
                 b.setAttribute('aria-pressed', String(ds === draft));
-                b.onclick = () => { draft = ds; renderDate(); };
+                b.onclick = () => { calAnimDir = 0; draft = ds; renderDate(); };
                 grid.append(b);
             }
             content.append(cur, head, grid);
+            if (calAnimDir !== 0) {
+                window.tecoAnimateEnter?.(grid, calAnimDir < 0 ? 'te-step-back' : 'te-step-fwd', 200);
+                calAnimDir = 0;
+            }
         }
         function renderTime() {
             const g = mk('div', 'pk-timegrid'), a = (draft || '00:00:00').split(':');
@@ -14312,14 +15015,34 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         window.bdRender = render;
         window.bdOpen = v => {
             if (isExecutionBusy()) { showToast('실행 중 변경 불가', 'error', '', 'warn'); return; }
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
             mode = v === 'sessions' ? 'sessions' : 'tasks'; returnTab = mode === 'tasks' ? 'tasks' : 'accounts';
             step = 0; view = 'all'; picked = new Set(); undo = [];
             $('bd-query').value = ''; $('bd-title').textContent = mode === 'tasks' ? '작업 선택 삭제' : '세션 선택 삭제';
             $('bd-kicker').textContent = '01 / 삭제 대상 선택'; $('bd-select').hidden = false; $('bd-review').hidden = true;
             $('bd-secondary').textContent = '취소'; $('bd-primary').textContent = '삭제 검토';
+            root.classList.remove('bd-open');
             root.hidden = false; render();
+            void root.offsetHeight;
+            root.classList.add('bd-open');
         };
-        window.bdClose = () => { root.hidden = true; picked.clear(); undo = []; };
+        window.bdClose = () => {
+            clearTimeout(root._closeTid);
+            const delay = window._tecoAnimDelay?.(200) ?? 0;
+            root.classList.remove('bd-open');
+            picked.clear(); undo = [];
+            if (!delay) {
+                delete root.dataset.closing;
+                root.hidden = true;
+                return;
+            }
+            root.dataset.closing = '1';
+            root._closeTid = setTimeout(() => {
+                delete root.dataset.closing;
+                if (!root.classList.contains('bd-open')) root.hidden = true;
+            }, delay);
+        };
         window.bdView = v => { view = v; render(); };
         window.bdToggle = i => { const o = data()[i]; if (!o) return; undo.push(new Set(picked)); if (picked.has(o)) picked.delete(o); else picked.add(o); render(); };
         window.bdSelectVisible = on => { const rs = filtered(); if (!rs.length) return; undo.push(new Set(picked)); rs.forEach(o => on ? picked.add(o) : picked.delete(o)); render(); };
@@ -14334,10 +15057,19 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             $('bd-primary').textContent = `${rs.length}개 삭제 확정`;
             $('bd-primary').disabled = !rs.length || (mode === 'sessions' && lt.length > 0 && !cas);
         };
-        window.bdBack = () => { if (step) { step = 0; $('bd-select').hidden = false; $('bd-review').hidden = true; $('bd-secondary').textContent = '취소'; $('bd-primary').textContent = '삭제 검토'; render(); } else bdClose(); };
+        window.bdBack = () => {
+            if (step) {
+                step = 0; $('bd-select').hidden = false; $('bd-review').hidden = true; $('bd-secondary').textContent = '취소'; $('bd-primary').textContent = '삭제 검토'; render();
+                window.tecoAnimateEnter?.($('bd-select'), 'te-step-back', 240);
+            } else bdClose();
+        };
         window.bdNext = () => {
             if (!chosen().length) return;
-            if (!step) { step = 1; $('bd-select').hidden = true; $('bd-review').hidden = false; $('bd-secondary').textContent = '이전'; $('bd-cascade').checked = false; bdRenderReview(); return; }
+            if (!step) {
+                step = 1; $('bd-select').hidden = true; $('bd-review').hidden = false; $('bd-secondary').textContent = '이전'; $('bd-cascade').checked = false; bdRenderReview();
+                window.tecoAnimateEnter?.($('bd-review'), 'te-step-fwd', 240);
+                return;
+            }
             const rs = chosen(), lt = mode === 'sessions' ? linkedChosen() : [];
             if (mode === 'sessions') {
                 rs.forEach(a => { if (a.id && window.AndroidBridge?.deleteAccountCredentialsNative) window.AndroidBridge.deleteAccountCredentialsNative(a.id); });
@@ -14467,23 +15199,47 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             $('sa-secondary').textContent = step ? '이전' : '취소';
             $('sa-footnote').textContent = step === 0 ? `${cs.size}개 코트 · ${ts.size}타임 선택` : step === 1 ? `${picked.size + manual.size}개 세션 선택` : `${p.slots}타임 배정 예정`;
         }
-        function showStep(n) {
+        function showStep(n, animateStep = true) {
+            const prevStep = step;
             step = n;
             ['예약 조건', '세션 선별', '배정 검토'].forEach((t, i) => { $('sa-step' + i).hidden = i !== n; if (i === n) $('sa-title').textContent = t; });
             root.querySelectorAll('[data-sa-step]').forEach(b => b.classList.toggle('on', +b.dataset.saStep === n));
             $('sa-progress').style.width = ((n + 1) / 3 * 100) + '%';
             if (n === 0) renderCond(); else if (n === 1) renderAccs(); else renderRev();
+            if ($('sa-body')) $('sa-body').scrollTop = 0;
+            if (animateStep && prevStep !== n) {
+                window.tecoAnimateEnter?.($('sa-step' + n), n < prevStep ? 'te-step-back' : 'te-step-fwd', 240);
+            }
             updateFoot();
         }
 
         window.openSmartBookingModal = window.saOpen = () => {
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
             const info = calculateTargetDate('next_week_sun');
             if ($('sa-date')) $('sa-date').value = info.dateStr;
             if ($('sa-folder')) $('sa-folder').value = `[스마트배정] ${info.dateStr} (${info.dayName})`;
             folderDirty = false; picked = new Set(evals().filter(x => !x.reason).map(x => uid(x.a))); manual.clear();
-            root.hidden = false; showStep(0); window.syncUnifiedPickers?.();
+            root.classList.remove('sa-open');
+            root.hidden = false; showStep(0, false); window.syncUnifiedPickers?.();
+            void root.offsetHeight;
+            root.classList.add('sa-open');
         };
-        window.saClose = () => { root.hidden = true; };
+        window.saClose = () => {
+            clearTimeout(root._closeTid);
+            const delay = window._tecoAnimDelay?.(200) ?? 0;
+            root.classList.remove('sa-open');
+            if (!delay) {
+                delete root.dataset.closing;
+                root.hidden = true;
+                return;
+            }
+            root.dataset.closing = '1';
+            root._closeTid = setTimeout(() => {
+                delete root.dataset.closing;
+                if (!root.classList.contains('sa-open')) root.hidden = true;
+            }, delay);
+        };
         window.saJump = n => showStep(n);
         window.saBack = () => { if (step > 0) showStep(step - 1); else saClose(); };
         window.saDateChanged = () => { if (!folderDirty && $('sa-folder')) $('sa-folder').value = `[스마트배정] ${$('sa-date').value}`; renderCond(); updateFoot(); };
@@ -14539,10 +15295,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         window.rsOpen = () => {
             if (isExecutionBusy()) return;
             mode = 'normal'; picked = accountsData[0]?.id || null;
-            page.classList.add('open'); page.style.display = 'flex';
+            window._safeModalOpen(page);
             rsRender();
         };
-        window.rsClose = () => { page.classList.remove('open'); page.style.display = 'none'; };
+        window.rsClose = () => { window._safeModalClose(page, 210); };
         window.rsManage = () => { rsClose(); switchTab('tasks'); };
         window.rsPick = i => { if (accountsData[i]) { picked = accountsData[i].id; $('rs-picker').open = false; rsRender(); } };
         window.rsMode = v => { if (labels[v]) { mode = v; rsRender(); } };
@@ -14635,7 +15391,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         }
         _currentActiveTabId = id;
         document.querySelectorAll('.modal-bg:not(.open)').forEach(m => {
-            m.style.display = 'none';
+            if (m.dataset?.closing !== '1') m.style.display = 'none';
         });
         if (pushHistory) {
             if (tabHistory.length === 0 || tabHistory[tabHistory.length - 1] !== id) {
@@ -14643,6 +15399,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
                 if (tabHistory.length > 30) tabHistory.shift();
             }
         }
+        const prevIdx = ALL_APP_TABS.indexOf(prevId);
+        const nextIdx = ALL_APP_TABS.indexOf(id);
         ALL_APP_TABS.forEach(t => {
             const tabEl = document.getElementById('tab-' + t);
             const navEl = document.getElementById('nav-' + t);
@@ -14651,7 +15409,12 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
         });
         const targetTab = document.getElementById('tab-' + id);
         const targetNav = document.getElementById('nav-' + id);
-        if (targetTab) targetTab.classList.add('active');
+        if (targetTab) {
+            if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+                targetTab.style?.setProperty?.('--motion-direction', nextIdx < prevIdx ? '-16px' : '16px');
+            }
+            targetTab.classList.add('active');
+        }
         if (targetNav) targetNav.classList.add('active');
         const fabEl = document.getElementById('fab');
         if (fabEl) fabEl.classList.toggle('vis', id === 'tasks');
@@ -14684,7 +15447,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     function handleAppBackPress() {
         const isModalActive = el => !!(el && el.dataset?.closing !== '1' && (el.classList.contains('open') || el.style.display === 'flex'));
         const pk = document.getElementById('pk-overlay');
-        if (pk && !pk.hidden) { closeUnifiedPicker?.(); return true; }
+        if (pk && !pk.hidden && pk.dataset?.closing !== '1') { closeUnifiedPicker?.(); return true; }
 
         const inputModal = document.getElementById('inputModal');
         if (isModalActive(inputModal)) {
@@ -14698,10 +15461,13 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             return true;
         }
         const detailNotice = document.getElementById('detailNotice');
-        if (detailNotice && (detailNotice.open || detailNotice.hasAttribute?.('open'))) {
-            if (typeof detailNotice.close === 'function') detailNotice.close();
-            detailNotice.open = false;
-            detailNotice.removeAttribute?.('open');
+        if (detailNotice && detailNotice.dataset?.closing !== '1' && (detailNotice.open || detailNotice.hasAttribute?.('open'))) {
+            if (typeof window.closeDetailNotice === 'function') window.closeDetailNotice();
+            else {
+                if (typeof detailNotice.close === 'function') detailNotice.close();
+                detailNotice.open = false;
+                detailNotice.removeAttribute?.('open');
+            }
             return true;
         }
         const loadingOverlay = document.getElementById('globalLoadingOverlay');
@@ -14710,9 +15476,9 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             return true;
         }
         const bdPage = document.getElementById('bd-page');
-        if (bdPage && !bdPage.hidden) { bdBack(); return true; }
+        if (bdPage && !bdPage.hidden && bdPage.dataset?.closing !== '1') { bdBack(); return true; }
         const saPage = document.getElementById('sa-page');
-        if (saPage && !saPage.hidden) { saBack(); return true; }
+        if (saPage && !saPage.hidden && saPage.dataset?.closing !== '1') { saBack(); return true; }
         const rsPage = document.getElementById('rs-page');
         if (rsPage && rsPage.classList.contains('open')) { rsClose(); return true; }
         const axLogPage = document.getElementById('axLogPage');
@@ -14788,8 +15554,8 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.4',
-            versionCode: 5,
+            versionName: '1.5',
+            versionCode: 6,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -14956,11 +15722,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 
         window.openAppUpdateModal = function () {
             if (latestManifest) populateUpdateModal(latestManifest);
-            const m = $('appUpdateModal');
-            if (!m) return;
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('appUpdateModal'));
         };
 
         window.closeAppUpdateModal = function () {
@@ -14969,8 +15731,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
             if (updateStage === 'DOWNLOADING' && window.AndroidBridge?.cancelAppUpdateDownloadNative) {
                 window.AndroidBridge.cancelAppUpdateDownloadNative();
             }
-            m.classList.remove('open');
-            setTimeout(() => { m.style.display = 'none'; }, 240);
+            window._safeModalClose(m, 210);
         };
 
         window.dismissAppUpdateBanner = function () {
@@ -15140,6 +15901,7 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
     loadAgentSwarmConfig();
     renderAgentSwarmConfigUI();
     initOfflineMaterialIcons();
+    initSmoothDetails();
     initNavMotionIndicator();
     initPageDetailController();
     initUpgradeUXControls();

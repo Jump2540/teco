@@ -2600,10 +2600,10 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.4 (build 5)
+    // 2. Fallback version displays v1.5 (build 6)
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.4');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 5');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.5');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 6');
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
@@ -2641,9 +2641,92 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     }
 });
 
+test('Unified v1.5 motion system handles directional tabs, safe modal open/close cycles, folder collapse, and reduced-motion cleanly', async () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    for (const token of ['teTabEnter', 'teMorphFull', 'teMorphCompact', 'teStepFwd', 'teStepBack', 'teDialogIn', 'teDialogOut', 'prefers-reduced-motion: reduce']) {
+        assert.ok(html.includes(token), `Generated tool.html must include CSS animation token: ${token}`);
+    }
 
+    const themeCalls = [];
+    const { ctx, elementsById } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            { id: 'acc_m1', name: '김민서', userId: 'minseo_m1', hasSession: true, sessionStatus: 'VALID' }
+        ]),
+        aurora_accounts: JSON.stringify([
+            { id: 't_m1', accountId: 'acc_m1', name: '작업1', userId: 'minseo_m1', court: '2코트', date: relDate(6), time1: '09 ~ 10', time2: '선택안함', folder: '주말반', hasSession: true }
+        ])
+    }, {
+        setSystemThemeNative: (isDark) => themeCalls.push(isDark)
+    });
 
+    // 1. switchTab sets directional CSS variable cleanly when setProperty exists, and never throws on plain style stubs
+    const propsLog = [];
+    const origTasksTab = elementsById.get('tab-tasks');
+    origTasksTab.style.setProperty = (k, v) => propsLog.push(['tasks', k, v]);
+    const origSchedTab = elementsById.get('tab-sched');
+    origSchedTab.style.setProperty = (k, v) => propsLog.push(['sched', k, v]);
+    ctx.switchTab('tasks');
+    ctx.switchTab('sched');
+    assert.deepEqual(propsLog, [
+        ['tasks', '--motion-direction', '16px'],
+        ['sched', '--motion-direction', '-16px']
+    ]);
 
+    // 2. Detail modals & subpages mark closing cleanly on close and do not leak open state across rapid reopen
+    ctx.window.openWorkDetail(0);
+    const workModal = elementsById.get('workDetailModal');
+    assert.equal(workModal.classList.contains('open'), true);
+    ctx.window.closeWorkDetail();
+    assert.equal(workModal.classList.contains('open'), false);
+    assert.equal(workModal.dataset.closing, '1');
+    ctx.window.openWorkDetail(0);
+    assert.equal(workModal.classList.contains('open'), true);
+    assert.equal(workModal.dataset.closing, undefined);
+    ctx.window.closeWorkDetail();
 
+    // switchTab must not abort an active closing animation modal before its timeout finishes
+    assert.equal(workModal.dataset.closing, '1');
+    workModal.style.display = 'flex';
+    ctx.switchTab('tasks');
+    assert.equal(workModal.style.display, 'flex');
 
+    // Wait for modal close animation timer, then unwind tabHistory cleanly via Back to root tab
+    await new Promise(r => setTimeout(r, 30));
+    for (let k = 0; k < 6 && ctx.window.handleAppBackPress(); k++) {}
+    assert.equal(ctx.window.handleAppBackPress(), false);
 
+    // 3. detailNotice respects closing guard in handleAppBackPress
+    const pkEl = elementsById.get('pk-overlay');
+    const bdEl = elementsById.get('bd-page');
+    const saEl = elementsById.get('sa-page');
+    pkEl.hidden = true; bdEl.hidden = true; saEl.hidden = true;
+    ctx.window.openDetailNotice('알림', '내용');
+    const dlg = elementsById.get('detailNotice');
+    assert.equal(dlg.hasAttribute('open'), true);
+    dlg.dataset.closing = '1';
+    assert.equal(ctx.window.handleAppBackPress(), false);
+    assert.equal(dlg.hasAttribute('open'), true);
+    delete dlg.dataset.closing;
+    assert.equal(ctx.window.handleAppBackPress(), true);
+    assert.equal(dlg.hasAttribute('open'), false);
+
+    // 4. toggleTheme forwards native theme sync and handles documentElement stub cleanly
+    if (!ctx.document.documentElement) ctx.document.documentElement = createElementStub('html');
+    const themeBefore = themeCalls.length;
+    ctx.toggleTheme();
+    assert.ok(themeCalls.length > themeBefore);
+
+    // 5. toggleFolderCollapse toggles DOM card class in-place cleanly without failing
+    const cardList = elementsById.get('taskCardList');
+    const mockCard = createElementStub('div');
+    mockCard.classList.add('folder-card');
+    mockCard.dataset.folderCard = '주말반';
+    cardList.children = [mockCard];
+    ctx.toggleFolderCollapse('주말반');
+    assert.equal(mockCard.classList.contains('collapsed'), true);
+    ctx.toggleFolderCollapse('주말반');
+    assert.equal(mockCard.classList.contains('collapsed'), false);
+
+    // Wait briefly so closing timers clear cleanly before VM teardown
+    await new Promise(r => setTimeout(r, 40));
+});

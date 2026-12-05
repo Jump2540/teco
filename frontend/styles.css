@@ -27,13 +27,9 @@
         }
 
         /* Splash Screen */
-        .splash{position:fixed;inset:0;z-index:999;background:var(--md-surface);display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .4s ease, visibility .4s ease;animation:splashAutoFade 1.2s ease 0.6s forwards;}
+        .splash{position:fixed;inset:0;z-index:999;background:var(--md-surface);display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 280ms cubic-bezier(.22,1,.36,1),transform 280ms cubic-bezier(.22,1,.36,1),visibility 0s linear 0s;}
+        .splash.is-leaving{opacity:0 !important;transform:scale(1.02) !important;visibility:hidden !important;pointer-events:none !important;transition:opacity 280ms cubic-bezier(.22,1,.36,1),transform 280ms cubic-bezier(.22,1,.36,1),visibility 0s linear 280ms !important;}
         .splash.hide{opacity:0 !important;pointer-events:none !important;visibility:hidden !important;display:none !important;}
-        @keyframes splashAutoFade {
-            0% { opacity: 1; visibility: visible; }
-            90% { opacity: 0; visibility: visible; }
-            100% { opacity: 0; visibility: hidden; pointer-events: none; }
-        }
         .splash-logo{font-size:38px;font-weight:700;color:var(--md-primary);letter-spacing:-1px;margin-bottom:6px;}
         .splash-sub{font-size:12px;color:var(--md-on-surface-variant);font-weight:500;letter-spacing:1.5px;text-transform:uppercase;}
         .splash-progress-track{width:220px;height:4px;background:var(--md-surface-container-high);border-radius:99px;margin-top:36px;overflow:hidden;position:relative;}
@@ -335,10 +331,11 @@
         .folder-title-box{display:flex;align-items:center;gap:6px;flex:1;}
         .folder-title{font-size:13.5px;font-weight:600;color:var(--md-on-surface);}
         .folder-count{font-size:10.5px;background:var(--md-surface-container-high);padding:2px 7px;border-radius:99px;color:var(--md-on-surface-variant);font-weight:500;}
-        .folder-chevron{font-size:20px;color:var(--md-on-surface-variant);transition:transform .25s cubic-bezier(0.4, 0, 0.2, 1);}
+        .folder-chevron{font-size:20px;color:var(--md-on-surface-variant);transition:transform .24s cubic-bezier(.22,1,.36,1);}
         .folder-card.collapsed .folder-chevron{transform:rotate(-90deg);}
-        .folder-body{transition:all .25s ease;}
-        .folder-card.collapsed .folder-body{display:none;}
+        .folder-body{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .26s cubic-bezier(.22,1,.36,1),opacity .2s cubic-bezier(.22,1,.36,1);}
+        .folder-body-inner{min-height:0;overflow:hidden;}
+        .folder-card.collapsed .folder-body{grid-template-rows:0fr;opacity:0;pointer-events:none;}
         .folder-actions{display:flex;align-items:center;gap:4px;}
 
         /* Task Cards */
@@ -1055,7 +1052,6 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .modal-bg.page-full{position:fixed!important;inset:0!important;align-items:flex-start!important;justify-content:center!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-width:none;background:var(--md-surface)!important;backdrop-filter:none!important;animation:none!important;z-index:150!important;padding:0!important;display:none}
 .modal-bg.page-full.open{display:flex!important;opacity:1!important}
 .modal-bg.page-full .modal-sheet{width:100%!important;max-width:720px!important;min-height:100%!important;height:auto!important;max-height:none!important;overflow:visible!important;flex:none!important;background:var(--md-surface)!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:var(--safe-top) 0 calc(20px + var(--safe-bottom))!important;transform:none!important}
-.modal-bg.page-full.open .modal-sheet{animation:detailPageIn .32s cubic-bezier(.2,.85,.25,1) both!important}
 @keyframes detailPageIn{from{opacity:.3;transform:translateX(20px)}to{opacity:1;transform:none}}
 .modal-bg.page-full .modal-handle{display:none!important}
 .modal-bg.page-full .modal-sheet>.modal-hdr{background:var(--md-surface)!important;min-height:66px;padding:12px 16px!important;border:0!important;gap:10px;align-items:center}
@@ -1152,35 +1148,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 #modal #m_court_chips,#smartBookingModal #sb_court_chips{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#modal #m_time1_chips,#modal #m_time2_chips,#smartBookingModal #sb_time_chips{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#modal #m_date_chips,#smartBookingModal #sb_filter_chips{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#modal :is(#m_court_chips,#m_time1_chips,#m_time2_chips,#m_date_chips) .chip:not(.selected),#smartBookingModal :is(#sb_court_chips,#sb_time_chips,#sb_filter_chips) .chip:not(.selected){display:flex!important;justify-content:center;align-items:center;text-align:center;min-height:43px;padding:7px 3px!important;border-radius:9px!important;border:1px solid var(--md-outline-variant)!important;background:var(--md-surface)!important;color:var(--md-on-surface)!important;font-size:11px!important;white-space:normal!important;line-height:1.35;cursor:pointer}#modal :is(#m_court_chips,#m_time1_chips,#m_time2_chips,#m_date_chips) .chip.selected,#smartBookingModal :is(#sb_court_chips,#sb_time_chips,#sb_filter_chips) .chip.selected{display:flex!important;justify-content:center;align-items:center;text-align:center;min-height:43px;padding:7px 3px!important;border-radius:9px!important;font-size:11px!important;white-space:normal!important;line-height:1.35;cursor:pointer}#modal .chip.selected,#smartBookingModal .chip.selected{background:var(--md-primary)!important;color:var(--md-on-primary)!important;border-color:var(--md-primary)!important}.tx-item{position:relative;border-bottom:1px solid var(--md-outline-variant);padding:12px 4px!important;gap:10px!important}.tx-item input[type=checkbox]{appearance:none;width:24px;height:24px;border:1px solid var(--md-outline);border-radius:7px;flex:none;display:grid;place-items:center;background:var(--md-surface);cursor:pointer}.tx-item input:checked{background:var(--md-primary);border-color:var(--md-primary)}.tx-item input:checked:after{content:'✓';color:var(--md-on-primary);font-size:16px;font-weight:800}.tx-item:has(input:checked){background:var(--md-surface-container-low)}.tx-item label{cursor:pointer}.tx-item label b{font-size:14px}.tx-item label small{line-height:1.5}.tx-summary{border-radius:12px!important}.tx-filter-grid{gap:10px!important}.tx-tools>input{min-height:44px!important}.tx-toolbar button{min-height:36px!important}.eo-seg button{min-height:40px!important}.eo-seg button.selected{box-shadow:inset 0 0 0 1px var(--md-primary)}
 @keyframes pkIn{from{transform:translateY(16px);opacity:.5}to{transform:none;opacity:1}}@media(max-height:680px){.pk-panel{gap:9px;padding:13px 15px}.pk-row{min-height:46px}.pk-overlay.full .pk-panel{gap:12px}.pk-day{min-height:36px}}@media(prefers-reduced-motion:reduce){.pk-panel{animation:none}}.motion-lite .pk-panel{animation:none}
 
-/* === LAYER 36: #teco-motion-system === */
-:root{--tm-ease:cubic-bezier(.2,.75,.22,1);--tm-fast:150ms;--tm-open:240ms;--tm-close:170ms}
-html:not(.motion-lite) .tab.active,html:not(.motion-lite) .tab.active>*{animation:none!important}
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay),html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay)>:is(.modal-sheet,.confirm-modal-card,.loading-card,.pk-panel){animation:none!important}
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay){opacity:0!important;pointer-events:none;transition:opacity var(--tm-close) var(--tm-ease)!important}
-html:not(.motion-lite) :is(.modal-bg.open,.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden])){opacity:1!important;pointer-events:auto}
-html:not(.motion-lite) .modal-bg.page-full.open{transition:none!important;opacity:1!important}
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay,.pk-overlay)>:is(.modal-sheet,.confirm-modal-card,.loading-card,.pk-panel){transform:none!important;translate:0 18px;opacity:0;scale:1;transition:translate var(--tm-close) var(--tm-ease),scale var(--tm-close) var(--tm-ease),opacity var(--tm-close) var(--tm-ease)!important}
-html:not(.motion-lite) :is(.modal-bg.page-full,.pk-overlay.full)>:is(.modal-sheet,.pk-panel){translate:18px 0}
-html:not(.motion-lite) :is(.confirm-modal-bg,.loading-overlay)>:is(.confirm-modal-card,.loading-card){translate:0 5px;scale:.97}
-html:not(.motion-lite) :is(.modal-bg.open,.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden]))>:is(.modal-sheet,.confirm-modal-card,.loading-card,.pk-panel){translate:0 0;scale:1;opacity:1;transition-duration:var(--tm-open)!important}
-@supports (transition-behavior:allow-discrete){
-html:not(.motion-lite) :is(.modal-bg,.confirm-modal-bg,.loading-overlay){transition:opacity var(--tm-close) var(--tm-ease),display var(--tm-close) allow-discrete!important}
-html:not(.motion-lite) :is(.modal-bg.open,.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden])){transition-duration:var(--tm-open)!important}
-@starting-style{
-html:not(.motion-lite) :is(.modal-bg.open:not(.page-full),.confirm-modal-bg.open,.loading-overlay.active,.pk-overlay:not([hidden])){opacity:0!important}
-html:not(.motion-lite) :is(.modal-bg.open,.pk-overlay:not([hidden]))>:is(.modal-sheet,.pk-panel){opacity:0;translate:0 22px}
-html:not(.motion-lite) :is(.modal-bg.page-full.open,.pk-overlay.full:not([hidden]))>:is(.modal-sheet,.pk-panel){opacity:0;translate:20px 0}
-html:not(.motion-lite) :is(.confirm-modal-bg.open,.loading-overlay.active)>:is(.confirm-modal-card,.loading-card){opacity:0;scale:.97;translate:0 5px}
-}}
-html:not(.motion-lite) :is(button,.chip,.setting-toggle,.pk-radio,.tx-item input,.pk-trigger,.pk-day,.pk-row,.nav-item,input,textarea,select,[role=switch]){transition:background-color var(--tm-fast) var(--tm-ease),color var(--tm-fast) var(--tm-ease),border-color var(--tm-fast) var(--tm-ease),box-shadow var(--tm-fast) var(--tm-ease),opacity var(--tm-fast) var(--tm-ease),transform var(--tm-fast) var(--tm-ease),scale var(--tm-fast) var(--tm-ease)!important}
-html:not(.motion-lite) :is(.setting-toggle,[role=switch],.pk-radio)::before,html:not(.motion-lite) :is(.setting-toggle,[role=switch],.pk-radio)::after{transition:transform 200ms var(--tm-ease),translate 200ms var(--tm-ease),background-color 150ms var(--tm-ease),opacity 150ms var(--tm-ease)!important}
-html:not(.motion-lite) :is(button,.chip,[role=button]):not(:disabled):not([aria-disabled=true]):active{scale:.98}
-html:not(.motion-lite) .nav-motion-indicator{transition:transform 230ms var(--tm-ease),width 230ms var(--tm-ease),opacity 150ms var(--tm-ease)!important}
-html:not(.motion-lite) .tx-bars i{transition:flex-grow 240ms var(--tm-ease),opacity 150ms var(--tm-ease)!important}
-html:not(.motion-lite) .timer-fill{transition:width 120ms linear!important}
-html:not(.motion-lite) .toast{transition:opacity 180ms var(--tm-ease),transform 230ms var(--tm-ease)!important}
-html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* === LAYER 36: #teco-motion-system (base layout hooks — unified animation in LAYER MOTION) === */
+:root{--tm-ease:cubic-bezier(.22,1,.36,1);--tm-ease-exit:cubic-bezier(.4,0,1,1);--tm-spring:cubic-bezier(.34,1.45,.64,1);--tm-fast:150ms;--tm-open:260ms;--tm-close:195ms}
 
 /* === LAYER 37: #block-37 === */
 #lf-mini-next[hidden],#lf-mini[hidden],#lf-monitor[hidden],#lf-stop[hidden],#lf-wait-stop[hidden]{display:none!important}.folio:has(#lf-mini:not([hidden])) .folio-schedule{display:none!important}.folio:has(#lf-mini:not([hidden])) .folio-message p{display:none!important}#lf-mini{padding:7px 0 3px;border-top:1px solid #bab9b3;color:#171717;display:grid;gap:7px;min-width:0}.lf-mini-head,.lf-mini-foot,.lf-monitor-top,.lf-progress-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.lf-mini-head{font-size:12px;font-weight:700}.lf-mini-foot{font-size:10px;line-height:1.2}.lf-mini-foot span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.lf-mini-foot button{color:#171717!important;font-size:11px;min-height:26px;flex:none;font-weight:700}.lf-track{height:5px;border-radius:4px;background:#aaa5;overflow:hidden}.lf-track i{display:block;width:0;height:100%;border-radius:4px;background:currentColor;transition:width 260ms cubic-bezier(.2,.75,.22,1)}#lf-monitor{border:1px solid var(--md-outline-variant);background:var(--md-surface-container-low);border-radius:16px;padding:15px;margin:12px 0 18px;display:grid;gap:10px}.lf-monitor-top{font-size:11px;color:var(--md-on-surface-variant)}.lf-title{font-size:29px;font-weight:750;letter-spacing:-.06em;line-height:1.15}.lf-main-status{font-size:13px;min-height:20px;color:var(--md-on-surface-variant)}.lf-progress-label{font-size:11px;font-variant-numeric:tabular-nums}.lf-progress-label b{font-size:15px}.lf-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.lf-steps span{border-top:2px solid var(--md-outline-variant);padding:7px 2px;text-align:center;font-size:10px;color:var(--md-on-surface-variant);transition:border-color .2s,color .2s,opacity .2s}.lf-steps span.active{border-color:var(--md-primary);color:var(--md-on-surface);font-weight:750}.lf-steps span.past{border-color:var(--md-outline)}.lf-current{border-top:1px solid var(--md-outline-variant);padding-top:10px;display:grid;gap:4px;min-width:0}.lf-current span,.lf-current small{font-size:11px;color:var(--md-on-surface-variant)}.lf-current b{font-size:16px;overflow-wrap:anywhere}.lf-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.lf-metrics div{padding:9px 5px;border-top:1px solid var(--md-outline-variant);display:grid;gap:2px}.lf-metrics b{font-size:24px;font-variant-numeric:tabular-nums}.lf-metrics small{font-size:10px;color:var(--md-on-surface-variant)}.lf-stop{width:100%;min-height:44px;border:1px solid var(--md-outline);border-radius:9px;font-size:12px;font-weight:650}.lf-stop:disabled{opacity:.5}.lf-filter{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:3px!important}.lf-filter button{padding:6px 2px!important;min-width:0!important;font-size:11px!important}.lf-motion{animation:lf-reveal .23s cubic-bezier(.2,.75,.22,1) both}@keyframes lf-reveal{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}.motion-lite .lf-motion{animation:none!important}.motion-lite .lf-track i{transition:none!important}@media(prefers-reduced-motion:reduce){.lf-motion{animation:none!important}.lf-track i{transition:none!important}}@media(max-height:680px){#lf-mini{gap:4px;padding:4px 0 0}.lf-mini-foot button{min-height:22px}}
@@ -1987,4 +1956,458 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 @media(min-width:900px){
   #tab-sched .nx-now{border:1px solid var(--md-outline-variant);border-radius:14px;background:var(--md-surface-container-low);padding:12px 14px!important;}
   #tab-sched .nx-exec{gap:14px!important;}
+}
+
+/* === LAYER MOTION (v1.5): Unified Smooth Screen, Modal, Overlay, Theme & Element Transitions === */
+html:not(.motion-lite) {
+  scroll-behavior: smooth;
+}
+
+/* 1. Theme Crossfade (synchronized with Android MainActivity ArgbEvaluator 260ms bar transition) */
+html.theme-switching:not(.motion-lite) body,
+html.theme-switching:not(.motion-lite) .bnav,
+html.theme-switching:not(.motion-lite) .card,
+html.theme-switching:not(.motion-lite) .setting-group,
+html.theme-switching:not(.motion-lite) .nx-controls,
+html.theme-switching:not(.motion-lite) .nx-console,
+html.theme-switching:not(.motion-lite) .rx-overview,
+html.theme-switching:not(.motion-lite) .control-hub,
+html.theme-switching:not(.motion-lite) .folder-card,
+html.theme-switching:not(.motion-lite) .folder-header,
+html.theme-switching:not(.motion-lite) .task-card,
+html.theme-switching:not(.motion-lite) .modal-sheet,
+html.theme-switching:not(.motion-lite) .pk-panel,
+html.theme-switching:not(.motion-lite) .confirm-modal-card,
+html.theme-switching:not(.motion-lite) .ax-log-session,
+html.theme-switching:not(.motion-lite) .ax-dashboard-status,
+html.theme-switching:not(.motion-lite) .server-panel,
+html.theme-switching:not(.motion-lite) .eo-policy,
+html.theme-switching:not(.motion-lite) .eo-server {
+  transition: background-color 260ms var(--tm-ease), color 220ms var(--tm-ease), border-color 240ms var(--tm-ease) !important;
+}
+
+/* 2. Keyframe Vocabulary (GPU-composited transform & opacity only) */
+@keyframes teTabEnter {
+  from { opacity: .05; transform: translate3d(var(--motion-direction, 16px), 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teSectionEnter {
+  from { opacity: .45; transform: translate3d(0, 7px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teStepFwd {
+  from { opacity: .25; transform: translate3d(18px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teStepBack {
+  from { opacity: .25; transform: translate3d(-18px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes tePanelEnter {
+  from { opacity: .35; transform: translate3d(0, 8px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teDrawerEnter {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scaleY(.97); transform-origin: top center; }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teListFade {
+  from { opacity: .45; transform: translate3d(0, 4px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teBannerIn {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(.99); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teRowIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teNavIconPop {
+  0%   { transform: scale(.86); }
+  55%  { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+@keyframes teFabIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.84); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teMorphFull {
+  from { opacity: .55; transform: translate3d(18px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teMorphCompact {
+  from { opacity: .55; transform: translate3d(-14px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teDialogIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.95); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes teDialogOut {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translate3d(0, 8px, 0) scale(.96); }
+}
+@keyframes teBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes teBackdropOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+/* 3. Navigation Bar, Rail Pill, FAB & Tab Switching */
+html:not(.motion-lite) .tab.active,
+html:not(.motion-lite) #tab-sched.active {
+  animation: teTabEnter 250ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .tab.active > :is(.ax-heading, .rv-top, .rx-head, .nx-top, .nx-console, .nx-controls, .nx-now, .ax-hub-metrics, .ax-segments, .control-hub, .mg-metrics, .work-summary, .rx-overview, .setting-group, .server-panel, .ax-log-session, .ax-plugin-intro):not([hidden]) {
+  animation: teSectionEnter 230ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .tab.active > :nth-child(2) { animation-delay: 20ms !important; }
+html:not(.motion-lite) .tab.active > :nth-child(3) { animation-delay: 40ms !important; }
+html:not(.motion-lite) .tab.active > :nth-child(4) { animation-delay: 60ms !important; }
+html:not(.motion-lite) .tab.active > :nth-child(n+5) { animation-delay: 75ms !important; }
+
+html:not(.motion-lite) .nav-motion-indicator {
+  transition: transform 255ms var(--tm-ease), width 255ms var(--tm-ease), opacity 180ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .bnav .nav-item.active .nav-pill .material-symbols-outlined {
+  animation: teNavIconPop 260ms var(--tm-spring) both !important;
+}
+html:not(.motion-lite) .fab.vis {
+  animation: teFabIn 230ms var(--tm-spring) backwards !important;
+}
+
+/* 4. Modals & Full-Screen Subpages (Opaque Enter + Smooth Scrim & Exit Transitions) */
+html:not(.motion-lite) :is(.modal-bg, .confirm-modal-bg):not(.page-full) {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 1 !important;
+  pointer-events: none;
+  transition: background-color 220ms var(--tm-ease), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) :is(.modal-bg, .confirm-modal-bg):not(.page-full).open {
+  background-color: rgba(0, 0, 0, .58) !important;
+  opacity: 1 !important;
+  pointer-events: auto;
+  transition: background-color var(--tm-open) var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) :is(.modal-bg, .confirm-modal-bg):not(.page-full)[data-closing="1"] {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: background-color var(--tm-close) var(--tm-ease-exit), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  pointer-events: none;
+  transition: opacity 180ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full.open {
+  opacity: 1 !important;
+  pointer-events: auto;
+}
+html:not(.motion-lite) .modal-bg.page-full[data-closing="1"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg:not(.page-full) > .modal-sheet {
+  transform: none !important;
+  translate: 0 28px !important;
+  opacity: .96 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity 110ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .modal-bg:not(.page-full)[data-closing="1"] > .modal-sheet {
+  translate: 0 28px !important;
+  opacity: 0 !important;
+  transition: translate var(--tm-close) var(--tm-ease-exit), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg:not(.page-full).open > .modal-sheet {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity 140ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full > .modal-sheet {
+  transform: none !important;
+  translate: 26px 0 !important;
+  opacity: 1 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full[data-closing="1"] > .modal-sheet {
+  translate: 24px 0 !important;
+  opacity: 0 !important;
+  transition: translate var(--tm-close) var(--tm-ease-exit), opacity var(--tm-close) var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full.open > .modal-sheet {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: translate var(--tm-open) var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .modal-bg.page-full.open > .modal-sheet.te-morph-full,
+html:not(.motion-lite) .modal-sheet.te-morph-full {
+  animation: teMorphFull 250ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) .page-preview.te-morph-compact {
+  animation: teMorphCompact 230ms var(--tm-ease) both !important;
+}
+
+/* Confirm Dialog & Global Loading Overlay (fade+scale enter and exit) */
+html:not(.motion-lite) .confirm-modal-bg > .confirm-modal-card {
+  transform: none !important;
+  translate: 0 8px !important;
+  scale: .95 !important;
+  opacity: .92 !important;
+  transition: translate 220ms var(--tm-ease), scale 220ms var(--tm-spring), opacity 140ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .confirm-modal-bg[data-closing="1"] > .confirm-modal-card {
+  translate: 0 8px !important;
+  scale: .95 !important;
+  opacity: 0 !important;
+  transition: translate 180ms var(--tm-ease-exit), scale 180ms var(--tm-ease-exit), opacity 165ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) .confirm-modal-bg.open > .confirm-modal-card {
+  translate: 0 0 !important;
+  scale: 1 !important;
+  opacity: 1 !important;
+  transition: translate 230ms var(--tm-ease), scale 230ms var(--tm-spring), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay {
+  display: flex !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 190ms var(--tm-ease-exit), visibility 0s linear 190ms !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay.active {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transition: opacity 220ms var(--tm-ease), visibility 0s linear 0s !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay > .loading-card {
+  transform: none !important;
+  translate: 0 8px !important;
+  scale: .95 !important;
+  opacity: 0 !important;
+  transition: translate 180ms var(--tm-ease-exit), scale 180ms var(--tm-ease-exit), opacity 165ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #globalLoadingOverlay.loading-overlay.active > .loading-card {
+  translate: 0 0 !important;
+  scale: 1 !important;
+  opacity: 1 !important;
+  transition: translate 220ms var(--tm-ease), scale 220ms var(--tm-spring), opacity 200ms var(--tm-ease) !important;
+}
+
+/* 5. Native Dialog (#detailNotice), Unified Picker (#pk-overlay), Bulk Delete (#bd-page), Smart Allocator (#sa-page) */
+html:not(.motion-lite) #detailNotice[open] {
+  animation: teDialogIn 210ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) #detailNotice[open]::backdrop {
+  animation: teBackdropIn 180ms var(--tm-ease) both !important;
+}
+html:not(.motion-lite) #detailNotice[data-closing="1"] {
+  animation: teDialogOut 165ms var(--tm-ease-exit) both !important;
+  pointer-events: none !important;
+}
+html:not(.motion-lite) #detailNotice[data-closing="1"]::backdrop {
+  animation: teBackdropOut 160ms var(--tm-ease-exit) both !important;
+}
+
+html:not(.motion-lite) #pk-overlay:not(.full) {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+  transition: background-color 220ms var(--tm-ease), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full).pk-open {
+  background-color: #0009 !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition: background-color 220ms var(--tm-ease), opacity 140ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full)[data-closing="1"] {
+  background-color: rgba(0, 0, 0, 0) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: background-color 185ms var(--tm-ease-exit), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full) > .pk-panel {
+  animation: none !important;
+  transform: none !important;
+  translate: 0 26px !important;
+  opacity: .96 !important;
+  transition: translate 245ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full).pk-open > .pk-panel {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+}
+html:not(.motion-lite) #pk-overlay:not(.full)[data-closing="1"] > .pk-panel {
+  translate: 0 26px !important;
+  opacity: 0 !important;
+  transition: translate 185ms var(--tm-ease-exit), opacity 175ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay.full {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 245ms var(--tm-ease), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay.full.pk-open {
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition: translate 250ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #pk-overlay.full[data-closing="1"] {
+  translate: 24px 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: translate 185ms var(--tm-ease-exit), opacity 180ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #pk-overlay.full > .pk-panel {
+  animation: none !important;
+  transform: none !important;
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+html:not(.motion-lite) #bd-page {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 250ms var(--tm-ease), opacity 190ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #bd-page.bd-open {
+  opacity: 1 !important;
+  translate: 0 0 !important;
+  pointer-events: auto !important;
+  transition: translate 255ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #bd-page[data-closing="1"] {
+  opacity: 0 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 195ms var(--tm-ease-exit), opacity 185ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #bd-page > .bd-shell {
+  animation: none !important;
+  transform: none !important;
+  translate: 0 0 !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+html:not(.motion-lite) #sa-page {
+  background: var(--md-surface) !important;
+  opacity: 1 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 255ms var(--tm-ease), opacity 190ms var(--tm-ease-exit) !important;
+}
+html:not(.motion-lite) #sa-page.sa-open {
+  opacity: 1 !important;
+  translate: 0 0 !important;
+  pointer-events: auto !important;
+  transition: translate 255ms var(--tm-ease), opacity 120ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #sa-page[data-closing="1"] {
+  opacity: 0 !important;
+  translate: 24px 0 !important;
+  pointer-events: none !important;
+  transition: translate 195ms var(--tm-ease-exit), opacity 190ms var(--tm-ease-exit) !important;
+}
+
+/* 6. Directional Subviews, Steps, Drawers, Alerts & Lists */
+html:not(.motion-lite) .te-step-fwd,
+html:not(.motion-lite) #modal .tw-step.tw-enter {
+  animation: teStepFwd 235ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-step-back,
+html:not(.motion-lite) #modal .tw-step.tw-enter-back {
+  animation: teStepBack 235ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-panel-enter {
+  animation: tePanelEnter 240ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-drawer-enter,
+html:not(.motion-lite) #tab-tasks #work-filters.polish-open {
+  animation: teDrawerEnter 220ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .te-list-fade {
+  animation: teListFade 190ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .sl-enter {
+  animation: slIn 230ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .sl-enter-back {
+  animation: teStepBack 230ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .rv-list.rv-in {
+  animation: rvIn 240ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) .wl-list.work-enter .wl-day {
+  animation: teSectionEnter 240ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) #modal .fb-card {
+  animation: teRowIn 220ms var(--tm-ease) backwards !important;
+}
+html:not(.motion-lite) :is(.update-banner, .missed-boot-banner, #tw-error, #sa-rule-warning, #m_rule_warning):not([hidden]),
+html:not(.motion-lite) #pastLogNoticeBanner[style*="block"] {
+  animation: teBannerIn 220ms var(--tm-ease) backwards !important;
+}
+
+/* 7. Tactile Controls, Toggles, Progress Tracks & Chevrons */
+html:not(.motion-lite) :is(button, .chip, .setting-toggle, .pk-radio, .tx-item input, .pk-trigger, .pk-day, .pk-row, .nav-item, input, textarea, select, [role=switch], .eo-policy button, .sa-policy button, .bd-row, .sd-session) {
+  transition: background-color var(--tm-fast) var(--tm-ease), color var(--tm-fast) var(--tm-ease), border-color var(--tm-fast) var(--tm-ease), box-shadow var(--tm-fast) var(--tm-ease), opacity var(--tm-fast) var(--tm-ease), scale var(--tm-fast) var(--tm-ease);
+}
+html:not(.motion-lite) :is(.setting-toggle, [role=switch], .pk-radio)::before,
+html:not(.motion-lite) :is(.setting-toggle, [role=switch], .pk-radio)::after {
+  transition: transform 220ms var(--tm-spring), translate 220ms var(--tm-spring), background-color 160ms var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) :is(button, .chip, [role=button], summary):not(:disabled):not([aria-disabled=true]):active {
+  scale: .98;
+  transform: none !important;
+}
+html:not(.motion-lite) :is(.nav-item, .task-btn, .icon-btn, .acc-btn-icon):not(:disabled):active {
+  scale: .95;
+}
+html:not(.motion-lite) .tx-bars i,
+html:not(.motion-lite) .nx-dist i,
+html:not(.motion-lite) .work-distribution span {
+  transition: flex-grow 260ms var(--tm-ease), width 280ms var(--tm-ease), opacity 160ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) :is(#tw-fill, #sa-fill, #sa-progress, #lf-fill, #bd-meter-fill, #tx2-fill, .rc-progress i, .diag-scan-fill, .stats-bar-fill, .upd-progress-fill, .rx-meter i, .loading-prog-bar) {
+  transition: width 280ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) #hub-arc {
+  transition: stroke-dashoffset 320ms var(--tm-ease) !important;
+}
+html:not(.motion-lite) .timer-fill {
+  transition: width 120ms linear !important;
+}
+html:not(.motion-lite) :is(.folder-chevron, .tw-chevron, .tx3-chevron, .tx2-chev, .sl-settings-fold > summary i, .rs-picker summary .rs-arrow, .sa-details > summary::after, .rd-fold summary::after, .rr-fold summary::after, .exec-time-fold summary span) {
+  transition: transform 220ms var(--tm-ease) !important;
+}
+
+/* 8. Accessibility / Motion-Lite Override (always takes top precedence) */
+html.motion-lite *,
+html.motion-lite *::before,
+html.motion-lite *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

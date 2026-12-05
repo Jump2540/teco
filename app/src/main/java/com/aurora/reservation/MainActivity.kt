@@ -1,7 +1,10 @@
 package com.aurora.reservation
 
 import android.Manifest
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.view.animation.DecelerateInterpolator
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -122,6 +125,11 @@ class MainActivity : AppCompatActivity() {
     private var lastNetworkSnapshotJson: String = ""
     @Volatile
     private var isDarkThemeActive: Boolean = true
+    @Volatile
+    private var hasAppliedThemeChrome: Boolean = false
+    private var currentStatusColor: Int = Color.parseColor("#0D0D0D")
+    private var currentNavColor: Int = Color.parseColor("#121212")
+    private var themeAnimator: ValueAnimator? = null
     @Volatile
     private var lastImeVisible: Boolean = false
     private lateinit var rootContainer: View
@@ -355,6 +363,8 @@ class MainActivity : AppCompatActivity() {
         if (instanceRef?.get() === this) {
             instanceRef = null
         }
+        themeAnimator?.cancel()
+        themeAnimator = null
         connectivityCallback?.let { cb ->
             runCatching {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -599,7 +609,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyBarColors(statusColor: Int, navColor: Int) {
+        currentStatusColor = statusColor
+        currentNavColor = navColor
+        window.decorView.setBackgroundColor(statusColor)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = statusColor
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = navColor
+        if (::statusBarSpacer.isInitialized) {
+            statusBarSpacer.setBackgroundColor(statusColor)
+        }
+        if (::navBarSpacer.isInitialized) {
+            navBarSpacer.setBackgroundColor(if (lastImeVisible) statusColor else navColor)
+        }
+    }
+
     private fun updateSystemSpacerColors(isDark: Boolean) {
+        if (themeAnimator?.isRunning == true) {
+            applyBarColors(currentStatusColor, currentNavColor)
+            return
+        }
         val statusColor = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F5F5F5")
         val navColor = if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
         if (::statusBarSpacer.isInitialized) {
@@ -611,16 +641,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemThemeChrome(isDark: Boolean) {
+        val prevIsDark = isDarkThemeActive
+        val wasApplied = hasAppliedThemeChrome
         isDarkThemeActive = isDark
+        hasAppliedThemeChrome = true
         runOnUiThread {
-            val statusColor = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F5F5F5")
-            val navColor = if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
-            window.decorView.setBackgroundColor(statusColor)
-            @Suppress("DEPRECATION")
-            window.statusBarColor = statusColor
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = navColor
-            updateSystemSpacerColors(isDark)
+            val targetStatus = if (isDark) Color.parseColor("#0D0D0D") else Color.parseColor("#F5F5F5")
+            val targetNav = if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
+            themeAnimator?.cancel()
+            themeAnimator = null
+            val shouldAnimate = wasApplied && prevIsDark != isDark &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
+            if (shouldAnimate) {
+                val startStatus = currentStatusColor
+                val startNav = currentNavColor
+                val eval = ArgbEvaluator()
+                themeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 260L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { anim ->
+                        val frac = anim.animatedFraction
+                        val s = eval.evaluate(frac, startStatus, targetStatus) as Int
+                        val n = eval.evaluate(frac, startNav, targetNav) as Int
+                        applyBarColors(s, n)
+                    }
+                    start()
+                }
+            } else {
+                applyBarColors(targetStatus, targetNav)
+            }
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !isDark
                 isAppearanceLightNavigationBars = !isDark

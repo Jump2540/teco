@@ -152,6 +152,85 @@
     }
 
     /* === 3. Motion, Settings & Nav Rail Sync === */
+    window.tecoAnimateEnter = function (el, cls = 'te-panel-enter', duration = 260) {
+        if (!el || !window.isTecoMotionActive?.()) return;
+        const classes = ['te-panel-enter', 'te-step-fwd', 'te-step-back', 'te-drawer-enter', 'te-list-fade', 'sl-enter', 'sl-enter-back'];
+        clearTimeout(el._teEnterTid);
+        el.classList?.remove(...classes);
+        void el.offsetWidth;
+        el.classList?.add(cls);
+        el._teEnterTid = setTimeout(() => {
+            el.classList?.remove(cls);
+        }, duration);
+    };
+
+    function initSmoothDetails() {
+        if (typeof document === 'undefined' || document.documentElement?.dataset?.tecoDetailsBound) return;
+        if (document.documentElement?.dataset) document.documentElement.dataset.tecoDetailsBound = '1';
+        document.addEventListener('click', (e) => {
+            const summary = e.target?.closest?.('details > summary');
+            if (!summary || !window.isTecoMotionActive?.()) return;
+            if (e.target.closest('button, a, input, select')) return;
+            const details = summary.parentElement;
+            if (!details || typeof details.animate !== 'function') return;
+            e.preventDefault();
+            if (details._teAnim) {
+                try { details._teAnim.cancel(); } catch (_) {}
+                details._teAnim = null;
+            }
+            const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+            if (details.open) {
+                const startH = details.offsetHeight;
+                details.open = false;
+                const endH = details.offsetHeight;
+                if (startH <= endH) return;
+                details.open = true;
+                details.style.overflow = 'hidden';
+                details.style.height = startH + 'px';
+                const anim = details.animate(
+                    { height: [startH + 'px', endH + 'px'] },
+                    { duration: 210, easing: ease }
+                );
+                details._teAnim = anim;
+                anim.onfinish = () => {
+                    details._teAnim = null;
+                    details.open = false;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+                anim.oncancel = () => {
+                    details._teAnim = null;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+            } else {
+                const startH = details.offsetHeight;
+                details.style.overflow = 'hidden';
+                details.open = true;
+                const endH = details.offsetHeight;
+                if (endH <= startH) {
+                    details.style.overflow = '';
+                    return;
+                }
+                const anim = details.animate(
+                    { height: [startH + 'px', endH + 'px'] },
+                    { duration: 240, easing: ease }
+                );
+                details._teAnim = anim;
+                anim.onfinish = () => {
+                    details._teAnim = null;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+                anim.oncancel = () => {
+                    details._teAnim = null;
+                    details.style.height = '';
+                    details.style.overflow = '';
+                };
+            }
+        }, true);
+    }
+
     function initNavMotionIndicator() {
         const nav = document.querySelector('.bnav');
         if (!nav) return;
@@ -172,7 +251,7 @@
             const prev = prevIdx;
             const idxChanged = idx !== prevIdx;
             if (idxChanged) {
-                activeTab.style.setProperty('--motion-direction', idx < prevIdx ? '-10px' : '10px');
+                activeTab.style.setProperty('--motion-direction', (prevIdx >= 0 && idx < prevIdx) ? '-16px' : '16px');
                 prevIdx = idx;
             }
             document.querySelectorAll('.bnav [data-up-tab]').forEach(b => {
@@ -185,7 +264,7 @@
             });
             const btn = nav.querySelector('.nav-item.active');
             if (btn && btn.offsetWidth > 0) {
-                const shouldSnap = prev < 0 || !idxChanged || (idx >= 0 && Math.abs(idx - prev) > 1);
+                const shouldSnap = prev < 0 || !idxChanged;
                 if (shouldSnap) {
                     rail.style.setProperty('transition', 'none', 'important');
                 }
@@ -215,14 +294,22 @@
         }
     }
 
+    let _settingsCur = 'display';
     function settingsView(v) {
-        if (!['display', 'engine', 'data'].includes(v)) v = 'display';
-        ['display', 'engine', 'data'].forEach(k => {
+        const order = ['display', 'engine', 'data'];
+        if (!order.includes(v)) v = 'display';
+        const prevI = order.indexOf(_settingsCur);
+        const nextI = order.indexOf(v);
+        _settingsCur = v;
+        order.forEach(k => {
             const el = document.getElementById('settings-' + k);
             if (el) el.hidden = k !== v;
             const btn = document.querySelector(`[data-settings="${k}"]`);
             if (btn) btn.classList.toggle('selected', k === v);
         });
+        if (prevI !== nextI) {
+            window.tecoAnimateEnter?.(document.getElementById('settings-' + v), nextI < prevI ? 'te-step-back' : 'te-step-fwd', 250);
+        }
         syncSettings();
     }
 
@@ -353,13 +440,19 @@
         };
 
         window.hubView = function (v) {
+            const order = ['sessions', 'overview', 'tools'];
+            const prevI = order.indexOf(view);
+            const nextI = order.indexOf(v);
             view = v;
-            ['sessions', 'overview', 'tools'].forEach(k => {
+            order.forEach(k => {
                 const p = $('hub-' + k); if (p) p.hidden = k !== v;
                 const t = $('hub-' + k + '-tab'); if (t) t.classList.toggle('selected', k === v);
             });
             if ($('ax-hub-counts')) $('ax-hub-counts').hidden = v !== 'sessions';
             if (v === 'overview') renderDashboard();
+            if (prevI !== nextI) {
+                window.tecoAnimateEnter?.($('hub-' + v), nextI < prevI ? 'te-step-back' : 'te-step-fwd', 250);
+            }
         };
 
         window.hubPage = function () {};
@@ -422,9 +515,8 @@
         window.closeHubDetail = function () {
             const m = $('hubDetailModal');
             if (!m) return;
-            m.classList.remove('open');
-            m.style.display = 'none';
             detailIndex = -1;
+            window._safeModalClose(m, 200);
         };
 
         window.openHubDetail = function (i) {
@@ -442,10 +534,7 @@
                 (r.history === null ? '<div class="hub-detail-item">조회 기록 없음</div>' : r.history.length ? r.history.map(x => `<div class="hub-detail-item">${escapeHtml(x.date || '날짜 미확인')} · ${escapeHtml(x.courtStr || x.court || '')}<br><small>${escapeHtml(x.status || '상태 미확인')}</small></div>`).join('') : '<div class="hub-detail-item">확정된 예약 없음</div>') +
                 `</div><div class="hub-detail-actions"><button type="button" class="btn btn-filled" onclick="hubInspectReservation()">실서버 예약 조회</button><button type="button" class="btn btn-tonal" onclick="closeHubDetail();switchTab('accounts')">세션 관리</button></div>`;
             if ($('hub-detail-body')) $('hub-detail-body').innerHTML = h;
-            const m = $('hubDetailModal');
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('hubDetailModal'));
         };
 
         window.hubInspectReservation = function () {
@@ -582,18 +671,14 @@
                     `<span>${escapeHtml(t.name || '작업')}</span><small>${escapeHtml((t.date || '') + ' · ' + (t.court || ''))} ›</small></button>`
                 ).join('') || '<div class="rv-empty">연결 작업 없음</div>';
             }
-            const m = $('smDetailModal');
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('smDetailModal'));
         };
 
         window.smClose = function () {
             const m = $('smDetailModal');
             if (!m) return;
-            m.classList.remove('open');
-            m.style.display = 'none';
             detail = null;
+            window._safeModalClose(m, 200);
         };
 
         function currentIdx() {
@@ -844,21 +929,26 @@
             const key = view + '|' + courtHTML + '|' + content;
             const wlEl = $('work-list');
             if (wlEl && (key !== sig || (force && !wlEl.innerHTML))) {
-                if ($('work-court-box') && $('work-court-box').innerHTML !== courtHTML) $('work-court-box').innerHTML = courtHTML;
+                const courtBox = $('work-court-box');
+                if (courtBox && courtBox.innerHTML !== courtHTML) {
+                    courtBox.innerHTML = courtHTML;
+                    if (force && courtHTML) window.tecoAnimateEnter?.(courtBox, 'te-panel-enter', 240);
+                }
                 wlEl.className = 'work-list wl-list ' + (view === 'cards' ? 'work-cardgrid' : view === 'timeline' ? 'work-timeline' : '') + (force ? ' work-enter' : '');
                 wlEl.innerHTML = content;
+                if (force) window.tecoAnimateEnter?.(wlEl, 'te-panel-enter', 260);
                 sig = key;
             }
         }
 
         window.renderWorkBoard = renderWorkBoard;
-        window.workWeek = n => { week = shift(week, n * 7); day = ''; renderWorkBoard(true); };
+        window.workWeek = n => { week = shift(week, n * 7); day = ''; renderWorkBoard(true); window.tecoAnimateEnter?.($('work-court-box'), n < 0 ? 'te-step-back' : 'te-step-fwd', 220); };
         window.workDay = d => { day = day === d ? '' : d; renderWorkBoard(true); };
         window.workJumpDate = d => { if (validDate(d)) { week = monday(d); day = d; renderWorkBoard(true); } };
         window.workMatrixDate = d => { matrixDay = d; matrixSlot = ''; matrixCourt = ''; renderWorkBoard(true); };
         window.workMatrixCell = (s, c) => { if (matrixSlot === s && matrixCourt === c) { matrixSlot = ''; matrixCourt = ''; } else { matrixSlot = s; matrixCourt = c; } renderWorkBoard(true); };
         window.workSort = () => { reverseWork = !reverseWork; renderWorkBoard(true); };
-        window.workView = v => { view = v; day = ''; matrixSlot = ''; matrixCourt = ''; localStorage.setItem('teco_work_view', v); window.bumpUiStateVersion?.(); if (v === 'folders') renderCards(); renderWorkBoard(true); };
+        window.workView = v => { view = v; day = ''; matrixSlot = ''; matrixCourt = ''; localStorage.setItem('teco_work_view', v); window.bumpUiStateVersion?.(); if (v === 'folders') { renderCards(); window.tecoAnimateEnter?.($('taskCardList'), 'te-panel-enter', 250); } renderWorkBoard(true); };
         window.workFilter = () => { day = ''; matrixSlot = ''; matrixCourt = ''; week = ''; window.bumpUiStateVersion?.(); renderWorkBoard(true); };
         window.workCourt = c => { if ($('work-court-filter')) $('work-court-filter').value = $('work-court-filter').value === c ? 'all' : c; workFilter(); };
         window.workPage = () => {};
@@ -887,6 +977,7 @@
             if (!box) return;
             const on = box.classList.toggle('polish-open');
             if ($('polish-filter-toggle')) $('polish-filter-toggle').setAttribute('aria-expanded', String(on));
+            if (on) window.tecoAnimateEnter?.(box, 'te-drawer-enter', 220);
         };
         window.polishResetWork = () => {
             if ($('work-search')) $('work-search').value = '';
@@ -925,16 +1016,13 @@
                 const act = String(b.getAttribute('onclick') || '');
                 b.disabled = isExecutionBusy() && !act.includes("'reservation'");
             });
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen(m);
         };
         window.closeWorkDetail = () => {
             const m = $('workDetailModal');
             if (!m) return;
-            m.classList.remove('open');
-            m.style.display = 'none';
             detail = -1;
+            window._safeModalClose(m, 200);
         };
         window.workDetailAction = a => {
             const i = detail;
@@ -1191,7 +1279,14 @@
             if (!skipFetch) refreshCurrentReservation();
         };
         window.rxMarkUpdated = () => { updated = new Date().toLocaleTimeString('ko-KR', { hour12: false }); window.bumpUiStateVersion?.(); rxRender(true); };
-        window.rxToggle = () => { const box = $('rv-filter'); if (!box) return; box.hidden = !box.hidden; $('rx-filter-toggle')?.setAttribute('aria-expanded', String(!box.hidden)); syncUnifiedPickers?.(); };
+        window.rxToggle = () => {
+            const box = $('rv-filter'); if (!box) return;
+            const nextShow = !!box.hidden;
+            box.hidden = !nextShow;
+            $('rx-filter-toggle')?.setAttribute('aria-expanded', String(nextShow));
+            syncUnifiedPickers?.();
+            if (nextShow) window.tecoAnimateEnter?.(box, 'te-drawer-enter', 220);
+        };
         window.rxReset = () => { if ($('rv-query')) $('rv-query').value = ''; if ($('rx-court')) $('rx-court').value = 'all'; if ($('rx-date')) $('rx-date').value = ''; if ($('rx-auth')) $('rx-auth').value = 'all'; rvScope(-2); };
         window.rxRemove = k => { if (k === 'court' && $('rx-court')) $('rx-court').value = 'all'; if (k === 'date' && $('rx-date')) $('rx-date').value = ''; if (k === 'auth' && $('rx-auth')) $('rx-auth').value = 'all'; rvFilter(); };
         window.rxNext = () => { const a = collectRecords(getResvAccounts(), currentSelectedAccountIndex).filter(x => x.k === 'active').sort((a, b) => a.d.key.localeCompare(b.d.key))[0]; if (a) openRecord(a); };
@@ -1226,12 +1321,9 @@
             if ($('rv-detail-note')) $('rv-detail-note').textContent = x.r.source === 'simulation' ? '드라이런 시뮬레이션으로 생성된 가상 기록입니다. 실제 서버에는 영향이 없습니다.' : 'DBGTA 예약 확인 페이지(/m/sub01_07_02.html) 조회 기준입니다.';
             const canCancel = x.k === 'active' && (x.r.source === 'simulation' || (!!sanitizeUrlPath(x.r.deleteUrl) && sessState(x.a) !== 'EXPIRED'));
             if ($('rv-detail-cancel')) $('rv-detail-cancel').hidden = !canCancel;
-            const m = $('rvDetailModal');
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('rvDetailModal'));
         }
-        window.rvClose = () => { const m = $('rvDetailModal'); if (!m) return; m.classList.remove('open'); m.style.display = 'none'; detail = null; };
+        window.rvClose = () => { const m = $('rvDetailModal'); if (!m) return; detail = null; window._safeModalClose(m, 200); };
         window.rvDetailAccount = () => {
             if (!detail) return;
             const a = detail.a;
@@ -1334,8 +1426,43 @@
             bar.append(b); p.append(bar);
         }
         function fit(m) { if (!opened(m) || m.classList.contains('page-full')) return; const s = m.querySelector('.modal-sheet'); if (s && s.getBoundingClientRect().height > (window.visualViewport?.height || innerHeight) - 8) full(m); }
-        function full(m, anchor) { if (m.classList.contains('page-compact')) m.classList.remove('page-compact'); if (!m.classList.contains('page-full')) m.classList.add('page-full'); m.dataset.detailMode = 'full'; m.scrollTop = 0; if (anchor) requestAnimationFrame(() => { const e = m.querySelector(anchor); if (e) { const y = e.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 12; if (y > 80) m.scrollTop = y; } }); }
-        function small(m) { if (m.classList.contains('page-full')) m.classList.remove('page-full'); if (!m.classList.contains('page-compact')) m.classList.add('page-compact'); m.dataset.detailMode = 'compact'; m.scrollTop = 0; preview(m); requestAnimationFrame(() => fit(m)); }
+        function full(m, anchor) {
+            const wasCompact = m.classList.contains('page-compact');
+            if (wasCompact) m.classList.remove('page-compact');
+            if (!m.classList.contains('page-full')) m.classList.add('page-full');
+            m.dataset.detailMode = 'full';
+            m.scrollTop = 0;
+            if (wasCompact && window.isTecoMotionActive?.()) {
+                const s = m.querySelector('.modal-sheet');
+                if (s) {
+                    clearTimeout(s._teMorphTid);
+                    s.classList.remove('te-morph-full');
+                    void s.offsetWidth;
+                    s.classList.add('te-morph-full');
+                    s._teMorphTid = setTimeout(() => s.classList.remove('te-morph-full'), 260);
+                }
+            }
+            if (anchor) requestAnimationFrame(() => { const e = m.querySelector(anchor); if (e) { const y = e.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 12; if (y > 80) m.scrollTop = y; } });
+        }
+        function small(m) {
+            const wasFull = m.classList.contains('page-full');
+            if (wasFull) m.classList.remove('page-full');
+            if (!m.classList.contains('page-compact')) m.classList.add('page-compact');
+            m.dataset.detailMode = 'compact';
+            m.scrollTop = 0;
+            preview(m);
+            if (wasFull && window.isTecoMotionActive?.()) {
+                const p = m.querySelector('.page-preview');
+                if (p) {
+                    clearTimeout(p._teMorphTid);
+                    p.classList.remove('te-morph-compact');
+                    void p.offsetWidth;
+                    p.classList.add('te-morph-compact');
+                    p._teMorphTid = setTimeout(() => p.classList.remove('te-morph-compact'), 250);
+                }
+            }
+            requestAnimationFrame(() => fit(m));
+        }
         window._compactBackModal = m => { if (compactIds.has(m.id) && m.classList.contains('page-full')) { small(m); return true; } return false; };
 
         window.initPageDetailController = function () {
@@ -1592,11 +1719,13 @@
                     if (t) { setErr(t); if (i !== step) { goStep(i); setErr(t); } return; }
                 }
             }
+            const prevStep = step;
             step = n; high = Math.max(high, n); setErr('');
+            const dirCls = n < prevStep ? 'tw-enter-back' : 'tw-enter';
             m.querySelectorAll('[data-tw-step]').forEach(e => {
                 e.hidden = Number(e.dataset.twStep) !== n;
-                e.classList.remove('tw-enter');
-                if (!e.hidden) { void e.offsetWidth; e.classList.add('tw-enter'); }
+                e.classList.remove('tw-enter', 'tw-enter-back');
+                if (!e.hidden) { void e.offsetWidth; e.classList.add(dirCls); }
             });
             m.querySelectorAll('[data-tw-go]').forEach(e => {
                 const i = Number(e.dataset.twGo);
@@ -2045,16 +2174,24 @@
             if ($('rc-title')) $('rc-title').textContent = title;
             if ($('rc-tabs')) $('rc-tabs').hidden = !!(detail || selectedRun);
             document.querySelectorAll('[data-rc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rc === view)));
-            if ($('rc-content') && h !== sig) { $('rc-content').innerHTML = h; sig = h; }
+            if ($('rc-content') && h !== sig) {
+                $('rc-content').innerHTML = h;
+                sig = h;
+                if (rcStageMotion) {
+                    window.tecoAnimateEnter?.($('rc-content'), rcStageMotion, 250);
+                    rcStageMotion = '';
+                }
+            }
             lfUpdate();
         }
+        let rcStageMotion = '';
         window.rcRender = rcRender;
-        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; if (page) { page.classList.add('open'); page.style.display = 'flex'; } sig = ''; rcRender(); };
-        window.closeRunCenter = () => { if (page) { page.classList.remove('open'); page.style.display = 'none'; } detail = null; selectedRun = null; window._restoreExecOptionsChild?.('runCenterPage'); };
-        window.rcBack = () => { if (detail) { detail = null; sig = ''; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = ''; rcRender(); return; } closeRunCenter(); };
-        window.rcView = v => { view = v; selectedRun = null; detail = null; sig = ''; rcRender(); };
-        window.rcRun = id => { selectedRun = id; detail = null; sig = ''; rcRender(); };
-        window.rcItem = (id, i) => { detail = { id, i }; sig = ''; rcRender(); };
+        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; rcStageMotion = ''; window._safeModalOpen(page); sig = ''; rcRender(); };
+        window.closeRunCenter = () => { detail = null; selectedRun = null; rcStageMotion = ''; window._safeModalClose(page, 210); window._restoreExecOptionsChild?.('runCenterPage'); };
+        window.rcBack = () => { rcStageMotion = 'te-step-back'; if (detail) { detail = null; sig = ''; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = ''; rcRender(); return; } rcStageMotion = ''; closeRunCenter(); };
+        window.rcView = v => { const order = ['check', 'live', 'history', 'issues']; const pi = order.indexOf(view), ni = order.indexOf(v); rcStageMotion = (pi >= 0 && ni >= 0 && ni !== pi) ? (ni < pi ? 'te-step-back' : 'te-step-fwd') : 'te-panel-enter'; view = v; selectedRun = null; detail = null; sig = ''; rcRender(); };
+        window.rcRun = id => { rcStageMotion = 'te-step-fwd'; selectedRun = id; detail = null; sig = ''; rcRender(); };
+        window.rcItem = (id, i) => { rcStageMotion = 'te-step-fwd'; detail = { id, i }; sig = ''; rcRender(); };
         window.rcRetryRunFailed = async function (runId) {
             if (isExecutionBusy()) {
                 showToast('실행 중', 'hourglass_top', '현재 예약 대기 또는 실행이 진행 중입니다.', 'warn');
@@ -2109,24 +2246,51 @@
             const m = $(id); if (!m) return;
             if (id === 'execOptionsPage' && !returnSlView) childModal = null;
             if ($('execTimePageValue')) $('execTimePageValue').textContent = $('targetTime')?.value || '미설정';
-            m.classList.add('page-full', 'open'); m.style.display = 'flex'; m.scrollTop = 0;
-            if (id === 'execOptionsPage') { slOpen(returnSlView || 'home'); returnSlView = null; }
+            if (!m.classList.contains('page-full')) m.classList.add('page-full');
+            window._safeModalOpen(m);
+            m.scrollTop = 0;
+            if (id === 'execOptionsPage') { slOpen(returnSlView || 'home', false); returnSlView = null; }
             if (id === 'execWorkPage') txOpenInit();
             if (id === 'execSessionPage') txRenderSessions();
         };
         window.closeExecMore = function (id) {
             const m = $(id); if (!m) return;
-            m.classList.remove('open'); m.style.display = 'none';
+            if (childModal === id && id !== 'execOptionsPage') {
+                const delay = window._tecoAnimDelay?.(210) ?? 0;
+                if (m.style) m.style.zIndex = '160';
+                window._safeModalClose(m, delay);
+                const optsPage = $('execOptionsPage');
+                window._restoreExecOptionsChild?.(id);
+                if (optsPage?.style) {
+                    const sheet = optsPage.querySelector?.('.modal-sheet');
+                    if (sheet) {
+                        sheet.style.transition = 'none';
+                        void sheet.offsetWidth;
+                        requestAnimationFrame?.(() => { sheet.style.transition = ''; });
+                    }
+                }
+                return;
+            }
+            window._safeModalClose(m, 210);
             window._restoreExecOptionsChild?.(id);
         };
         window._execOptionsBack = () => { if (slView && slView !== 'home') { slOpen('home'); return true; } return false; };
-        window.slOpen = function (v) {
+        window.slOpen = function (v, animateSub = true) {
+            const prevSl = slView;
             slView = v;
             const titles = { home: '세부 실행 설정', target: '실행 대상 및 시각', policy: '스웜 · 재시도 정책', fallback: '대체 예약 전략', engine: '서버 · 시계 · 알람', conditions: '실행 조건', reset: '설정 초기화' };
-            page?.querySelectorAll('[data-sl-view]').forEach(e => { e.hidden = e.dataset.slView !== v; });
+            let targetSec = null;
+            page?.querySelectorAll('[data-sl-view]').forEach(e => {
+                const match = e.dataset.slView === v;
+                e.hidden = !match;
+                if (match) targetSec = e;
+            });
             const h3 = page?.querySelector('.modal-hdr h3');
             if (h3) h3.textContent = titles[v] || '세부 실행 설정';
             if (page) page.scrollTop = 0;
+            if (animateSub && targetSec && prevSl !== v) {
+                window.tecoAnimateEnter?.(targetSec, v === 'home' ? 'sl-enter-back' : 'sl-enter', 240);
+            }
             syncOptionsUI();
         };
         window.eoSet = function (k, v) {
@@ -2372,9 +2536,18 @@
             draft = schedTarget === 'all' ? new Set(accountsData.map(tKey)) : new Set(accountsData.filter(t => t.enabled !== false).map(tKey));
             initial = new Set(draft); undo = []; wSig = ''; txResetFilters(); syncUnifiedPickers?.();
         }
-        window.tx3Toggle = () => { const b = $('tx3-tools'); if (!b) return; b.hidden = !b.hidden; $('tx3-toggle')?.setAttribute('aria-expanded', String(!b.hidden)); if ($('tx3-toggle-text')) $('tx3-toggle-text').textContent = b.hidden ? '펼치기' : '접기'; syncUnifiedPickers?.(); };
-        window.txToggleFilters = () => { const e = $('tx2-filters'); if (!e) return; e.hidden = !e.hidden; $('tx2-filter-toggle')?.setAttribute('aria-expanded', String(!e.hidden)); syncUnifiedPickers?.(); };
-        window.txTogglePresets = () => { const e = $('tx2-preset-body'); if (!e) return; e.hidden = !e.hidden; $('tx2-preset-toggle')?.setAttribute('aria-expanded', String(!e.hidden)); };
+        function toggleDisclosurePanel(el, btn, labelEl) {
+            if (!el) return;
+            const show = !!el.hidden;
+            el.hidden = !show;
+            btn?.setAttribute('aria-expanded', String(show));
+            if (labelEl) labelEl.textContent = show ? '접기' : '펼치기';
+            syncUnifiedPickers?.();
+            if (show) window.tecoAnimateEnter?.(el, 'te-drawer-enter', 220);
+        }
+        window.tx3Toggle = () => toggleDisclosurePanel($('tx3-tools'), $('tx3-toggle'), $('tx3-toggle-text'));
+        window.txToggleFilters = () => toggleDisclosurePanel($('tx2-filters'), $('tx2-filter-toggle'));
+        window.txTogglePresets = () => toggleDisclosurePanel($('tx2-preset-body'), $('tx2-preset-toggle'));
         window.txQuick = v => { if ($('tx-picked')) $('tx-picked').value = v; txRenderTargets(); };
         window.txResetFilters = () => { if ($('tx-query')) $('tx-query').value = ''; ['tx-account', 'tx-folder', 'tx-court', 'tx-date', 'tx-health', 'tx-picked', 'tx2-time'].forEach(id => { if ($(id)) $(id).value = 'all'; }); txRenderTargets(); };
         window.txLoadPreset = pi => {
@@ -2498,10 +2671,10 @@
             if ($('ax-log-title')) $('ax-log-title').textContent = title;
             if ($('ax-log-body')) $('ax-log-body').innerHTML = html;
             const m = $('axLogPage');
-            if (m) { m.style.display = 'flex'; m.classList.add('open'); m.scrollTop = 0; }
+            if (m) { window._safeModalOpen(m); m.scrollTop = 0; }
         }
-        window.axLogClose = () => { const m = $('axLogPage'); if (m) { m.classList.remove('open'); m.style.display = 'none'; } };
-        window.polishLogFilter = f => { logFilter = f; sig = ''; axRenderLogs(f); };
+        window.axLogClose = () => { const m = $('axLogPage'); if (m) window._safeModalClose(m, 200); };
+        window.polishLogFilter = f => { logFilter = f; sig = ''; axRenderLogs(f); window.tecoAnimateEnter?.($('logArea'), 'te-list-fade', 200); };
         window.axSyncStats = function () {
             const sessId = currentViewingSessionId === 'live' ? currentLogSessionId : currentViewingSessionId;
             const sess = logSessionsHistory.find(s => s.id === sessId);
@@ -2570,7 +2743,7 @@
             ].map((a, i) => `<button type="button" onclick="${a[0]}"><span class="ax-num">0${i + 1}</span><span><b>${a[1]}</b><small>${a[2]}</small></span><span>›</span></button>`).join('')}</div>`);
         };
         window.axNewLog = () => { startNewManualLogSession(); returnToLiveLogSession(); axLogRefresh(); };
-        window.axPluginFilter = f => { pluginFilter = f; renderPluginHub(); };
+        window.axPluginFilter = f => { pluginFilter = f; renderPluginHub(); window.tecoAnimateEnter?.($('pluginListContainer'), 'te-list-fade', 200); };
         window.renderPluginHub = function () {
             const list = $('pluginListContainer'); if (!list) return;
             const rows = [];
@@ -2639,18 +2812,40 @@
                 b.disabled = e.disabled || ((e.id === 'targetTime' || e.id === 'eo-time' || e.id === 'setting-retry') && busyNow);
             });
         };
+        let calAnimDir = 0;
         function openPk(e, b) {
             if (!e || b?.disabled) return;
-            active = e; opener = b; draft = e.value;
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
+            active = e; opener = b; draft = e.value; calAnimDir = 0;
             const k = kind(e);
             root.classList.toggle('full', k !== 'select' || (e.options?.length || 0) > 5);
             $('pk-title').textContent = names[e.id] || e.getAttribute('aria-label') || '선택';
             $('pk-kicker').textContent = ({ select: 'SELECT / OPTION', date: 'SELECT / CALENDAR', time: 'SELECT / TIME', folder: 'SELECT / FOLDER' })[k];
             $('pk-note').textContent = k === 'select' ? '원하는 항목을 선택하세요.' : k === 'date' ? '달력에서 날짜를 선택하세요.' : k === 'time' ? '시·분·초를 입력하세요.' : '폴더를 선택하거나 입력하세요.';
+            root.classList.remove('pk-open');
             root.hidden = false; $('pk-apply').disabled = false; content.replaceChildren();
             if (k === 'select') renderSel(); else if (k === 'date') { const d = parseLocalYmd(draft) || new Date(); month = new Date(d.getFullYear(), d.getMonth(), 1); renderDate(); } else if (k === 'time') renderTime(); else renderFolder();
+            void root.offsetHeight;
+            root.classList.add('pk-open');
         }
-        function closePk() { root.hidden = true; active = null; draft = ''; opener?.focus({ preventScroll: true }); }
+        function closePk() {
+            clearTimeout(root._closeTid);
+            const delay = window._tecoAnimDelay?.(185) ?? 0;
+            root.classList.remove('pk-open');
+            active = null; draft = '';
+            opener?.focus?.({ preventScroll: true });
+            if (!delay) {
+                delete root.dataset.closing;
+                root.hidden = true;
+                return;
+            }
+            root.dataset.closing = '1';
+            root._closeTid = setTimeout(() => {
+                delete root.dataset.closing;
+                if (!root.classList.contains('pk-open')) root.hidden = true;
+            }, delay);
+        }
         function applyPk() {
             if (!active) return closePk();
             const e = active, k = kind(e);
@@ -2680,8 +2875,8 @@
             const cur = mk('div', 'pk-current'); cur.append('선택 날짜: ', mk('b', '', draft || '선택 안 함'));
             const head = mk('div', 'pk-calhead'), prev = mk('button', 'pk-nav', '‹'), next = mk('button', 'pk-nav', '›');
             head.append(prev, mk('strong', '', `${month.getFullYear()}년 ${month.getMonth() + 1}월`), next);
-            prev.onclick = () => { month.setMonth(month.getMonth() - 1); renderDate(); };
-            next.onclick = () => { month.setMonth(month.getMonth() + 1); renderDate(); };
+            prev.onclick = () => { calAnimDir = -1; month.setMonth(month.getMonth() - 1); renderDate(); };
+            next.onclick = () => { calAnimDir = 1; month.setMonth(month.getMonth() + 1); renderDate(); };
             const grid = mk('div', 'pk-calendar');
             ['일', '월', '화', '수', '목', '금', '토'].forEach(x => grid.append(mk('span', 'pk-week', x)));
             for (let i = 0; i < month.getDay(); i++) grid.append(mk('span'));
@@ -2689,10 +2884,14 @@
             for (let d = 1; d <= new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); d++) {
                 const ds = dayStr(new Date(month.getFullYear(), month.getMonth(), d)), b = mk('button', 'pk-day' + (ds === today ? ' today' : ''), String(d));
                 b.setAttribute('aria-pressed', String(ds === draft));
-                b.onclick = () => { draft = ds; renderDate(); };
+                b.onclick = () => { calAnimDir = 0; draft = ds; renderDate(); };
                 grid.append(b);
             }
             content.append(cur, head, grid);
+            if (calAnimDir !== 0) {
+                window.tecoAnimateEnter?.(grid, calAnimDir < 0 ? 'te-step-back' : 'te-step-fwd', 200);
+                calAnimDir = 0;
+            }
         }
         function renderTime() {
             const g = mk('div', 'pk-timegrid'), a = (draft || '00:00:00').split(':');
@@ -2759,14 +2958,34 @@
         window.bdRender = render;
         window.bdOpen = v => {
             if (isExecutionBusy()) { showToast('실행 중 변경 불가', 'error', '', 'warn'); return; }
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
             mode = v === 'sessions' ? 'sessions' : 'tasks'; returnTab = mode === 'tasks' ? 'tasks' : 'accounts';
             step = 0; view = 'all'; picked = new Set(); undo = [];
             $('bd-query').value = ''; $('bd-title').textContent = mode === 'tasks' ? '작업 선택 삭제' : '세션 선택 삭제';
             $('bd-kicker').textContent = '01 / 삭제 대상 선택'; $('bd-select').hidden = false; $('bd-review').hidden = true;
             $('bd-secondary').textContent = '취소'; $('bd-primary').textContent = '삭제 검토';
+            root.classList.remove('bd-open');
             root.hidden = false; render();
+            void root.offsetHeight;
+            root.classList.add('bd-open');
         };
-        window.bdClose = () => { root.hidden = true; picked.clear(); undo = []; };
+        window.bdClose = () => {
+            clearTimeout(root._closeTid);
+            const delay = window._tecoAnimDelay?.(200) ?? 0;
+            root.classList.remove('bd-open');
+            picked.clear(); undo = [];
+            if (!delay) {
+                delete root.dataset.closing;
+                root.hidden = true;
+                return;
+            }
+            root.dataset.closing = '1';
+            root._closeTid = setTimeout(() => {
+                delete root.dataset.closing;
+                if (!root.classList.contains('bd-open')) root.hidden = true;
+            }, delay);
+        };
         window.bdView = v => { view = v; render(); };
         window.bdToggle = i => { const o = data()[i]; if (!o) return; undo.push(new Set(picked)); if (picked.has(o)) picked.delete(o); else picked.add(o); render(); };
         window.bdSelectVisible = on => { const rs = filtered(); if (!rs.length) return; undo.push(new Set(picked)); rs.forEach(o => on ? picked.add(o) : picked.delete(o)); render(); };
@@ -2781,10 +3000,19 @@
             $('bd-primary').textContent = `${rs.length}개 삭제 확정`;
             $('bd-primary').disabled = !rs.length || (mode === 'sessions' && lt.length > 0 && !cas);
         };
-        window.bdBack = () => { if (step) { step = 0; $('bd-select').hidden = false; $('bd-review').hidden = true; $('bd-secondary').textContent = '취소'; $('bd-primary').textContent = '삭제 검토'; render(); } else bdClose(); };
+        window.bdBack = () => {
+            if (step) {
+                step = 0; $('bd-select').hidden = false; $('bd-review').hidden = true; $('bd-secondary').textContent = '취소'; $('bd-primary').textContent = '삭제 검토'; render();
+                window.tecoAnimateEnter?.($('bd-select'), 'te-step-back', 240);
+            } else bdClose();
+        };
         window.bdNext = () => {
             if (!chosen().length) return;
-            if (!step) { step = 1; $('bd-select').hidden = true; $('bd-review').hidden = false; $('bd-secondary').textContent = '이전'; $('bd-cascade').checked = false; bdRenderReview(); return; }
+            if (!step) {
+                step = 1; $('bd-select').hidden = true; $('bd-review').hidden = false; $('bd-secondary').textContent = '이전'; $('bd-cascade').checked = false; bdRenderReview();
+                window.tecoAnimateEnter?.($('bd-review'), 'te-step-fwd', 240);
+                return;
+            }
             const rs = chosen(), lt = mode === 'sessions' ? linkedChosen() : [];
             if (mode === 'sessions') {
                 rs.forEach(a => { if (a.id && window.AndroidBridge?.deleteAccountCredentialsNative) window.AndroidBridge.deleteAccountCredentialsNative(a.id); });
@@ -2914,23 +3142,47 @@
             $('sa-secondary').textContent = step ? '이전' : '취소';
             $('sa-footnote').textContent = step === 0 ? `${cs.size}개 코트 · ${ts.size}타임 선택` : step === 1 ? `${picked.size + manual.size}개 세션 선택` : `${p.slots}타임 배정 예정`;
         }
-        function showStep(n) {
+        function showStep(n, animateStep = true) {
+            const prevStep = step;
             step = n;
             ['예약 조건', '세션 선별', '배정 검토'].forEach((t, i) => { $('sa-step' + i).hidden = i !== n; if (i === n) $('sa-title').textContent = t; });
             root.querySelectorAll('[data-sa-step]').forEach(b => b.classList.toggle('on', +b.dataset.saStep === n));
             $('sa-progress').style.width = ((n + 1) / 3 * 100) + '%';
             if (n === 0) renderCond(); else if (n === 1) renderAccs(); else renderRev();
+            if ($('sa-body')) $('sa-body').scrollTop = 0;
+            if (animateStep && prevStep !== n) {
+                window.tecoAnimateEnter?.($('sa-step' + n), n < prevStep ? 'te-step-back' : 'te-step-fwd', 240);
+            }
             updateFoot();
         }
 
         window.openSmartBookingModal = window.saOpen = () => {
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
             const info = calculateTargetDate('next_week_sun');
             if ($('sa-date')) $('sa-date').value = info.dateStr;
             if ($('sa-folder')) $('sa-folder').value = `[스마트배정] ${info.dateStr} (${info.dayName})`;
             folderDirty = false; picked = new Set(evals().filter(x => !x.reason).map(x => uid(x.a))); manual.clear();
-            root.hidden = false; showStep(0); window.syncUnifiedPickers?.();
+            root.classList.remove('sa-open');
+            root.hidden = false; showStep(0, false); window.syncUnifiedPickers?.();
+            void root.offsetHeight;
+            root.classList.add('sa-open');
         };
-        window.saClose = () => { root.hidden = true; };
+        window.saClose = () => {
+            clearTimeout(root._closeTid);
+            const delay = window._tecoAnimDelay?.(200) ?? 0;
+            root.classList.remove('sa-open');
+            if (!delay) {
+                delete root.dataset.closing;
+                root.hidden = true;
+                return;
+            }
+            root.dataset.closing = '1';
+            root._closeTid = setTimeout(() => {
+                delete root.dataset.closing;
+                if (!root.classList.contains('sa-open')) root.hidden = true;
+            }, delay);
+        };
         window.saJump = n => showStep(n);
         window.saBack = () => { if (step > 0) showStep(step - 1); else saClose(); };
         window.saDateChanged = () => { if (!folderDirty && $('sa-folder')) $('sa-folder').value = `[스마트배정] ${$('sa-date').value}`; renderCond(); updateFoot(); };
@@ -2986,10 +3238,10 @@
         window.rsOpen = () => {
             if (isExecutionBusy()) return;
             mode = 'normal'; picked = accountsData[0]?.id || null;
-            page.classList.add('open'); page.style.display = 'flex';
+            window._safeModalOpen(page);
             rsRender();
         };
-        window.rsClose = () => { page.classList.remove('open'); page.style.display = 'none'; };
+        window.rsClose = () => { window._safeModalClose(page, 210); };
         window.rsManage = () => { rsClose(); switchTab('tasks'); };
         window.rsPick = i => { if (accountsData[i]) { picked = accountsData[i].id; $('rs-picker').open = false; rsRender(); } };
         window.rsMode = v => { if (labels[v]) { mode = v; rsRender(); } };
@@ -3082,7 +3334,7 @@
         }
         _currentActiveTabId = id;
         document.querySelectorAll('.modal-bg:not(.open)').forEach(m => {
-            m.style.display = 'none';
+            if (m.dataset?.closing !== '1') m.style.display = 'none';
         });
         if (pushHistory) {
             if (tabHistory.length === 0 || tabHistory[tabHistory.length - 1] !== id) {
@@ -3090,6 +3342,8 @@
                 if (tabHistory.length > 30) tabHistory.shift();
             }
         }
+        const prevIdx = ALL_APP_TABS.indexOf(prevId);
+        const nextIdx = ALL_APP_TABS.indexOf(id);
         ALL_APP_TABS.forEach(t => {
             const tabEl = document.getElementById('tab-' + t);
             const navEl = document.getElementById('nav-' + t);
@@ -3098,7 +3352,12 @@
         });
         const targetTab = document.getElementById('tab-' + id);
         const targetNav = document.getElementById('nav-' + id);
-        if (targetTab) targetTab.classList.add('active');
+        if (targetTab) {
+            if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+                targetTab.style?.setProperty?.('--motion-direction', nextIdx < prevIdx ? '-16px' : '16px');
+            }
+            targetTab.classList.add('active');
+        }
         if (targetNav) targetNav.classList.add('active');
         const fabEl = document.getElementById('fab');
         if (fabEl) fabEl.classList.toggle('vis', id === 'tasks');
@@ -3131,7 +3390,7 @@
     function handleAppBackPress() {
         const isModalActive = el => !!(el && el.dataset?.closing !== '1' && (el.classList.contains('open') || el.style.display === 'flex'));
         const pk = document.getElementById('pk-overlay');
-        if (pk && !pk.hidden) { closeUnifiedPicker?.(); return true; }
+        if (pk && !pk.hidden && pk.dataset?.closing !== '1') { closeUnifiedPicker?.(); return true; }
 
         const inputModal = document.getElementById('inputModal');
         if (isModalActive(inputModal)) {
@@ -3145,10 +3404,13 @@
             return true;
         }
         const detailNotice = document.getElementById('detailNotice');
-        if (detailNotice && (detailNotice.open || detailNotice.hasAttribute?.('open'))) {
-            if (typeof detailNotice.close === 'function') detailNotice.close();
-            detailNotice.open = false;
-            detailNotice.removeAttribute?.('open');
+        if (detailNotice && detailNotice.dataset?.closing !== '1' && (detailNotice.open || detailNotice.hasAttribute?.('open'))) {
+            if (typeof window.closeDetailNotice === 'function') window.closeDetailNotice();
+            else {
+                if (typeof detailNotice.close === 'function') detailNotice.close();
+                detailNotice.open = false;
+                detailNotice.removeAttribute?.('open');
+            }
             return true;
         }
         const loadingOverlay = document.getElementById('globalLoadingOverlay');
@@ -3157,9 +3419,9 @@
             return true;
         }
         const bdPage = document.getElementById('bd-page');
-        if (bdPage && !bdPage.hidden) { bdBack(); return true; }
+        if (bdPage && !bdPage.hidden && bdPage.dataset?.closing !== '1') { bdBack(); return true; }
         const saPage = document.getElementById('sa-page');
-        if (saPage && !saPage.hidden) { saBack(); return true; }
+        if (saPage && !saPage.hidden && saPage.dataset?.closing !== '1') { saBack(); return true; }
         const rsPage = document.getElementById('rs-page');
         if (rsPage && rsPage.classList.contains('open')) { rsClose(); return true; }
         const axLogPage = document.getElementById('axLogPage');
@@ -3235,8 +3497,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.4',
-            versionCode: 5,
+            versionName: '1.5',
+            versionCode: 6,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -3403,11 +3665,7 @@
 
         window.openAppUpdateModal = function () {
             if (latestManifest) populateUpdateModal(latestManifest);
-            const m = $('appUpdateModal');
-            if (!m) return;
-            m.style.display = 'flex';
-            void m.offsetHeight;
-            m.classList.add('open');
+            window._safeModalOpen($('appUpdateModal'));
         };
 
         window.closeAppUpdateModal = function () {
@@ -3416,8 +3674,7 @@
             if (updateStage === 'DOWNLOADING' && window.AndroidBridge?.cancelAppUpdateDownloadNative) {
                 window.AndroidBridge.cancelAppUpdateDownloadNative();
             }
-            m.classList.remove('open');
-            setTimeout(() => { m.style.display = 'none'; }, 240);
+            window._safeModalClose(m, 210);
         };
 
         window.dismissAppUpdateBanner = function () {
@@ -3587,6 +3844,7 @@
     loadAgentSwarmConfig();
     renderAgentSwarmConfigUI();
     initOfflineMaterialIcons();
+    initSmoothDetails();
     initNavMotionIndicator();
     initPageDetailController();
     initUpgradeUXControls();

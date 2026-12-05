@@ -459,15 +459,28 @@
         window.syncFolioConsole?.();
     }
 
+    window.isTecoMotionActive = function() {
+        if (document.documentElement?.classList?.contains('motion-lite')) return false;
+        try {
+            if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+        } catch (_) {}
+        return typeof window.getComputedStyle === 'function';
+    };
+    window._tecoAnimDelay = function(ms = 210) {
+        return window.isTecoMotionActive() ? ms : 0;
+    };
     window._safeModalOpen = function(modal) {
         if (!modal) return;
         clearTimeout(modal._closeTid);
         delete modal.dataset.closing;
+        if (modal.style && modal.style.zIndex) modal.style.zIndex = '';
+        const sheet = modal.querySelector?.('.modal-sheet');
+        if (sheet) sheet.classList.remove('te-morph-full');
         modal.style.display = 'flex';
         void modal.offsetHeight;
         modal.classList.add('open');
     };
-    window._safeModalClose = function(modal, delayMs = 240, afterClose) {
+    window._safeModalClose = function(modal, delayMs = 220, afterClose) {
         if (!modal) return;
         const active = document.activeElement;
         if (active && typeof active.blur === 'function' && typeof modal.contains === 'function' && modal.contains(active)) {
@@ -476,11 +489,15 @@
         clearTimeout(modal._closeTid);
         modal.dataset.closing = '1';
         modal.classList.remove('open');
+        const effectiveDelay = window.isTecoMotionActive() ? delayMs : Math.min(delayMs, 16);
         modal._closeTid = setTimeout(() => {
             delete modal.dataset.closing;
-            if (!modal.classList.contains('open')) modal.style.display = 'none';
+            if (!modal.classList.contains('open')) {
+                modal.style.display = 'none';
+                if (modal.style && modal.style.zIndex) modal.style.zIndex = '';
+            }
             if (typeof afterClose === 'function') afterClose();
-        }, delayMs);
+        }, effectiveDelay);
     };
     let _inputModalResolve = null;
     window.showInputModal = function(title, desc, initialValue = '', placeholder = '이름 입력', okLabel = '저장') {
@@ -922,11 +939,34 @@
 
     /* === Non-Blocking Status Sink & Inline Controls Feedback (Zero Viewport Overlap) === */
     let toastTimer = null;
+    window.closeDetailNotice = function() {
+        const dlg = document.getElementById('detailNotice');
+        if (!dlg) return;
+        clearTimeout(dlg._closeTid);
+        const finish = () => {
+            delete dlg.dataset.closing;
+            try {
+                if (dlg.close && dlg.open) dlg.close();
+                else dlg.removeAttribute?.('open');
+            } catch (_) {
+                dlg.removeAttribute?.('open');
+            }
+            dlg.open = false;
+        };
+        if (!window.isTecoMotionActive?.()) {
+            finish();
+            return;
+        }
+        dlg.dataset.closing = '1';
+        dlg._closeTid = setTimeout(finish, 165);
+    };
     window.openDetailNotice = function(title, text) {
         const dlg = document.getElementById('detailNotice');
         const tEl = document.getElementById('detailNoticeTitle');
         const pEl = document.getElementById('detailNoticeText');
         if (!dlg) return;
+        clearTimeout(dlg._closeTid);
+        delete dlg.dataset.closing;
         if (tEl) tEl.textContent = title || '확인 필요';
         if (pEl) {
             pEl.textContent = text || '';
@@ -936,8 +976,13 @@
             dlg.dataset.boundBackdrop = '1';
             dlg.addEventListener('click', (ev) => {
                 if (ev.target === dlg) {
-                    if (dlg.close) dlg.close();
-                    else dlg.removeAttribute('open');
+                    window.closeDetailNotice();
+                }
+            });
+            dlg.addEventListener('cancel', (ev) => {
+                if (window.isTecoMotionActive?.()) {
+                    ev.preventDefault();
+                    window.closeDetailNotice();
                 }
             });
         }
@@ -1003,12 +1048,20 @@
     /* === Bulletproof Splash Screen Auto-Dismiss === */
     function dismissSplash() {
         const splash = document.getElementById('splash');
-        if (splash && !splash.classList.contains('hide')) {
+        if (!splash || splash.classList.contains('hide') || splash.classList.contains('is-leaving')) return;
+        if (!window.isTecoMotionActive?.()) {
             splash.classList.add('hide');
             splash.style.opacity = '0';
             splash.style.pointerEvents = 'none';
-            setTimeout(() => { splash.style.display = 'none'; }, 400);
+            splash.style.display = 'none';
+            return;
         }
+        splash.classList.add('is-leaving');
+        setTimeout(() => {
+            splash.classList.remove('is-leaving');
+            splash.classList.add('hide');
+            splash.style.display = 'none';
+        }, 290);
     }
 
     function initSplash() {
@@ -1027,20 +1080,25 @@
 
     /* === About Modal === */
     function openAboutModal() {
-        const m = document.getElementById('aboutModal');
-        m.style.display = 'flex';
-        void m.offsetHeight;
-        m.classList.add('open');
+        window._safeModalOpen(document.getElementById('aboutModal'));
     }
     function closeAboutModal() {
-        window._safeModalClose(document.getElementById('aboutModal'), 240);
+        window._safeModalClose(document.getElementById('aboutModal'), 220);
     }
     function handleAboutOverlay(e) { if (e.target === e.currentTarget) closeAboutModal(); }
 
 
     function toggleTheme() {
-        document.documentElement.classList.toggle('dark');
-        const d = document.documentElement.classList.contains('dark');
+        const root = document.documentElement;
+        if (root?.classList && window.isTecoMotionActive?.()) {
+            clearTimeout(root._themeSwitchTid);
+            root.classList.add('theme-switching');
+            root._themeSwitchTid = setTimeout(() => {
+                root.classList.remove('theme-switching');
+            }, 310);
+        }
+        root?.classList?.toggle?.('dark');
+        const d = !!root?.classList?.contains?.('dark');
         localStorage.setItem('aurora_theme', d ? 'dark' : 'light');
         const ti = document.getElementById('themeIcon');
         if (ti) ti.textContent = d ? 'light_mode' : 'dark_mode';
@@ -1050,11 +1108,11 @@
     (function() {
         const s = localStorage.getItem('aurora_theme');
         if (s === 'light') {
-            document.documentElement.classList.remove('dark');
+            document.documentElement?.classList?.remove?.('dark');
             const ti = document.getElementById('themeIcon');
             if (ti) ti.textContent = 'dark_mode';
         }
-        try { window.AndroidBridge?.setSystemThemeNative?.(document.documentElement.classList.contains('dark')); } catch (_) {}
+        try { window.AndroidBridge?.setSystemThemeNative?.(!!document.documentElement?.classList?.contains?.('dark')); } catch (_) {}
     })();
 
     /* === Dynamic Alert Clock & Approaching Time Detection (1Hz Visibility-Aware) === */
@@ -1842,7 +1900,7 @@
                 }
 
                 // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.4').trim();
+                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.5').trim();
                 safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
                 ctx.fillStyle = '#d4d4d8';
                 ctx.font = '700 13px "Roboto Mono", sans-serif';
@@ -2060,7 +2118,7 @@
 
                 ctx.fillStyle = '#a1a1aa';
                 ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.4'}`, 74, footerY + 18);
+                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.5'}`, 74, footerY + 18);
 
                 const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
                 ctx.fillStyle = '#71717a';
@@ -3235,7 +3293,7 @@
 
             const isCollapsed = collapsedSet.has(folderName);
             return `
-            <div class="folder-card ${isCollapsed ? 'collapsed' : ''}">
+            <div class="folder-card ${isCollapsed ? 'collapsed' : ''}" data-folder-card="${escapeAttr(folderName)}">
                 <div class="folder-header" data-folder-action="collapse" data-folder="${escapeAttr(folderName)}">
                     <div class="folder-title-box">
                         <span class="material-symbols-outlined folder-chevron">expand_more</span>
@@ -3250,7 +3308,7 @@
                         <button class="btn btn-filled btn-sm" data-folder-action="run" data-folder="${escapeAttr(folderName)}"><span class="material-symbols-outlined" style="font-size:14px;">play_arrow</span>실행</button>
                     </div>
                 </div>
-                <div class="folder-body">${taskItemsHtml}</div>
+                <div class="folder-body"><div class="folder-body-inner">${taskItemsHtml}</div></div>
             </div>`;
         });
 
@@ -3322,12 +3380,25 @@
         if (e && e.target && e.target.closest('.folder-actions')) return;
 
         const idx = collapsedFolders.indexOf(folderName);
+        const nowCollapsed = idx < 0;
         if (idx >= 0) {
             collapsedFolders.splice(idx, 1);
         } else {
             collapsedFolders.push(folderName);
         }
         localStorage.setItem('aurora_collapsed_folders', JSON.stringify(collapsedFolders));
+        const listEl = document.getElementById('taskCardList');
+        const card = listEl && Array.from(listEl.children || []).find(el => el.dataset?.folderCard === folderName);
+        if (card) {
+            card.classList.toggle('collapsed', nowCollapsed);
+            if (listEl.dataset) delete listEl.dataset.sig;
+            const icon = document.getElementById('toggleAllFoldersIcon');
+            const allFolders = getAllFolders();
+            if (icon && allFolders.length) {
+                icon.textContent = allFolders.every(f => collapsedFolders.includes(f)) ? 'unfold_more' : 'unfold_less';
+            }
+            return;
+        }
         renderCards();
     }
 
@@ -3344,6 +3415,16 @@
             showToast('모든 폴더 접기', 'unfold_less');
         }
         localStorage.setItem('aurora_collapsed_folders', JSON.stringify(collapsedFolders));
+        const listEl = document.getElementById('taskCardList');
+        const cards = listEl ? Array.from(listEl.children || []).filter(el => el.classList?.contains('folder-card')) : [];
+        if (cards.length) {
+            const collapsedSet = new Set(collapsedFolders);
+            cards.forEach(card => card.classList.toggle('collapsed', collapsedSet.has(card.dataset?.folderCard || '')));
+            if (listEl.dataset) delete listEl.dataset.sig;
+            const icon = document.getElementById('toggleAllFoldersIcon');
+            if (icon) icon.textContent = !isAllCollapsed ? 'unfold_more' : 'unfold_less';
+            return;
+        }
         renderCards();
     }
 
@@ -3971,7 +4052,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.4',
+            version: 'v1.5',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -3984,7 +4065,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.4',
+            version: 'v1.5',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -3997,7 +4078,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.4',
+            version: 'v1.5',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
