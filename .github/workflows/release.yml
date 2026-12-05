@@ -61,7 +61,12 @@ jobs:
             MANDATORY="false"
           fi
           if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -le 0 ]; then
-            VER_CODE=$((100 + GITHUB_RUN_NUMBER))
+            GRADLE_CODE="$(grep -E '\?: [0-9]+' app/build.gradle.kts | head -n 1 | grep -oE '[0-9]+' || true)"
+            if [[ "$GRADLE_CODE" =~ ^[0-9]+$ ]] && [ "$GRADLE_CODE" -gt 0 ]; then
+              VER_CODE="$GRADLE_CODE"
+            else
+              VER_CODE=$((100 + GITHUB_RUN_NUMBER))
+            fi
           fi
           echo "tag_name=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"

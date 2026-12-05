@@ -1,6 +1,12 @@
-# TECO (테코) v1.1
+# TECO (테코) v1.4
 
 대구 북구 테니스협회(`dbgta.or.kr`) 모바일 예약·조회·취소 자동화를 위한 **Android 네이티브 + WebView 하이브리드 애플리케이션**입니다.
+
+### 버전 히스토리
+- **v1.4 (build 5)**: 테스트 코드 신뢰성 강화(상대 날짜·브리지 모의 객체·E2E 예외/파일 선택 단언), R8 릴리스 APK·인플레이스 업그레이드(`v1.3 → v1.4`) 검증 완료
+- **v1.3 (build 4)**: Keystore IPC 일괄 배치 프리패치, 백그라운드 타이머 쓰로틀링, $O(N+M)$ 스케줄링/렌더링 최적화
+- **v1.2 (build 3)**: UI/UX 고도화, Android 15 Edge-to-Edge·IME 인셋 대응 및 다크/라이트 페이퍼 테마 정밀 검수
+- **v1.1 (build 2)**: Keystore AES-256-GCM 암호화 볼트, 스웜 엔진, 실서버 검증 및 중앙 업데이트 기반 구축
 
 ---
 
@@ -28,7 +34,7 @@
 5. **중앙 자동 업데이트 및 GitHub Releases 자동 배포 (`AppUpdateManager.kt`, `.github/workflows/release.yml`)**
    - **GitHub Releases (`Jump2540/teco`)** 및 **커스텀 HTTPS `version.json` 매니페스트 URL**을 중앙 소스로 지원합니다.
    - 앱 실행 시 백그라운드에서 최신 버전을 확인해 새 버전이 감지되면 상단 배너로 먼저 안내하고, 사용자가 **확인 · 설치**를 누르면 APK를 다운로드한 뒤 **SHA-256 체크섬 · 패키지 ID · 서명 키 일치** 검증 후 안드로이드 시스템 설치 창을 실행합니다.
-   - `.github/workflows/release.yml`: 버전 태그(`v1.2`) 푸시 또는 `workflow_dispatch` 실행 시 자동으로 테스트·APK 빌드·`version.json` 생성·GitHub Release 배포를 수행합니다.
+   - `.github/workflows/release.yml`: 버전 태그(`v1.4` 등) 푸시 또는 `workflow_dispatch` 실행 시 자동으로 테스트·APK 빌드·`version.json` 생성·GitHub Release 배포를 수행합니다.
 
 ---
 
@@ -96,4 +102,4 @@ node --test tests/tool_frontend.test.mjs
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon --console=plain
 ```
 
-> **중앙 자동 업데이트 배포 시 서명 키 주의**: 안드로이드는 **동일한 서명 키**로 빌드된 APK끼리만 기존 앱 위에 덮어쓰기 업데이트를 허용합니다. 로컬 배포와 GitHub Actions(`release.yml`) 간 동일한 서명 키를 유지하려면 GitHub Repository Secrets에 `TECO_KEYSTORE_BASE64`, `TECO_KEYSTORE_PASS`, `TECO_KEY_ALIAS`, `TECO_KEY_PASS`를 등록한 뒤 `git tag v1.2 && git push origin v1.2` 또는 Actions → **Release APK & Central Update Manifest**를 실행하세요.
+> **중앙 자동 업데이트 배포 시 서명 키 주의**: 안드로이드는 **동일한 서명 키**로 빌드된 APK끼리만 기존 앱 위에 덮어쓰기 업데이트를 허용합니다. 로컬 배포와 GitHub Actions(`release.yml`) 간 동일한 서명 키를 유지하려면 GitHub Repository Secrets에 `TECO_KEYSTORE_BASE64`, `TECO_KEYSTORE_PASS`, `TECO_KEY_ALIAS`, `TECO_KEY_PASS`를 등록한 뒤 `git tag v1.4 && git push origin v1.4` 또는 Actions → **Release APK & Central Update Manifest**를 실행하세요.
