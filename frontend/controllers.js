@@ -4538,8 +4538,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.17',
-            versionCode: 18,
+            versionName: '1.18',
+            versionCode: 19,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -4654,7 +4654,8 @@
         };
 
         window.checkForAppUpdateManual = function (btn) {
-            pendingCheckBtn = btn || document.getElementById('btnCheckAppUpdate');
+            pendingCheckBtn = btn || null;
+            updateStage = 'IDLE';
             const cfg = readConfigDraft();
             if (window.AndroidBridge && window.AndroidBridge.setAppUpdateConfigNative) {
                 const ok = window.AndroidBridge.setAppUpdateConfigNative(JSON.stringify(cfg));
@@ -4662,6 +4663,11 @@
                     window.openDetailNotice?.('업데이트 설정 오류', '저장소(owner/repo) 또는 HTTPS 매니페스트 URL을 확인해 주세요.');
                     return;
                 }
+            }
+            if (btn) {
+                if (!btn.dataset.origCheckText) btn.dataset.origCheckText = btn.textContent || '지금 업데이트 확인';
+                btn.disabled = true;
+                btn.textContent = '확인 중...';
             }
             if ($('update-status-note')) $('update-status-note').textContent = '중앙 서버에서 최신 버전을 확인하는 중...';
             if (window.AndroidBridge && window.AndroidBridge.checkForAppUpdateNative) {
@@ -4765,6 +4771,10 @@
             syncAppUpdateUI();
             const btnRef = pendingCheckBtn;
             pendingCheckBtn = null;
+            if (btnRef) {
+                btnRef.disabled = false;
+                if (btnRef.dataset?.origCheckText) btnRef.textContent = btnRef.dataset.origCheckText;
+            }
 
             if (!res.success) {
                 const msg = res.errorMessage || '업데이트 정보를 가져오지 못했습니다.';

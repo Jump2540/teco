@@ -31,7 +31,8 @@ data class AppUpdateConfig(
     val autoCheckEnabled: Boolean = true,
     val lastCheckEpochMs: Long = 0L,
     val ignoredVersionCode: Int = 0,
-    val githubApiBaseUrl: String = DEFAULT_GITHUB_API_BASE
+    val githubApiBaseUrl: String = DEFAULT_GITHUB_API_BASE,
+    val githubWebBaseUrl: String = DEFAULT_GITHUB_WEB_BASE
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("sourceMode", sourceMode)
@@ -47,6 +48,7 @@ data class AppUpdateConfig(
         const val SOURCE_CUSTOM_MANIFEST = "CUSTOM_MANIFEST"
         const val DEFAULT_GITHUB_REPO = "Jump2540/teco"
         const val DEFAULT_GITHUB_API_BASE = "https://api.github.com"
+        const val DEFAULT_GITHUB_WEB_BASE = "https://github.com"
 
         private val REPO_PATTERN = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 
@@ -63,21 +65,25 @@ data class AppUpdateConfig(
             existing: AppUpdateConfig = AppUpdateConfig(),
             allowLoopbackHttp: Boolean = false
         ): AppUpdateConfig {
-            val trimmed = rawJson.trimStart()
-        require(trimmed.startsWith("{")) {
-            "매니페스트 응답이 올바른 JSON 객체 형식이 아닙니다."
-        }
-        val obj = JSONObject(rawJson)
-            val modeRaw = obj.optString("sourceMode", existing.sourceMode).trim().uppercase()
+            val trimmed = AppUpdateParser.stripJsonLeadingBom(rawJson)
+            require(trimmed.startsWith("{")) {
+                "매니페스트 응답이 올바른 JSON 객체 형식이 아닙니다."
+            }
+            val obj = JSONObject(trimmed)
+            val modeRaw = AppUpdateParser.optNonNullString(obj, "sourceMode")
+                .ifBlank { existing.sourceMode }
+                .uppercase()
             val mode = if (modeRaw == SOURCE_CUSTOM_MANIFEST) SOURCE_CUSTOM_MANIFEST else SOURCE_GITHUB_RELEASES
 
-            val repo = if (obj.has("githubRepo") && obj.optString("githubRepo").isNotBlank()) {
-                sanitizeGithubRepo(obj.optString("githubRepo"))
+            val repoRaw = AppUpdateParser.optNonNullString(obj, "githubRepo")
+            val repo = if (repoRaw.isNotBlank()) {
+                sanitizeGithubRepo(repoRaw)
             } else {
                 existing.githubRepo
             }
 
-            val customUrlRaw = obj.optString("customManifestUrl", existing.customManifestUrl).trim()
+            val customUrlRaw = AppUpdateParser.optNonNullString(obj, "customManifestUrl")
+                .ifBlank { if (obj.has("customManifestUrl")) "" else existing.customManifestUrl }
             val customUrl = if (customUrlRaw.isEmpty()) {
                 if (mode == SOURCE_CUSTOM_MANIFEST) {
                     throw IllegalArgumentException("커스텀 매니페스트 URL을 입력해 주세요.")
@@ -197,6 +203,16 @@ object AppUpdateParser {
         "github-releases.githubusercontent.com"
     )
 
+    fun stripJsonLeadingBom(raw: String?): String {
+        return (raw ?: "").trimStart { it == '\uFEFF' || it.isWhitespace() }
+    }
+
+    fun optNonNullString(obj: JSONObject, key: String): String {
+        if (!obj.has(key) || obj.isNull(key)) return ""
+        val raw = obj.optString(key, "").trim()
+        return if (raw.equals("null", ignoreCase = true)) "" else raw
+    }
+
     fun normalizeVersionName(raw: String?): String {
         val trimmed = (raw ?: "").trim()
         return trimmed.removePrefix("v").removePrefix("V").trim()
@@ -313,19 +329,19 @@ object AppUpdateParser {
         allowLoopbackHttp: Boolean = false,
         sourceLabel: String = "커스텀 매니페스트"
     ): AppUpdateManifest {
-        val trimmed = rawJson.trimStart()
+        val trimmed = stripJsonLeadingBom(rawJson)
         require(trimmed.startsWith("{")) {
             "매니페스트 응답이 올바른 JSON 객체 형식이 아닙니다."
         }
-        val obj = JSONObject(rawJson)
+        val obj = JSONObject(trimmed)
         val versionCode = obj.optInt("versionCode", obj.optInt("buildNumber", 0))
-        val versionNameRaw = obj.optString("versionName", obj.optString("version", ""))
+        val versionNameRaw = optNonNullString(obj, "versionName").ifBlank { optNonNullString(obj, "version") }
         val versionName = normalizeVersionName(versionNameRaw)
         require(versionName.isNotEmpty() || versionCode > 0) {
             "매니페스트에 versionName 또는 versionCode가 없습니다."
         }
-        val rawApkUrl = obj.optString("apkUrl", "").ifBlank {
-            obj.optString("downloadUrl", "").ifBlank { obj.optString("url", "") }
+        val rawApkUrl = optNonNullString(obj, "apkUrl").ifBlank {
+            optNonNullString(obj, "downloadUrl").ifBlank { optNonNullString(obj, "url") }
         }
         val validApkUrl = resolveAndValidateUrl(
             rawUrl = rawApkUrl,
@@ -333,10 +349,12 @@ object AppUpdateParser {
             sourceMode = sourceMode,
             allowLoopbackHttp = allowLoopbackHttp
         )
-        val sha256 = normalizeSha256Hex(obj.optString("sha256", obj.optString("checksum", "")))
+        val sha256 = normalizeSha256Hex(optNonNullString(obj, "sha256").ifBlank { optNonNullString(obj, "checksum") })
         val size = obj.optLong("fileSizeBytes", obj.optLong("size", 0L)).coerceAtLeast(0L)
-        val notes = obj.optString("releaseNotes", obj.optString("notes", obj.optString("changelog", ""))).trim()
-        val publishedAt = obj.optString("publishedAt", "").trim()
+        val notes = optNonNullString(obj, "releaseNotes").ifBlank {
+            optNonNullString(obj, "notes").ifBlank { optNonNullString(obj, "changelog") }
+        }
+        val publishedAt = optNonNullString(obj, "publishedAt")
         val mandatory = obj.optBoolean("mandatory", false)
         return AppUpdateManifest(
             versionCode = versionCode,
@@ -404,36 +422,40 @@ object AppUpdateParser {
         repoLabel: String = AppUpdateConfig.DEFAULT_GITHUB_REPO,
         allowLoopbackHttp: Boolean = false
     ): AppUpdateManifest {
-        val trimmed = releaseJson.trimStart()
+        val trimmed = stripJsonLeadingBom(releaseJson)
         require(trimmed.startsWith("{")) {
             "릴리스 정보 응답이 올바른 JSON 형식이 아닙니다."
         }
-        val obj = JSONObject(releaseJson)
+        val obj = JSONObject(trimmed)
         if (obj.optBoolean("draft", false)) {
             throw IllegalStateException("아직 초안(draft) 릴리스만 존재합니다.")
         }
-        val tagName = obj.optString("tag_name", obj.optString("name", ""))
-        val releaseNotes = obj.optString("body", "").trim()
-        val publishedAt = obj.optString("published_at", "").trim()
+        val tagName = optNonNullString(obj, "tag_name").ifBlank { optNonNullString(obj, "name") }
+        val releaseNotes = optNonNullString(obj, "body")
+        val publishedAt = optNonNullString(obj, "published_at")
         val assets = obj.optJSONArray("assets") ?: JSONArray()
 
         if (!optionalSidecarManifestJson.isNullOrBlank()) {
-            val parsed = parseManifestJson(
-                rawJson = optionalSidecarManifestJson,
-                manifestBaseUrl = releaseApiUrl,
-                sourceMode = AppUpdateConfig.SOURCE_GITHUB_RELEASES,
-                allowLoopbackHttp = allowLoopbackHttp,
-                sourceLabel = "GitHub Releases ($repoLabel)"
-            )
-            return parsed.copy(
-                releaseNotes = parsed.releaseNotes.ifBlank { releaseNotes },
-                publishedAt = parsed.publishedAt.ifBlank { publishedAt }
-            )
+            val sidecarParsed = runCatching {
+                parseManifestJson(
+                    rawJson = optionalSidecarManifestJson,
+                    manifestBaseUrl = releaseApiUrl,
+                    sourceMode = AppUpdateConfig.SOURCE_GITHUB_RELEASES,
+                    allowLoopbackHttp = allowLoopbackHttp,
+                    sourceLabel = "GitHub Releases ($repoLabel)"
+                )
+            }.getOrNull()
+            if (sidecarParsed != null) {
+                return sidecarParsed.copy(
+                    releaseNotes = sidecarParsed.releaseNotes.ifBlank { releaseNotes },
+                    publishedAt = sidecarParsed.publishedAt.ifBlank { publishedAt }
+                )
+            }
         }
 
         val apkAsset = selectBestApkAsset(assets)
             ?: throw IllegalStateException("릴리스에 APK 파일이 첨부되어 있지 않습니다.")
-        val rawUrl = apkAsset.optString("browser_download_url", "")
+        val rawUrl = optNonNullString(apkAsset, "browser_download_url")
         val apkUrl = resolveAndValidateUrl(
             rawUrl = rawUrl,
             baseUrl = releaseApiUrl,
@@ -441,10 +463,10 @@ object AppUpdateParser {
             allowLoopbackHttp = allowLoopbackHttp
         )
         val versionName = normalizeVersionName(tagName).ifBlank {
-            normalizeVersionName(apkAsset.optString("name", "").substringBefore(".apk"))
+            normalizeVersionName(optNonNullString(apkAsset, "name").substringBefore(".apk"))
         }
         val versionCode = extractVersionCodeFromTag(tagName)
-        val digest = normalizeSha256Hex(apkAsset.optString("digest", ""))
+        val digest = normalizeSha256Hex(optNonNullString(apkAsset, "digest"))
         val size = apkAsset.optLong("size", 0L).coerceAtLeast(0L)
 
         return AppUpdateManifest(
@@ -458,6 +480,34 @@ object AppUpdateParser {
             mandatory = false,
             sourceLabel = "GitHub Releases ($repoLabel)"
         )
+    }
+
+    fun selectBestApkUrlFromHtml(html: String, baseUrl: String, allowLoopbackHttp: Boolean = false): String? {
+        val hrefRegex = Regex("""href\s*=\s*["']([^"']*?\.apk(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
+        var bestUrl: String? = null
+        var bestScore = Int.MIN_VALUE
+        for (match in hrefRegex.findAll(html)) {
+            val rawHref = match.groupValues[1].trim()
+            val candidate = runCatching {
+                resolveAndValidateUrl(
+                    rawUrl = rawHref,
+                    baseUrl = baseUrl,
+                    sourceMode = AppUpdateConfig.SOURCE_GITHUB_RELEASES,
+                    allowLoopbackHttp = allowLoopbackHttp
+                )
+            }.getOrNull() ?: continue
+            val lower = candidate.lowercase()
+            var score = 0
+            if (lower.contains("release")) score += 20
+            if (lower.contains("teco")) score += 10
+            if (lower.contains("debug")) score -= 10
+            if (lower.contains("unsigned")) score -= 20
+            if (score > bestScore) {
+                bestScore = score
+                bestUrl = candidate
+            }
+        }
+        return bestUrl
     }
 }
 
@@ -490,25 +540,39 @@ class AppUpdateHttpClient(
             } else {
                 val repo = AppUpdateConfig.sanitizeGithubRepo(config.githubRepo)
                 val apiBase = ServerEndpointConfig.normalizeAndValidateUrl(config.githubApiBaseUrl, allowLoopbackHttp)
+                val webBase = ServerEndpointConfig.normalizeAndValidateUrl(config.githubWebBaseUrl, allowLoopbackHttp)
                 val releaseUrl = "${apiBase.trimEnd('/')}/repos/$repo/releases/latest"
-                val releaseJson = fetchTextWithHttpsRedirects(releaseUrl, AppUpdateConfig.SOURCE_GITHUB_RELEASES, currentVersionName)
-                val relObj = JSONObject(releaseJson)
-                val assets = relObj.optJSONArray("assets") ?: JSONArray()
-                val sidecarUrl = AppUpdateParser.findManifestAssetUrl(assets, releaseUrl, allowLoopbackHttp)
-                val sidecarJson = if (!sidecarUrl.isNullOrBlank()) {
-                    runCatching {
-                        fetchTextWithHttpsRedirects(sidecarUrl, AppUpdateConfig.SOURCE_GITHUB_RELEASES, currentVersionName)
-                    }.getOrNull()
-                } else {
-                    null
+                try {
+                    val releaseJson = fetchTextWithHttpsRedirects(releaseUrl, AppUpdateConfig.SOURCE_GITHUB_RELEASES, currentVersionName)
+                    val relObj = JSONObject(AppUpdateParser.stripJsonLeadingBom(releaseJson))
+                    val assets = relObj.optJSONArray("assets") ?: JSONArray()
+                    val sidecarUrl = AppUpdateParser.findManifestAssetUrl(assets, releaseUrl, allowLoopbackHttp)
+                    val sidecarJson = if (!sidecarUrl.isNullOrBlank()) {
+                        runCatching {
+                            fetchTextWithHttpsRedirects(sidecarUrl, AppUpdateConfig.SOURCE_GITHUB_RELEASES, currentVersionName)
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    AppUpdateParser.parseGithubReleaseJson(
+                        releaseJson = releaseJson,
+                        releaseApiUrl = releaseUrl,
+                        optionalSidecarManifestJson = sidecarJson,
+                        repoLabel = repo,
+                        allowLoopbackHttp = allowLoopbackHttp
+                    )
+                } catch (primaryErr: Exception) {
+                    val allowWebFallback = config.githubApiBaseUrl == AppUpdateConfig.DEFAULT_GITHUB_API_BASE ||
+                        config.githubWebBaseUrl != AppUpdateConfig.DEFAULT_GITHUB_WEB_BASE
+                    val webFallback = if (allowWebFallback) {
+                        runCatching {
+                            checkGithubWebDirectFallback(repo, webBase, currentVersionName)
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    webFallback ?: throw primaryErr
                 }
-                AppUpdateParser.parseGithubReleaseJson(
-                    releaseJson = releaseJson,
-                    releaseApiUrl = releaseUrl,
-                    optionalSidecarManifestJson = sidecarJson,
-                    repoLabel = repo,
-                    allowLoopbackHttp = allowLoopbackHttp
-                )
             }
 
             val hasUpdate = AppUpdateParser.isRemoteNewer(
@@ -727,6 +791,66 @@ class AppUpdateHttpClient(
                 conn.disconnect()
             }
         }
+    }
+
+    private fun checkGithubWebDirectFallback(
+        repo: String,
+        webBaseUrl: String,
+        currentVersionName: String
+    ): AppUpdateManifest? {
+        val cleanBase = webBaseUrl.trimEnd('/')
+        for (manifestFile in listOf("version.json", "update.json", "manifest.json")) {
+            val directManifestUrl = "$cleanBase/$repo/releases/latest/download/$manifestFile"
+            val manifestBody = runCatching {
+                fetchTextWithHttpsRedirects(
+                    startUrl = directManifestUrl,
+                    sourceMode = AppUpdateConfig.SOURCE_GITHUB_RELEASES,
+                    userAgentVersion = currentVersionName
+                )
+            }.getOrNull() ?: continue
+            val parsed = runCatching {
+                AppUpdateParser.parseManifestJson(
+                    rawJson = manifestBody,
+                    manifestBaseUrl = directManifestUrl,
+                    sourceMode = AppUpdateConfig.SOURCE_GITHUB_RELEASES,
+                    allowLoopbackHttp = allowLoopbackHttp,
+                    sourceLabel = "GitHub Releases ($repo)"
+                )
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+
+        // Last-resort HTML fallback via /releases/latest redirect tag + /releases/expanded_assets/<tag>
+        val latestPageUrl = "$cleanBase/$repo/releases/latest"
+        val conn = openValidatedConnection(latestPageUrl, AppUpdateConfig.SOURCE_GITHUB_RELEASES, currentVersionName, readTimeoutMs = readTimeoutMs)
+        val tagName = try {
+            val code = conn.responseCode
+            val loc = if (code in listOf(301, 302, 303, 307, 308)) conn.getHeaderField("Location").orEmpty() else ""
+            val tagMatch = Regex("""/releases/tag/([^/?#]+)""").find(loc)
+            tagMatch?.groupValues?.getOrNull(1).orEmpty()
+        } finally {
+            conn.disconnect()
+        }
+        if (tagName.isBlank()) return null
+
+        val expandedUrl = "$cleanBase/$repo/releases/expanded_assets/$tagName"
+        val html = runCatching {
+            fetchTextWithHttpsRedirects(expandedUrl, AppUpdateConfig.SOURCE_GITHUB_RELEASES, currentVersionName)
+        }.getOrNull().orEmpty()
+        val apkUrl = AppUpdateParser.selectBestApkUrlFromHtml(html, cleanBase, allowLoopbackHttp) ?: return null
+        val versionName = AppUpdateParser.normalizeVersionName(tagName)
+        val versionCode = AppUpdateParser.extractVersionCodeFromTag(tagName)
+        return AppUpdateManifest(
+            versionCode = versionCode,
+            versionName = versionName,
+            apkUrl = apkUrl,
+            sha256 = "",
+            fileSizeBytes = 0L,
+            releaseNotes = "",
+            publishedAt = "",
+            mandatory = false,
+            sourceLabel = "GitHub Releases ($repo)"
+        )
     }
 
     private fun openValidatedConnection(

@@ -1,8 +1,9 @@
-# TECO (테코) v1.17
+# TECO (테코) v1.18
 
 대구 북구 테니스협회(`dbgta.or.kr`) 모바일 예약·조회·취소 자동화를 위한 **Android 네이티브 + WebView 하이브리드 애플리케이션**입니다.
 
 ### 버전 히스토리
+- **v1.18 (build 19)**: GitHub Releases 기반 자동 업데이트 결함 전수 수정 — 릴리스 `version.json` UTF-8 BOM(`\uFEFF`)·JSON `null` 필드 파싱 오류 수정 및 깨진 sidecar 매니페스트 시 릴리스 APK 에셋 자동 폴백, GitHub API(`api.github.com`) 요청 제한(`403`/`429`)·통신 장애 시 `github.com/<repo>/releases/latest/download/version.json` 및 `/releases/expanded_assets` 무제한 직접 폴백, 앱 시작 자동 확인과 수동 확인 경합 시 결과 유실 방지(`pendingManualUpdateCheck`), 정보 모달(`업데이트 확인 ↗`) 최신 버전 팝업 및 버튼 진행 상태 표시·BOM 없는 `version.json` 배포 파이프라인 복원
 - **v1.17 (build 18)**: 세션 배경 차징(갱신·무결성 진단·동기화) 게이지 색상 농도 및 시인성 강화 — Dark/Light 모드 모두에서 미충전 영역과 명확히 구분되도록 본체 채움(`15~27%`)·매끄러운 선두 페더링(`84%→99.5%`)·하단 `2.5px` 진행 레일(`::after`) 및 대기(`queued`)/성공(`done`)/오류(`error`) 라이트·다크 전용 농도 최적화 적용
 - **v1.16 (build 17)**: 스마트 자동 배정 정원·예외 검증 및 알림 체계 고도화 — 단계별 필요/선택 계정 수 정원 비교 바(`#sd-need-bar`), 부분 배정(`8타임 4계정 필요 vs 3계정 선택` 등)·0계정·초과 계정·수동 선택 충돌·비연속 1시간 배정·최근 이용 필터 공백·실행 직전 재검증 탈락 경고 배너 및 미배정 코트/시간 상세 안내(`#sa-unassigned-wrap`), 무효 토스트(`tecoToast`) 호출을 네이티브 모달 알림(`openDetailNotice`)으로 전면 교체 및 회귀 테스트/CDP/Android 15 검증 완료
 - **v1.15 (build 16)**: 앱 전반 UI 완성도 및 시각 일관성 개선 — 실행 센터 상단 탭(`.rc-tabs`)·리스트(`.rc-list`)·지표 카드 라운드 통일 및 상세 그리드(`.rc-detail-grid`) 홀수 행 빈 칸 제거, `rcView('live')` 잔여 DOM 미정리 결함 수정, `.lf-stop` 명시적 컬러 스타일링, `#tab-tasks`/`#tab-accounts` 헤더 버튼 `--rv-*` 스코프 복원, 세부 설정 `.sl-icon` 모노크롬 SVG 벡터(`tune`/`bolt`/`swap_horiz`/`settings`) 통일 및 실행 로그·스마트 배정 단계 바 라운드 보완

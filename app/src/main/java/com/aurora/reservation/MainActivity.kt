@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
     private val activeBatchCancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val inFlightSendRequests = ConcurrentHashMap.newKeySet<String>()
     private val updateCheckRunning = AtomicBoolean(false)
+    private val pendingManualUpdateCheck = AtomicBoolean(false)
     private val updateDownloadRunning = AtomicBoolean(false)
     private val updateCancelFlag = AtomicBoolean(false)
     @Volatile
@@ -1917,7 +1918,11 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun checkForAppUpdateNative(manual: Boolean) {
+            if (manual) {
+                pendingManualUpdateCheck.set(true)
+            }
             if (!updateCheckRunning.compareAndSet(false, true)) return
+            val initialManual = manual || pendingManualUpdateCheck.getAndSet(false)
             ioExecutor.execute {
                 try {
                     val cfg = updateConfigRepo.load()
@@ -1925,17 +1930,25 @@ class MainActivity : AppCompatActivity() {
                         config = cfg,
                         currentVersionName = BuildConfig.VERSION_NAME,
                         currentVersionCode = BuildConfig.VERSION_CODE,
-                        manual = manual
+                        manual = initialManual
                     )
-                    if (result.success) {
-                        updateConfigRepo.markChecked(result.checkedAtEpochMs)
-                        lastCheckedManifest = result.manifest
+                    val effectiveManual = result.manual || pendingManualUpdateCheck.getAndSet(false)
+                    val finalResult = if (effectiveManual != result.manual) {
+                        val clearedSkip = if (effectiveManual) false else result.isSkippedVersion
+                        result.copy(manual = effectiveManual, isSkippedVersion = clearedSkip)
+                    } else {
+                        result
                     }
-                    evalJs("onAppUpdateCheckResult", result.toJson().toString())
+                    if (finalResult.success) {
+                        updateConfigRepo.markChecked(finalResult.checkedAtEpochMs)
+                        lastCheckedManifest = finalResult.manifest
+                    }
+                    evalJs("onAppUpdateCheckResult", finalResult.toJson().toString())
                 } catch (e: Exception) {
+                    val effectiveManual = initialManual || pendingManualUpdateCheck.getAndSet(false)
                     val fail = AppUpdateCheckResult(
                         success = false,
-                        manual = manual,
+                        manual = effectiveManual,
                         currentVersionName = BuildConfig.VERSION_NAME,
                         currentVersionCode = BuildConfig.VERSION_CODE,
                         errorMessage = e.message ?: "업데이트 확인 실패"

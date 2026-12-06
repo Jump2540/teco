@@ -184,4 +184,81 @@ class AppUpdateManagerTest {
         assertNotNull(chosen)
         assertEquals("teco-v1.3-release.apk", chosen?.optString("name"))
     }
+
+    @Test
+    fun `parses UTF-8 BOM prefixed version json, GitHub release payload, and null JSON fields cleanly`() {
+        val bom = "\uFEFF"
+        val cfg = AppUpdateConfig.normalizeConfig(
+            """$bom{"sourceMode":"GITHUB_RELEASES","githubRepo":"Jump2540/teco","customManifestUrl":null}"""
+        )
+        assertEquals("Jump2540/teco", cfg.githubRepo)
+        assertEquals("", cfg.customManifestUrl)
+
+        val fakeApk = "PK\u0003\u0004BOM_APK".toByteArray()
+        val sha = MessageDigest.getInstance("SHA-256").digest(fakeApk).joinToString("") { "%02x".format(it) }
+        val parsed = AppUpdateParser.parseGithubReleaseJson(
+            releaseJson = """$bom{
+                "tag_name": "v1.18",
+                "assets": [
+                    {"name": "teco-v1.18-release.apk", "browser_download_url": "https://github.com/Jump2540/teco/releases/download/v1.18/teco-v1.18-release.apk", "digest": null, "size": 2135000}
+                ]
+            }""",
+            releaseApiUrl = "https://api.github.com/repos/Jump2540/teco/releases/latest",
+            optionalSidecarManifestJson = """$bom{"versionCode": 19, "versionName": "1.18", "apkUrl": "https://github.com/Jump2540/teco/releases/download/v1.18/teco-v1.18-release.apk", "sha256": "$sha"}""",
+            allowLoopbackHttp = false
+        )
+        assertEquals(19, parsed.versionCode)
+        assertEquals("1.18", parsed.versionName)
+        assertEquals(sha, parsed.sha256)
+
+        // Broken sidecar must fall back to valid .apk asset in release payload (including null digest)
+        val fallbackParsed = AppUpdateParser.parseGithubReleaseJson(
+            releaseJson = """{"tag_name": "v1.18", "assets": [{"name": "teco-v1.18-release.apk", "browser_download_url": "https://github.com/Jump2540/teco/releases/download/v1.18/teco-v1.18-release.apk", "digest": null, "size": 2135000}]}""",
+            releaseApiUrl = "https://api.github.com/repos/Jump2540/teco/releases/latest",
+            optionalSidecarManifestJson = "<html>Not JSON</html>",
+            allowLoopbackHttp = false
+        )
+        assertEquals("1.18", fallbackParsed.versionName)
+        assertEquals("", fallbackParsed.sha256)
+    }
+
+    @Test
+    fun `falls back to direct GitHub web release version json when GitHub API returns 403 rate limit`() {
+        val fakeApkBytes = "PK\u0003\u0004DIRECT_WEB_FALLBACK_APK".toByteArray()
+        val expectedSha = MessageDigest.getInstance("SHA-256")
+            .digest(fakeApkBytes)
+            .joinToString("") { "%02x".format(it) }
+
+        LocalTestHttpServer().use { server ->
+            server.route("/repos/Jump2540/teco/releases/latest") {
+                LocalTestHttpServer.TestResponse(403, body = """{"message":"API rate limit exceeded"}""".toByteArray())
+            }
+            server.route("/Jump2540/teco/releases/latest/download/version.json") {
+                val bomManifest = "\uFEFF" + """{
+                    "versionCode": 19,
+                    "versionName": "1.18",
+                    "apkUrl": "http://127.0.0.1:${server.port}/Jump2540/teco/releases/download/v1.18/teco-v1.18-release.apk",
+                    "sha256": "$expectedSha",
+                    "fileSizeBytes": ${fakeApkBytes.size},
+                    "releaseNotes": "웹 직접 폴백 성공"
+                }"""
+                LocalTestHttpServer.TestResponse(200, body = bomManifest.toByteArray())
+            }
+            server.start()
+
+            val client = AppUpdateHttpClient(allowLoopbackHttp = true)
+            val cfg = AppUpdateConfig(
+                sourceMode = AppUpdateConfig.SOURCE_GITHUB_RELEASES,
+                githubRepo = "Jump2540/teco",
+                githubApiBaseUrl = "http://127.0.0.1:${server.port}",
+                githubWebBaseUrl = "http://127.0.0.1:${server.port}"
+            )
+            val res = client.checkForUpdate(cfg, "1.17", 18, manual = true)
+            assertTrue(res.success)
+            assertTrue(res.hasUpdate)
+            assertEquals(19, res.manifest?.versionCode)
+            assertEquals("1.18", res.manifest?.versionName)
+            assertEquals(expectedSha, res.manifest?.sha256)
+        }
+    }
 }

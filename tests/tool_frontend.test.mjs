@@ -3861,3 +3861,60 @@ test('v1.17 regression: session charging gauge deepens Dark/Light contrast and l
     assert.ok(html.includes('height: 2.5px;'));
     assert.ok(html.includes('color-mix(in srgb, var(--md-primary) 88%, transparent) 95%'));
 });
+
+test('v1.18 regression: GitHub auto-update UI handles About modal latest check, button busy reset, and banner modal opening', () => {
+    const { ctx, elementsById } = loadToolHtmlContext({}, {
+        getAppVersionInfoNative: () => JSON.stringify({
+            versionName: '1.17',
+            versionCode: 18,
+            sourceMode: 'GITHUB_RELEASES',
+            githubRepo: 'Jump2540/teco',
+            autoCheckEnabled: true
+        }),
+        setAppUpdateConfigNative: () => true,
+        checkForAppUpdateNative: () => {}
+    });
+    const $ = id => ctx.document.getElementById(id);
+
+    // Clicking "업데이트 확인 ↗" inside About modal calls checkForAppUpdateManual() with no button arg:
+    // Up-to-date manual check must pop openDetailNotice('최신 버전', ...) rather than flashing a hidden button.
+    ctx.checkForAppUpdateManual();
+    assert.equal($('update-status-note').textContent, '중앙 서버에서 최신 버전을 확인하는 중...');
+    ctx.onAppUpdateCheckResult(JSON.stringify({
+        success: true,
+        hasUpdate: false,
+        manual: true,
+        currentVersionName: '1.17',
+        currentVersionCode: 18
+    }));
+    assert.equal($('detailNoticeTitle').textContent, '최신 버전');
+    assert.match($('detailNoticeText').textContent, /1\.17.*18/);
+
+    // Clicking Settings button disables during check and re-enables cleanly on result
+    const btn = $('btnCheckAppUpdate');
+    btn.textContent = '지금 업데이트 확인';
+    ctx.checkForAppUpdateManual(btn);
+    assert.equal(btn.disabled, true);
+    assert.equal(btn.textContent, '확인 중...');
+    ctx.onAppUpdateCheckResult(JSON.stringify({
+        success: true,
+        hasUpdate: true,
+        manual: true,
+        currentVersionName: '1.17',
+        currentVersionCode: 18,
+        manifest: {
+            versionCode: 19,
+            versionName: '1.18',
+            apkUrl: 'https://github.com/Jump2540/teco/releases/download/v1.18/teco-v1.18-release.apk',
+            sha256: 'a'.repeat(64),
+            fileSizeBytes: 2135000,
+            releaseNotes: 'GitHub 자동 업데이트 수정',
+            sourceLabel: 'GitHub Releases (Jump2540/teco)'
+        }
+    }));
+    assert.equal(btn.disabled, false);
+    assert.equal($('appUpdateBanner').hidden, false);
+    assert.equal($('updateBannerTitle').textContent, 'TECO v1.18 업데이트 출시');
+    assert.equal($('upd-new-ver').textContent, 'v1.18');
+    assert.equal($('upd-new-code').textContent, 'build 19');
+});
