@@ -153,7 +153,7 @@
 
     /* === 3. Motion, Settings & Nav Rail Sync === */
     window.tecoAnimateEnter = function (el, cls = 'te-panel-enter', duration = 260) {
-        if (!el || !window.isTecoMotionActive?.()) return;
+        if (!el || !window.isTecoMotionActive?.() || window.isSyncMotionSuppressed?.()) return;
         const classes = ['te-panel-enter', 'te-step-fwd', 'te-step-back', 'te-drawer-enter', 'te-list-fade', 'sl-enter', 'sl-enter-back', 'te-state-pulse', 'te-tap-pop', 'te-chip-pop'];
         clearTimeout(el._teEnterTid);
         el.classList?.remove(...classes);
@@ -165,7 +165,7 @@
     };
 
     window.tecoStaggerList = function (container, selector = ':scope > *') {
-        if (!container || typeof container.querySelectorAll !== 'function' || !window.isTecoMotionActive?.()) return;
+        if (!container || typeof container.querySelectorAll !== 'function' || !window.isTecoMotionActive?.() || window.isSyncMotionSuppressed?.()) return;
         if (window._activeExecutionRun) return;
         const items = Array.from(container.querySelectorAll(selector));
         if (!items.length) return;
@@ -696,7 +696,7 @@
             });
             hubView('sessions');
             signature = '';
-            refreshHub();
+            refreshHub(true);
         };
 
         window.hubView = function (v) {
@@ -717,7 +717,7 @@
 
         window.hubPage = function () {};
 
-        window.refreshHub = function () {
+        window.refreshHub = function (animate = false) {
             rows = getExecutionSessionRows();
             const active = !!isTimerWaiting && !!scheduledTargetTime;
             const processing = !!window._activeExecutionRun || ($('sched-status')?.textContent || '').includes('전송 중');
@@ -766,7 +766,9 @@
             if ($('hub-session-list') && signature !== html) {
                 $('hub-session-list').innerHTML = html;
                 signature = html;
-                window.tecoStaggerList?.($('hub-session-list'), '.hub-session-row');
+                if (animate && !window.isSyncMotionSuppressed?.()) {
+                    window.tecoStaggerList?.($('hub-session-list'), '.hub-session-row');
+                }
             }
             if (view === 'overview') {
                 put('hub-unknown-resv', rows.filter(r => r.history === null).length);
@@ -897,15 +899,17 @@
             if (html !== lastSig || !box.innerHTML) {
                 box.innerHTML = html;
                 lastSig = html;
-                window.tecoStaggerList?.(box, '.sm-row');
-            } else if (force) {
+                if (force === 'animate' && !window.isSyncMotionSuppressed?.()) {
+                    window.tecoStaggerList?.(box, '.sm-row');
+                }
+            } else if (force === 'animate' && !window.isSyncMotionSuppressed?.()) {
                 window.tecoStaggerList?.(box, '.sm-row');
             }
         };
 
-        window.smFilter = function (v) { if ($('sm-filter')) $('sm-filter').value = v; renderRegisteredAccounts(true); };
+        window.smFilter = function (v) { if ($('sm-filter')) $('sm-filter').value = v; renderRegisteredAccounts('animate'); };
         window.smQuery = function () { renderRegisteredAccounts(false); };
-        window.smSort = function () { priority = !priority; renderRegisteredAccounts(true); };
+        window.smSort = function () { priority = !priority; renderRegisteredAccounts('animate'); };
         window.smPage = function () {};
 
         window.smOpen = function (i) {
@@ -1193,14 +1197,15 @@
             const key = view + '|' + courtHTML + '|' + content;
             const wlEl = $('work-list');
             if (wlEl && (key !== sig || (force && !wlEl.innerHTML))) {
+                const animateWork = force === true && !window.isSyncMotionSuppressed?.();
                 const courtBox = $('work-court-box');
                 if (courtBox && courtBox.innerHTML !== courtHTML) {
                     courtBox.innerHTML = courtHTML;
-                    if (force && courtHTML) window.tecoAnimateEnter?.(courtBox, 'te-panel-enter', 240);
+                    if (animateWork && courtHTML) window.tecoAnimateEnter?.(courtBox, 'te-panel-enter', 240);
                 }
-                wlEl.className = 'work-list wl-list ' + (view === 'cards' ? 'work-cardgrid' : view === 'timeline' ? 'work-timeline' : '') + (force ? ' work-enter' : '');
+                wlEl.className = 'work-list wl-list ' + (view === 'cards' ? 'work-cardgrid' : view === 'timeline' ? 'work-timeline' : '') + (animateWork ? ' work-enter' : '');
                 wlEl.innerHTML = content;
-                if (force) {
+                if (animateWork) {
                     window.tecoAnimateEnter?.(wlEl, 'te-panel-enter', 260);
                     window.tecoStaggerList?.(wlEl, '.mg-work-row, .wl-day');
                 }
@@ -1448,7 +1453,9 @@
             if (dateF && mode !== 'accounts') applied.push([dateF, 'date']);
             if (authF !== 'all' && mode === 'accounts') applied.push([$('rx-auth')?.selectedOptions[0]?.textContent || authF, 'auth']);
             if ($('rx-active-filters')) {
-                $('rx-active-filters').innerHTML = applied.map(x => `<button type="button" data-rx-key="${x[1]}" onclick="rxRemove(this.dataset.rxKey)">${escapeHtml(x[0])} ×</button>`).join('');
+                const fHtml = applied.map(x => `<button type="button" data-rx-key="${x[1]}" onclick="rxRemove(this.dataset.rxKey)">${escapeHtml(x[0])} ×</button>`).join('');
+                if (window.setHtmlIfChanged) window.setHtmlIfChanged($('rx-active-filters'), fHtml);
+                else $('rx-active-filters').innerHTML = fHtml;
                 $('rx-active-filters').hidden = !applied.length;
             }
             if ($('rv-list-title')) $('rv-list-title').textContent = mode === 'accounts' ? '세션 조회 상태' : mode === 'resv' ? '확정 일정' : '예약 기록';
@@ -1535,7 +1542,7 @@
                 if (boxEl.dataset?.sig !== out || !boxEl.innerHTML) {
                     boxEl.innerHTML = out;
                     if (boxEl.dataset) boxEl.dataset.sig = out;
-                    if (animate) {
+                    if (animate && !window.isSyncMotionSuppressed?.()) {
                         boxEl.classList.remove('rv-in'); void boxEl.offsetWidth; boxEl.classList.add('rv-in');
                         window.tecoStaggerList?.(boxEl, '.rx-row, .rx-group');
                     }
@@ -1548,7 +1555,11 @@
             rxRender(false);
             if (!skipFetch) refreshCurrentReservation();
         };
-        window.rxMarkUpdated = () => { updated = new Date().toLocaleTimeString('ko-KR', { hour12: false }); window.bumpUiStateVersion?.(); rxRender(true); };
+        window.rxMarkUpdated = (animate = false) => {
+            updated = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+            window.bumpUiStateVersion?.();
+            rxRender(!!animate && !window.isSyncMotionSuppressed?.());
+        };
         window.rxToggle = () => {
             const box = $('rv-filter'); if (!box) return;
             const nextShow = !!box.hidden;
@@ -1629,13 +1640,13 @@
     (function () {
         const $ = id => document.getElementById(id);
         const compactIds = new Set(['workDetailModal', 'smDetailModal', 'hubDetailModal', 'rvDetailModal']);
-        const fullIds = new Set(['modal', 'accountProfileModal', 'serverConfigModal', 'sessionDiagnosticModal', 'statsAnalyticsModal', 'customPluginModal', 'aboutModal', 'reportModal', 'execTimePage', 'execOptionsPage', 'execWorkPage', 'execSessionPage', 'runCenterPage', 'axLogPage', 'rs-page', 'appUpdateModal']);
+        const fullIds = new Set(['modal', 'accountProfileModal', 'serverConfigModal', 'sessionDiagnosticModal', 'statsAnalyticsModal', 'customPluginModal', 'aboutModal', 'execTimePage', 'execOptionsPage', 'execWorkPage', 'execSessionPage', 'runCenterPage', 'axLogPage', 'rs-page', 'appUpdateModal']);
         const closeMap = {
             workDetailModal: 'closeWorkDetail', smDetailModal: 'smClose', hubDetailModal: 'closeHubDetail', rvDetailModal: 'rvClose',
             modal: 'closeModal', accountProfileModal: 'closeAccountProfileModal', serverConfigModal: 'closeServerConfigModal',
             sessionDiagnosticModal: 'closeSessionDiagnosticModal', statsAnalyticsModal: 'closeStatsAnalyticsModal',
             customPluginModal: 'closeCustomPluginModal', aboutModal: 'closeAboutModal', moveModal: 'closeMoveModal',
-            reportModal: 'closeReportModal', runCenterPage: 'closeRunCenter', axLogPage: 'axLogClose', 'rs-page': 'rsClose',
+            runCenterPage: 'closeRunCenter', axLogPage: 'axLogClose', 'rs-page': 'rsClose',
             appUpdateModal: 'closeAppUpdateModal'
         };
         const opened = m => m.classList.contains('open');
@@ -2427,7 +2438,7 @@
                 title = r?.ended ? '예약 실행 결과' : '진행 상황';
                 h = hero(r.mode, c.failed ? (c.done ? '일부 성공' : '실행 실패') : '예약 확정', `전체 ${r.items.length}건 · 소요 ${((r.ended || Date.now()) - r.started) / 1000}초`, [[c.done, '성공'], [c.failed, '실패'], [c.canceled, '중지']]) +
                     `<div class="rc-list">${r.items.map((it, idx) => row(it.status === 'done' ? '✓' : it.status === 'failed' ? '!' : '·', it.name, `${it.date} · ${it.court} · ${it.slot}${it.reason ? ' · ' + it.reason : ''}`, it.status === 'done' ? '성공' : it.status === 'failed' ? '실패' : '진행', `rcItem('${r.id}',${idx})`, it.status === 'done')).join('')}</div>` +
-                    `<div class="rc-actions">${(c.failed > 0 || c.canceled > 0) ? btn('실패·중지 재시도', `rcRetryRunFailed('${r.id}')`, false) : ''}${btn('이미지 리포트 (PNG)', "window._cancelExecOptionsChild?.();closeRunCenter();openReportModal('last')", true)}${btn('예약 내역', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('resv')")}${btn('실행 로그', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('logs')")}${btn('닫기', 'closeRunCenter()')}</div>`;
+                    `<div class="rc-actions">${(c.failed > 0 || c.canceled > 0) ? btn('실패·중지 재시도', `rcRetryRunFailed('${r.id}')`, true) : ''}${btn('예약 내역', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('resv')")}${btn('실행 로그', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('logs')")}${btn('닫기', 'closeRunCenter()')}</div>`;
             } else if (view === 'check') {
                 h = hero('실행 전 검토', bad.length ? `점검 필요 ${bad.length}건` : (arr.length ? '실행 준비 완료' : '실행 대상 없음'), '세션 인증, DBGTA 운영시간(07~18), 4코트 오전 제한을 점검합니다.', [[arr.length, '실행 대상'], [arr.length - bad.length, '준비 정상'], [bad.length, '점검 필요']]) +
                     `<div class="rc-list">${arr.map((it, n) => row(it.reason ? '!' : '✓', it.name, `${it.date} · ${it.court} · ${it.session}`, it.reason ? '점검' : '정상', `rcItem('check',${n})`, !it.reason)).join('')}</div>` +
@@ -2448,10 +2459,11 @@
                 $('rc-content').innerHTML = h;
                 sig = h;
                 if (rcStageMotion) {
-                    window.tecoAnimateEnter?.($('rc-content'), rcStageMotion, 250);
+                    const stageMotion = rcStageMotion;
                     rcStageMotion = '';
+                    window.tecoAnimateEnter?.($('rc-content'), stageMotion, 250);
+                    window.tecoStaggerList?.($('rc-content'), '.rc-row');
                 }
-                window.tecoStaggerList?.($('rc-content'), '.rc-row');
             }
             lfUpdate();
         }
@@ -2872,7 +2884,8 @@
             document.querySelectorAll('#execWorkPage [data-tx-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.txView === viewScope)));
             document.querySelectorAll('#execWorkPage [data-tx-lock]').forEach(b => { if (b.id !== 'tx2-undo') b.disabled = isExecutionBusy(); });
             if ($('tx2-presets')) {
-                $('tx2-presets').innerHTML = presets.map((p, pi) => `<div style="display:flex;gap:6px;margin-top:6px;align-items:center;"><button type="button" class="tx-secondary" style="flex:1;justify-content:flex-start" onclick="txLoadPreset(${pi})">${escapeHtml(p.name)} (${p.keys?.length || 0}건)</button><button type="button" class="tx-secondary" onclick="txDeletePreset(${pi})" aria-label="프리셋 삭제">×</button></div>`).join('') || '<div style="font-size:11px;color:var(--md-on-surface-variant);margin-top:6px;">저장된 프리셋 없음</div>';
+                const pHtml = presets.map((p, pi) => `<div style="display:flex;gap:6px;margin-top:6px;align-items:center;"><button type="button" class="tx-secondary" style="flex:1;justify-content:flex-start" onclick="txLoadPreset(${pi})">${escapeHtml(p.name)} (${p.keys?.length || 0}건)</button><button type="button" class="tx-secondary" onclick="txDeletePreset(${pi})" aria-label="프리셋 삭제">×</button></div>`).join('') || '<div style="font-size:11px;color:var(--md-on-surface-variant);margin-top:6px;">저장된 프리셋 없음</div>';
+                window.setHtmlIfChanged ? window.setHtmlIfChanged($('tx2-presets'), pHtml) : ($('tx2-presets').innerHTML = pHtml);
             }
             const groups = new Map();
             visible.forEach(r => {
@@ -3518,8 +3531,9 @@
                 if (warns.length) { wBox.hidden = false; wBox.textContent = warns.map(w => w.text).join(' / '); wBox.className = 'tw-rule-box ' + (warns.some(w => w.level === 'error') ? 'err' : 'warn'); }
                 else wBox.hidden = true;
             }
-            if ($('sa-courts')) $('sa-courts').innerHTML = courts.map((c, i) => `<button type="button" class="${cs.has(c) ? 'on' : ''}" aria-pressed="${cs.has(c)}" onclick="saCourt(${i})">${c}</button>`).join('');
-            if ($('sa-times')) $('sa-times').innerHTML = times.map((t, i) => `<button type="button" class="${ts.has(t) ? 'on' : ''}" aria-pressed="${ts.has(t)}" onclick="saTime(${i})">${timeLbl(t)}</button>`).join('');
+            const setHtml = window.setHtmlIfChanged || ((e, s) => { if (e) e.innerHTML = s; });
+            setHtml($('sa-courts'), courts.map((c, i) => `<button type="button" class="${cs.has(c) ? 'on' : ''}" aria-pressed="${cs.has(c)}" onclick="saCourt(${i})">${c}</button>`).join(''));
+            setHtml($('sa-times'), times.map((t, i) => `<button type="button" class="${ts.has(t) ? 'on' : ''}" aria-pressed="${ts.has(t)}" onclick="saTime(${i})">${timeLbl(t)}</button>`).join(''));
             if ($('sa-timecount')) $('sa-timecount').textContent = ts.size + '개 선택';
             if ($('sa-slotcount')) $('sa-slotcount').textContent = (cs.size * ts.size) + '개';
             root.querySelectorAll('[data-sa-policy]').forEach(b => b.classList.toggle('on', +b.dataset.saPolicy === policy));
@@ -3552,11 +3566,12 @@
                 const idHint = x.a.userId ? ` (${x.a.userId})` : '';
                 return `<button type="button" class="sd-session ${on ? 'sd-selected' : ''}" aria-pressed="${on}" data-sa-role="${isMan ? 'manual' : 'auto'}" data-sa-key="${esc(x.key)}" data-sa-idx="${i}"><span class="sd-tick">${on ? '✓' : ''}</span><span class="sd-session-copy"><b>${esc((x.a.name || x.a.userId || '이름 없음') + idHint)}</b><small>${esc(subTxt)}</small></span><span class="sd-tag">${isMan ? '직접' : '추천'}</span></button>`;
             };
-            $('sa-accounts').innerHTML = good.map((x, i) => mkRow(x, i, false)).join('') || '<div class="sa-empty">추천 조건에 맞는 세션이 없습니다.</div>';
+            const setHtml = window.setHtmlIfChanged || ((e, s) => { if (e) e.innerHTML = s; });
+            setHtml($('sa-accounts'), good.map((x, i) => mkRow(x, i, false)).join('') || '<div class="sa-empty">추천 조건에 맞는 세션이 없습니다.</div>');
             const q = ($('sd-search')?.value || '').trim().toLowerCase();
-            $('sd-manual').innerHTML = direct.map((x, i) => ({ x, i })).filter(({ x }) => !q || ((x.a.name || '') + ' ' + (x.a.userId || '')).toLowerCase().includes(q)).map(({ x, i }) => mkRow(x, i, true)).join('') || '<div class="sa-empty">대상 없음</div>';
+            setHtml($('sd-manual'), direct.map((x, i) => ({ x, i })).filter(({ x }) => !q || ((x.a.name || '') + ' ' + (x.a.userId || '')).toLowerCase().includes(q)).map(({ x, i }) => mkRow(x, i, true)).join('') || '<div class="sa-empty">대상 없음</div>');
             if ($('sd-direct') && good.length === 0 && direct.length > 0) $('sd-direct').open = true;
-            $('sa-excluded').innerHTML = bad.map(x => `<div class="sa-row"><div><b>${esc(x.a.name || '이름 없음')}</b><small>${esc(x.hard)}</small></div><span>제외</span></div>`).join('') || '<div class="sa-empty">없음</div>';
+            setHtml($('sa-excluded'), bad.map(x => `<div class="sa-row"><div><b>${esc(x.a.name || '이름 없음')}</b><small>${esc(x.hard)}</small></div><span>제외</span></div>`).join('') || '<div class="sa-empty">없음</div>');
             if ($('sd-auto-first')) $('sd-auto-first').classList.toggle('selected', !manualFirst);
             if ($('sd-manual-first')) $('sd-manual-first').classList.toggle('selected', !!manualFirst);
             root.querySelectorAll('[data-sa-days]').forEach(b => b.classList.toggle('on', +b.dataset.saDays === days));
@@ -3574,14 +3589,15 @@
                     (dupCnt ? ` · ⚠ 동일 날짜 기존 작업 중복 ${dupCnt}건` : '');
             }
             const canSwap = p.entries.length > 1;
-            $('sa-plan').innerHTML = p.jobs.map((j, i) => {
+            const setHtml = window.setHtmlIfChanged || ((e, s) => { if (e) e.innerHTML = s; });
+            setHtml($('sa-plan'), p.jobs.map((j, i) => {
                 const subTag = j.manual ? '직접 지정' : (j.meta?.ago === Infinity ? '미예약 최우선' : `${j.meta?.ago}일 전 이용`);
                 const uidHint = j.a.userId ? ` (${j.a.userId})` : '';
                 const warnTxt = j.sameDateConflict ? ' · ⚠ 동일일 중복' : '';
                 const swapBtn = canSwap ? `<button type="button" class="sa-swap-btn" onclick="saSwapSlot(${i})">변경</button>` : '';
                 return `<div class="sa-row"><span>${String(i + 1).padStart(2, '0')}</span><div><b>${esc(j.court)} · ${esc(j.time1)}${j.time2 && j.time2 !== '선택안함' ? ' / ' + esc(j.time2) : ''}</b><small>${esc((j.a.name || '') + uidHint)} · ${esc(subTag)}${esc(warnTxt)}</small></div>${swapBtn}</div>`;
-            }).join('') || '<div class="sa-empty">배정 가능한 작업이 없습니다.</div>';
-            $('sa-left').innerHTML = p.excluded.map(x => `<div class="sa-row"><div><b>${esc(x.c)} · ${esc(x.t)}</b><small>${esc(x.why)}</small></div></div>`).join('') || '<div class="sa-empty">제외된 시간대 없음</div>';
+            }).join('') || '<div class="sa-empty">배정 가능한 작업이 없습니다.</div>');
+            setHtml($('sa-left'), p.excluded.map(x => `<div class="sa-row"><div><b>${esc(x.c)} · ${esc(x.t)}</b><small>${esc(x.why)}</small></div></div>`).join('') || '<div class="sa-empty">제외된 시간대 없음</div>');
         }
         if (!root.dataset.saDelegatedBound) {
             root.dataset.saDelegatedBound = '1';
@@ -3887,21 +3903,24 @@
         }
         const prevIdx = ALL_APP_TABS.indexOf(prevId);
         const nextIdx = ALL_APP_TABS.indexOf(id);
-        ALL_APP_TABS.forEach(t => {
-            const tabEl = document.getElementById('tab-' + t);
-            const navEl = document.getElementById('nav-' + t);
-            if (tabEl) tabEl.classList.remove('active');
-            if (navEl) navEl.classList.remove('active');
-        });
         const targetTab = document.getElementById('tab-' + id);
         const targetNav = document.getElementById('nav-' + id);
-        if (targetTab) {
-            if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
-                targetTab.style?.setProperty?.('--motion-direction', nextIdx < prevIdx ? '-16px' : '16px');
+        const sameActiveTab = !!(prevActive && prevId === id && targetTab && targetTab.classList.contains('active'));
+        if (!sameActiveTab) {
+            ALL_APP_TABS.forEach(t => {
+                const tabEl = document.getElementById('tab-' + t);
+                const navEl = document.getElementById('nav-' + t);
+                if (tabEl) tabEl.classList.remove('active');
+                if (navEl) navEl.classList.remove('active');
+            });
+            if (targetTab) {
+                if (prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx) {
+                    targetTab.style?.setProperty?.('--motion-direction', nextIdx < prevIdx ? '-16px' : '16px');
+                }
+                targetTab.classList.add('active');
             }
-            targetTab.classList.add('active');
+            if (targetNav) targetNav.classList.add('active');
         }
-        if (targetNav) targetNav.classList.add('active');
         const fabEl = document.getElementById('fab');
         if (fabEl) fabEl.classList.toggle('vis', id === 'tasks');
 
@@ -4003,7 +4022,6 @@
         const modals = [
             { id: 'appUpdateModal', closeFn: closeAppUpdateModal },
             { id: 'serverConfigModal', closeFn: closeServerConfigModal },
-            { id: 'reportModal', closeFn: closeReportModal },
             { id: 'statsAnalyticsModal', closeFn: closeStatsAnalyticsModal },
             { id: 'sessionDiagnosticModal', closeFn: closeSessionDiagnosticModal },
             { id: 'customPluginModal', closeFn: closeCustomPluginModal },
@@ -4040,8 +4058,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.7',
-            versionCode: 8,
+            versionName: '1.8',
+            versionCode: 9,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

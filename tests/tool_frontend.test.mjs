@@ -137,13 +137,13 @@ function loadToolHtmlContext(initialStorage = {}, bridgeOverrides = {}) {
 
     // Pre-populate essential DOM nodes touched during startup & UI updates
     [
-        'schedReportCard', 'dash-ping-val', 'dash-clock-sync-val', 'dash-conn-badge',
+        'dash-ping-val', 'dash-clock-sync-val', 'dash-conn-badge',
         'dash-server-mode-tag', 'sched-status', 'schedBtn', 'countdown', 'toastContainer',
         'cardsList', 'cardsEmpty', 'registeredAccountsList', 'registeredAccountsEmpty',
         'logConsole', 'logArea', 'logHistoryList', 'resvStatusBox', 'resvAccountChips',
         'targetTime', 'customSchedTargetWrap', 'schedTargetAuto', 'schedTargetCustom',
         'schedRetryGroup', 'multiAgentLiveCard', 'multiAgentLiveGrid', 'agentSwarmSummary',
-        'agentSwarmPhaseBadge', 'btnStopSwarm', 'reportModal', 'smartBookingModal', 'fileImportInput',
+        'agentSwarmPhaseBadge', 'btnStopSwarm', 'smartBookingModal', 'fileImportInput',
         'work-list', 'folio-time-text', 'folio-option-summary', 'dash-conn-badge', 'dash-clock-sync-val'
     ].forEach(getOrCreateEl);
 
@@ -259,7 +259,6 @@ function loadToolHtmlContext(initialStorage = {}, bridgeOverrides = {}) {
         cancelAppUpdateDownloadNative: () => { bridgeCalls.push(['cancelAppUpdateDownloadNative']); return true; },
         installPendingUpdateNative: () => { bridgeCalls.push(['installPendingUpdateNative']); return true; },
         shareFileNative: (...args) => { bridgeCalls.push(['shareFileNative', ...args]); },
-        shareImageNative: (...args) => { bridgeCalls.push(['shareImageNative', ...args]); return true; },
         vibrate: () => {},
         ...bridgeOverrides,
     };
@@ -1262,30 +1261,21 @@ test('Smart Allocator saOpen & buildPlan work cleanly with flat getUniqueBaseAcc
     assert.equal(directDetails.open, true);
 });
 
-test('downloadReportImage verifies saveImageToGallery boolean and falls back to saveFileNative', async () => {
-    let galleryResult = true;
-    const savedFiles = [];
-    const flashed = [];
-    const { ctx } = loadToolHtmlContext({}, {
-        saveImageToGallery: () => galleryResult,
-        saveFileNative: (name, url, mime) => { savedFiles.push({ name, mime }); return true; }
-    });
-    ctx.flashInlineButtonLabel = (btn, msg) => flashed.push(msg);
-
-    await ctx.generateReportCanvas('tasks');
-    for (let i = 0; i < 40 && !ctx.document.getElementById('reportPreviewImg').src; i++) {
-        await new Promise(r => setTimeout(r, 20));
+test('Image report UI and canvas generator are cleanly removed while execution report sync remains intact', () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    const kt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/aurora/reservation/MainActivity.kt'), 'utf8');
+    for (const removed of ['openReportModal', 'generateReportCanvas', 'downloadReportImage', 'shareReportImage', 'reportModal', 'schedReportCard', '이미지 리포트']) {
+        assert.equal(html.includes(removed), false, `tool.html must not contain removed image report token: ${removed}`);
     }
-    assert.ok(ctx.document.getElementById('reportPreviewImg').src.startsWith('data:image/png'));
-
-    ctx.downloadReportImage();
-    assert.equal(savedFiles.length, 0);
-    assert.deepEqual(flashed, ['갤러리 저장 ✓']);
-
-    galleryResult = false;
-    ctx.downloadReportImage();
-    assert.equal(savedFiles.length, 1);
-    assert.deepEqual(flashed, ['갤러리 저장 ✓', '다운로드 완료 ✓']);
+    for (const removedKt of ['saveImageToGallery', 'shareImageNative', 'TecoReports']) {
+        assert.equal(kt.includes(removedKt), false, `MainActivity.kt must not contain removed image report method: ${removedKt}`);
+    }
+    const { ctx, elementsById } = loadToolHtmlContext();
+    assert.equal(ctx.openReportModal, undefined);
+    assert.equal(ctx.generateReportCanvas, undefined);
+    assert.equal(ctx.downloadReportImage, undefined);
+    assert.equal(elementsById.has('reportModal'), false);
+    assert.equal(elementsById.has('schedReportCard'), false);
 });
 
 test('cancelReservation uses confirmModal rather than native confirm() and _execOptionsBack pops subview before closing', async () => {
@@ -2600,10 +2590,10 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.7 (build 8)
+    // 2. Fallback version displays v1.8 (build 9)
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.7');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 8');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.8');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 9');
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
@@ -2902,4 +2892,68 @@ test('Smart Allocation promotes main entry points and fixes priority, cancelled 
     await ctx.executeBatch([cloneTask]);
     assert.equal(cloneTask.accountId, 'acc_clone');
     assert.ok(dispatchedArgs.length >= 1 && dispatchedArgs[0][1] === 'acc_clone', `Expected native dispatch with acc_clone, got: ${JSON.stringify(dispatchedArgs)}`);
+});
+
+test('Sync and batch refresh suppress stagger/opacity flicker, coalesce reservation fetches, and route notifications to Run Center', async () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    // Keyframes must not drop visible lists/tabs down to opacity: 0
+    assert.doesNotMatch(html, /@keyframes\s+teStaggerRow\s*\{\s*from\s*\{\s*opacity:\s*0\b/);
+    assert.doesNotMatch(html, /@keyframes\s+teTabEnter\s*\{\s*from\s*\{\s*opacity:\s*\.05\b/);
+
+    const fetchCalls = [];
+    const { ctx, elementsById } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            { id: 'acc_s1', name: '최민서', userId: 'minseo_s1', hasPassword: true, hasSession: true, sessionStatus: 'VALID' },
+            { id: 'acc_s2', name: '강지훈', userId: 'jihoon_s2', hasPassword: true, hasSession: true, sessionStatus: 'VALID' }
+        ]),
+        aurora_accounts: JSON.stringify([
+            { id: 't_s1', accountId: 'acc_s1', name: '최민서', userId: 'minseo_s1', court: '1코트', date: relDate(6), time1: '09 ~ 10', time2: '선택안함', hasSession: true }
+        ])
+    }, {
+        loginNative: (id) => { ctx.onAutoLoginResult(id, true, 'php••••99', 'uni••••88', ''); },
+        fetchReservationsNative: (...args) => { fetchCalls.push(args[0]); }
+    });
+
+    // Spy tecoStaggerList calls during sync vs explicit user filter/sort
+    let staggerCalls = 0;
+    const origStagger = ctx.window.tecoStaggerList;
+    ctx.window.tecoStaggerList = (...args) => {
+        if (!ctx.window.isSyncMotionSuppressed?.()) staggerCalls++;
+        return origStagger(...args);
+    };
+
+    // Calling renderRegisteredAccounts(true) when HTML is unchanged must NOT stagger/flicker
+    ctx.renderRegisteredAccounts(true);
+    assert.equal(staggerCalls, 0);
+
+    // Explicitly clicking user filter/sort may stagger
+    ctx.smSort();
+    assert.equal(staggerCalls, 1);
+
+    // Reservation sync callback updates list in place without triggering rv-in / stagger flicker
+    staggerCalls = 0;
+    const resvBox = elementsById.get('resvStatusBox');
+    const b64 = Buffer.from(`<html><a href="logout.php">로그아웃</a><table><tr><td>${relDate(6)}</td><td>2코트 09 ~ 10</td></tr></table></html>`, 'utf8').toString('base64');
+    ctx.onReservationFetchResult('acc_s1', true, b64);
+    assert.equal(staggerCalls, 0);
+    assert.equal(resvBox.classList.contains('rv-in'), false);
+    assert.ok(resvBox.innerHTML.includes('09:00'));
+
+    // Batch session refresh must fetch reservations once per account at completion (no duplicate per-login fetch storm)
+    fetchCalls.length = 0;
+    ctx.autoRefreshAllRegisteredAccountSessions();
+    await new Promise(r => setTimeout(r, 550));
+    assert.equal(staggerCalls, 0);
+    assert.equal(fetchCalls.length, 2, `Expected 1 fetch per account at batch completion, got: ${JSON.stringify(fetchCalls)}`);
+
+    // Background completion report routes cleanly to Run Center instead of removed Image Report modal
+    const reportB64 = Buffer.from(JSON.stringify({
+        engine: 'NATIVE',
+        totalTargets: 1,
+        successCount: 1,
+        failCount: 0,
+        items: [{ accountId: 'acc_s1', userId: 'minseo_s1', name: '김민서', court: '1코트', date: relDate(6), time1: '09 ~ 10', status: 'COMPLETED', responseMsg: '예약 성공' }]
+    }), 'utf8').toString('base64');
+    ctx.onBackgroundExecutionCompleted(reportB64);
+    assert.equal(elementsById.get('runCenterPage').classList.contains('open'), true);
 });

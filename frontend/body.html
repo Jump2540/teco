@@ -83,7 +83,7 @@
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.7</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.8</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -218,11 +218,10 @@
             <button type="button" onclick="openSmartBookingModal()"><span class="ax-num">02</span><span><b>스마트 자동 배정</b><small>미예약 계정 우선 균등 배정</small></span><span>›</span></button>
             <button type="button" onclick="openSessionDiagnosticModal()"><span class="ax-num">03</span><span><b>세션 무결성 진단</b><small>Keystore 볼트 및 쿠키 상태 점검</small></span><span>›</span></button>
             <button type="button" onclick="openStatsAnalyticsModal()"><span class="ax-num">04</span><span><b>회전율 통계 분석</b><small>작업·예약 데이터 통계</small></span><span>›</span></button>
-            <button type="button" onclick="openReportModal('last')"><span class="ax-num">05</span><span><b>실행 결과 리포트 (PNG)</b><small>고해상도 결과 이미지 생성·공유</small></span><span>›</span></button>
-            <button type="button" onclick="openRunCenter('history')"><span class="ax-num">06</span><span><b>실행 센터 · 기록</b><small>실서버 검증 결과 및 문제 해결</small></span><span>›</span></button>
-            <button type="button" onclick="switchTab('logs')"><span class="ax-num">07</span><span><b>실행 로그</b><small>이벤트 타임라인 검색 및 관리</small></span><span>›</span></button>
-            <button type="button" onclick="switchTab('plugins')"><span class="ax-num">08</span><span><b>확장 기능</b><small>내장 도구 및 샌드박스 스크립트</small></span><span>›</span></button>
-            <button type="button" onclick="switchTab('settings');settingsView('engine')"><span class="ax-num">09</span><span><b>실행·서버 설정</b><small>멀티 에이전트 스웜 · 시계 동기화</small></span><span>›</span></button>
+            <button type="button" onclick="openRunCenter('history')"><span class="ax-num">05</span><span><b>실행 센터 · 기록</b><small>실서버 검증 결과 및 문제 해결</small></span><span>›</span></button>
+            <button type="button" onclick="switchTab('logs')"><span class="ax-num">06</span><span><b>실행 로그</b><small>이벤트 타임라인 검색 및 관리</small></span><span>›</span></button>
+            <button type="button" onclick="switchTab('plugins')"><span class="ax-num">07</span><span><b>확장 기능</b><small>내장 도구 및 샌드박스 스크립트</small></span><span>›</span></button>
+            <button type="button" onclick="switchTab('settings');settingsView('engine')"><span class="ax-num">08</span><span><b>실행·서버 설정</b><small>멀티 에이전트 스웜 · 시계 동기화</small></span><span>›</span></button>
         </div>
     </div>
 </section>
@@ -432,7 +431,6 @@
             <span id="exec-mode"></span>
             <span id="sched-option-summary"></span>
             <span id="work-preview-meta"></span>
-            <span id="schedReportCard"></span>
             <button id="work-preview-tab"></button>
             <button id="work-session-tab"></button>
             <div id="work-preview"></div>
@@ -646,7 +644,6 @@
     <div id="rv-pager" hidden><button id="rv-prev" onclick="rvPage(-1)"></button><span id="rv-page-label"></span><button id="rv-next" onclick="rvPage(1)"></button></div>
     <div class="rx-footer">
         <span id="rv-source">DBGTA 실서버 조회 연동</span>
-        <button type="button" onclick="openReportModal('live')">이미지 리포트 ›</button>
         <button type="button" id="rv-check-count" onclick="rvMode('accounts')">계정 상태</button>
     </div>
 </section>
@@ -702,7 +699,7 @@
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.5</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.8</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -723,7 +720,6 @@
         <div class="setting-group">
             <div class="setting-caption">시스템 · 도구</div>
             <button type="button" class="setting-link" onclick="openAboutModal()"><span>시스템 아키텍처 &amp; 버전 정보</span><b>›</b></button>
-            <button type="button" class="setting-link" onclick="openReportModal('last')"><span>실행 결과 이미지 리포트 (PNG)</span><b>›</b></button>
             <button type="button" class="setting-link" onclick="switchTab('plugins')"><span>확장 기능</span><b>›</b></button>
             <button type="button" class="setting-link" onclick="openRunCenter('history')"><span>실행 센터 · 기록 및 점검</span><b>›</b></button>
             <button type="button" class="setting-link" onclick="switchTab('logs')"><span>실행 로그</span><b>›</b></button>
@@ -1077,7 +1073,7 @@
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.7 (build 8)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.8 (build 9)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -1163,40 +1159,6 @@
             <button type="button" class="icon-btn" onclick="closeStatsAnalyticsModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
         </div>
         <div class="modal-body" id="statsAnalyticsBody" tabindex="0"></div>
-    </div>
-</div>
-
-<!-- REPORT PNG MODAL -->
-<div class="modal-bg page-full" id="reportModal" onclick="handleReportModalOverlay(event)">
-    <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="실행 결과 리포트" onclick="event.stopPropagation()">
-        <div class="modal-handle"></div>
-        <div class="modal-hdr sheet-header flow-sheet-header">
-            <div class="tw-headcopy">
-                <span class="flow-sheet-kicker">REPORT GENERATOR</span>
-                <h3 class="flow-sheet-title" style="margin:0;">예약 실행 결과 리포트</h3>
-            </div>
-            <button type="button" class="icon-btn" onclick="closeReportModal()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
-        </div>
-        <div class="modal-body">
-            <div style="font-size:11px;color:var(--md-on-surface-variant);margin-bottom:8px;" id="reportModalSubtitle">고해상도 PNG 리포트 생성</div>
-            <div class="ax-segments" style="margin-bottom:12px;">
-                <button type="button" class="report-tab-btn selected" id="btnReportTypeLast" onclick="switchReportType('last')">최근 실행 결과</button>
-                <button type="button" class="report-tab-btn" id="btnReportTypeLive" onclick="switchReportType('live')">실시간 예약 현황</button>
-                <button type="button" class="report-tab-btn" id="btnReportTypeTasks" onclick="switchReportType('tasks')">등록 작업 목록</button>
-            </div>
-            <div id="reportPreviewContainer" style="margin-bottom:12px;position:relative;">
-                <img id="reportPreviewImg" src="" alt="Report Preview"/>
-                <div id="reportGeneratingSpinner" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.72);align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#fff;border-radius:12px;">
-                    <div class="loading-ring" style="width:36px;height:36px;"><div class="loading-ring-spin"></div></div>
-                    <div style="font-size:12px;font-weight:600;">리포트 이미지 생성 중...</div>
-                </div>
-            </div>
-        </div>
-        <div class="flow-footer flow-footer-report">
-            <button type="button" class="btn btn-filled" onclick="downloadReportImage()"><span class="material-symbols-outlined">download</span><span>이미지 저장</span></button>
-            <button type="button" class="btn btn-tonal" onclick="shareReportImage()"><span class="material-symbols-outlined">share</span><span>리포트 공유</span></button>
-            <button type="button" class="btn btn-tonal" id="btnCopyReportSummary" onclick="copyReportTextSummary(this)"><span class="material-symbols-outlined">content_copy</span><span>텍스트 요약 복사</span></button>
-        </div>
     </div>
 </div>
 
@@ -1864,7 +1826,7 @@
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.7</b><span id="upd-cur-code">build 8</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.8</b><span id="upd-cur-code">build 9</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>

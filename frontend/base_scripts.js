@@ -119,6 +119,30 @@
     window.getUiStateVersion = () => _uiStateVersion;
     window.bumpUiStateVersion = bumpUiStateVersion;
 
+    let _tecoSuppressSyncMotion = 0;
+    function withSyncMotionSuppressed(fn) {
+        _tecoSuppressSyncMotion += 1;
+        try {
+            return typeof fn === 'function' ? fn() : undefined;
+        } finally {
+            _tecoSuppressSyncMotion = Math.max(0, _tecoSuppressSyncMotion - 1);
+        }
+    }
+    function setHtmlIfChanged(el, nextHtml) {
+        if (!el) return false;
+        const nextStr = String(nextHtml ?? '');
+        const hasSig = !!(el.dataset && 'sig' in el.dataset);
+        if (hasSig && el.dataset.sig === nextStr && (nextStr === '' || el.innerHTML)) {
+            return false;
+        }
+        el.innerHTML = nextStr;
+        if (el.dataset) el.dataset.sig = nextStr;
+        return true;
+    }
+    window.withSyncMotionSuppressed = withSyncMotionSuppressed;
+    window.setHtmlIfChanged = setHtmlIfChanged;
+    window.isSyncMotionSuppressed = () => _tecoSuppressSyncMotion > 0;
+
     function invalidateNativeVaultStatus(accountId) {
         if (!accountId) {
             for (const k of Object.keys(_nativeVaultStatusCache)) delete _nativeVaultStatusCache[k];
@@ -1673,649 +1697,9 @@
     }
 
     /* =====================================================================
-       HIGH-PRECISION IMAGE REPORT GENERATOR (Canvas 2D Engine)
+       LAST EXECUTION REPORT STATE (RUN CENTER / RESUME SYNC)
        ===================================================================== */
     let lastExecutionReportData = safeReadStorageJson('aurora_last_report_data', null, 'any');
-    let currentReportType = 'last';
-    let currentGeneratedReportBlob = null;
-    let currentGeneratedReportDataUrl = null;
-    let currentReportFilename = '';
-
-
-    function openReportModal(type = 'last') {
-        currentReportType = type;
-        const modal = document.getElementById('reportModal');
-        if (!modal) return;
-        window._safeModalOpen(modal);
-        switchReportType(type);
-    }
-
-    function closeReportModal() {
-        window._safeModalClose(document.getElementById('reportModal'), 240);
-    }
-
-    function handleReportModalOverlay(e) {
-        if (e.target.id === 'reportModal') closeReportModal();
-    }
-
-    function switchReportType(type) {
-        currentReportType = type;
-        const activeBtnId = type === 'last' ? 'btnReportTypeLast' : type === 'live' ? 'btnReportTypeLive' : 'btnReportTypeTasks';
-        ['btnReportTypeLast', 'btnReportTypeLive', 'btnReportTypeTasks'].forEach(id => {
-            const btn = document.getElementById(id);
-            if (btn) {
-                const isAct = id === activeBtnId;
-                btn.classList.toggle('selected', isAct);
-                btn.setAttribute('aria-pressed', String(isAct));
-                btn.style.background = '';
-                btn.style.color = '';
-                btn.style.fontWeight = '';
-            }
-        });
-
-        const subtitleEl = document.getElementById('reportModalSubtitle');
-        if (subtitleEl) {
-            if (type === 'last') subtitleEl.textContent = '최근 실행된 예약 요청 결과 카드';
-            else if (type === 'live') subtitleEl.textContent = '실시간 계정별 예약 현황 종합 카드';
-            else subtitleEl.textContent = '현재 등록된 스케줄 예약 작업 사양서';
-        }
-
-        generateReportCanvas(type);
-    }
-
-    function safeDrawRoundRect(ctx, x, y, w, h, r, fillStyle, strokeStyle, lineWidth = 1) {
-        ctx.save();
-        ctx.beginPath();
-        if (ctx.roundRect) {
-            ctx.roundRect(x, y, w, h, r);
-        } else {
-            let radius = typeof r === 'number' ? r : (Array.isArray(r) ? r[0] : 8);
-            ctx.moveTo(x + radius, y);
-            ctx.lineTo(x + w - radius, y);
-            ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-            ctx.lineTo(x + w, y + h - radius);
-            ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-            ctx.lineTo(x + radius, y + h);
-            ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-            ctx.lineTo(x, y + radius);
-            ctx.quadraticCurveTo(x, y, x + radius, y);
-            ctx.closePath();
-        }
-        if (fillStyle) {
-            ctx.fillStyle = fillStyle;
-            ctx.fill();
-        }
-        if (strokeStyle) {
-            ctx.strokeStyle = strokeStyle;
-            ctx.lineWidth = lineWidth;
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-
-    function truncateText(ctx, text, maxWidth) {
-        if (!text) return '';
-        if (ctx.measureText(text).width <= maxWidth) return text;
-        let t = String(text);
-        while (t.length > 0 && ctx.measureText(t + '…').width > maxWidth) {
-            t = t.slice(0, -1);
-        }
-        return t + '…';
-    }
-
-    async function generateReportCanvas(type = 'last') {
-        const spinner = document.getElementById('reportGeneratingSpinner');
-        const imgEl = document.getElementById('reportPreviewImg');
-        if (spinner) spinner.style.display = 'flex';
-
-        // 1. Wait up to 400ms for web fonts so offline/slow CDN never hangs canvas report
-        try {
-            if (document.fonts && document.fonts.ready) {
-                await Promise.race([
-                    document.fonts.ready,
-                    new Promise(resolve => setTimeout(resolve, 400))
-                ]);
-            }
-        } catch(e) {}
-
-        // 2. Preload logo for crisp rendering on canvas
-        let logoImg = null;
-        try {
-            const img = new Image();
-            img.src = 'icon.png';
-            await new Promise(resolve => {
-                img.onload = () => { logoImg = img; resolve(); };
-                img.onerror = resolve;
-                setTimeout(resolve, 250);
-            });
-        } catch(e) {}
-
-        setTimeout(() => {
-            try {
-                // Collect Items
-                let items = [];
-                let reportTitle = '';
-                let successCount = 0;
-                let failCount = 0;
-                let attemptText = `${retryCount}회 연속`;
-                const now = new Date();
-                let timeStr = `${now.getFullYear()}.${String(now.getMonth()+1).padStart(2,'0')}.${String(now.getDate()).padStart(2,'0')} ${now.toTimeString().split(' ')[0]}`;
-
-                let verifiedSummaryCount = 0;
-                let unconfirmedSummaryCount = 0;
-                if (type === 'last') {
-                    reportTitle = '실서버 검증 예약 결과 보고서';
-                    if (lastExecutionReportData && lastExecutionReportData.items && lastExecutionReportData.items.length > 0) {
-                        items = lastExecutionReportData.items;
-                        timeStr = lastExecutionReportData.formattedTime || timeStr;
-                        attemptText = `${lastExecutionReportData.retryCount || retryCount}회 적응형`;
-                        verifiedSummaryCount = (Number(lastExecutionReportData.confirmedCount) || 0) + (Number(lastExecutionReportData.recoveredCount) || 0);
-                        unconfirmedSummaryCount = Number(lastExecutionReportData.unconfirmedCount) || 0;
-                    } else if (accountsData.length > 0) {
-                        items = accountsData.map(a => ({
-                            name: a.name || '미지정',
-                            userId: a.userId || '-',
-                            court: a.court || '2코트',
-                            date: a.date || '-',
-                            time1: a.time1 || '',
-                            time2: a.time2 || '',
-                            folder: a.folder || '기본 그룹',
-                            status: a.lastRun ? 'COMPLETED' : 'PENDING',
-                            responseMsg: a.lastRun ? '전송 완료' : '대기중',
-                            lastRun: a.lastRun || '미실행'
-                        }));
-                    }
-                } else if (type === 'live') {
-                    reportTitle = '실시간 계정 예약 현황 보고서';
-                    const baseAccounts = getResvAccounts();
-                    items = baseAccounts.map((acc, i) => {
-                        const cached = allReservationsCache[i];
-                        const isBooked = hasActiveReservation(acc, i);
-                        const isRecent = !isBooked && cached && Array.isArray(cached) && cached.length > 0;
-                        let status = isBooked ? 'BOOKED' : (isRecent ? 'RECENT' : 'AVAILABLE');
-                        let statusMsg = isBooked ? '현재 코트 예약중' : (isRecent ? '최근 7일 내 이력' : '미예약 (배정 가능)');
-                        let resvDesc = '-';
-                        if (isBooked && Array.isArray(cached)) {
-                            const today = new Date(); today.setHours(0,0,0,0);
-                            const activeR = cached.find(r => r && (r.status === '예약중' || r.status === '예약완료' || !!r.deleteUrl) && (!r.date || new Date(r.date.replace(/\./g, '-')).getTime() >= today.getTime()));
-                            if (activeR) resvDesc = `${activeR.courtStr || activeR.court || ''} ${activeR.date || ''} (${activeR.time || ''})`.trim();
-                        } else if (isRecent && Array.isArray(cached) && cached[0]) {
-                            resvDesc = `최근: ${cached[0].courtStr || cached[0].court || ''} ${cached[0].date || ''}`.trim();
-                        }
-                        return {
-                            name: acc.name,
-                            userId: acc.userId || '-',
-                            court: isBooked ? (resvDesc || '예약 확인됨') : '미예약 상태',
-                            date: isBooked ? '예약 유지' : '배정 추천',
-                            time1: statusMsg,
-                            time2: '',
-                            folder: acc.sessionStatus === 'VALID' ? '세션 정상' : (acc.sessionStatus === 'EXPIRED' ? '세션 만료' : '세션 미확인'),
-                            status: status,
-                            responseMsg: statusMsg,
-                            lastRun: acc.lastRun || '조회 완료'
-                        };
-                    });
-                } else {
-                    // tasks
-                    reportTitle = '스케줄 등록 작업 사양서';
-                    items = accountsData.map(a => ({
-                        name: a.name || '미지정',
-                        userId: a.userId || '-',
-                        court: a.court || '2코트',
-                        date: a.date || '-',
-                        time1: a.time1 || '',
-                        time2: a.time2 || '',
-                        folder: a.folder || '기본 그룹',
-                        status: 'READY',
-                        responseMsg: '스케줄 등록됨',
-                        lastRun: a.lastRun || '대기'
-                    }));
-                }
-
-                if (items.length === 0) {
-                    items = [{
-                        name: '등록된 데이터 없음',
-                        userId: '-',
-                        court: '-',
-                        date: '-',
-                        time1: '작업 또는 계정을 먼저 등록해주세요.',
-                        time2: '',
-                        folder: '알림',
-                        status: 'NONE',
-                        responseMsg: '데이터 없음',
-                        lastRun: '-'
-                    }];
-                }
-
-                // Count stats
-                let pendingCount = 0;
-                items.forEach(it => {
-                    if (it.status === 'COMPLETED' || it.status === 'BOOKED' || it.status === 'AVAILABLE') {
-                        successCount++;
-                    } else if (it.status === 'ERROR' || it.status === 'FAILED') {
-                        failCount++;
-                    } else if (it.status === 'PENDING' || it.status === 'READY') {
-                        pendingCount++;
-                    } else {
-                        successCount++;
-                    }
-                });
-
-                // Canvas Dimensions (Ultra High-Res 1080px width)
-                const canvas = document.createElement('canvas');
-                const W = 1080;
-                const topHeaderH = 430;
-                const rowH = 136;
-                const cardH = 118;
-                const bottomFooterH = 180;
-                const H = Math.max(1200, topHeaderH + (items.length * rowH) + bottomFooterH);
-                canvas.width = W;
-                canvas.height = H;
-                const ctx = canvas.getContext('2d');
-
-                // High-def rendering flags
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.textBaseline = 'top';
-
-                const FONT_KR_TITLE = '800 36px "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Malgun Gothic", sans-serif';
-                const FONT_KR_SUB = '500 16px "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-                const FONT_KR_META = '500 14px "Roboto Mono", "Noto Sans KR", sans-serif';
-                const FONT_KR_NAME = '700 20px "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif';
-                const FONT_KR_SPEC = '600 14px "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif';
-                const FONT_KR_TIME = '500 12.5px "Noto Sans KR", "Roboto Mono", sans-serif';
-                const FONT_MONO = '"Roboto Mono", "SF Mono", Consolas, monospace';
-
-                // 1. Minimalist Monochrome Editorial Charcoal Background
-                const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-                bgGrad.addColorStop(0, '#0a0a0c');
-                bgGrad.addColorStop(0.5, '#101114');
-                bgGrad.addColorStop(1, '#09090b');
-                ctx.fillStyle = bgGrad;
-                ctx.fillRect(0, 0, W, H);
-
-                // 2. Subtle Monochrome Ambient Highlight
-                const radG1 = ctx.createRadialGradient(880, 120, 10, 880, 120, 400);
-                radG1.addColorStop(0, 'rgba(255, 255, 255, 0.045)');
-                radG1.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                ctx.fillStyle = radG1;
-                ctx.fillRect(0, 0, W, H);
-
-                // 3. Crisp Folio Inner Sheet
-                safeDrawRoundRect(ctx, 40, 40, W - 80, H - 80, 24, 'rgba(20, 21, 24, 0.94)', 'rgba(255, 255, 255, 0.14)', 1.5);
-
-                // 4. Header Top Brand Badge & Logo
-                if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
-                    ctx.save();
-                    safeDrawRoundRect(ctx, 74, 68, 44, 44, 12, '#ffffff', null, 0);
-                    ctx.beginPath();
-                    if (ctx.roundRect) ctx.roundRect(74, 68, 44, 44, 12);
-                    else ctx.rect(74, 68, 44, 44);
-                    ctx.clip();
-                    ctx.drawImage(logoImg, 76, 70, 40, 40);
-                    ctx.restore();
-
-                    safeDrawRoundRect(ctx, 128, 72, 316, 36, 18, 'rgba(255, 255, 255, 0.07)', 'rgba(255, 255, 255, 0.18)', 1);
-                    ctx.fillStyle = '#e5e5e2';
-                    ctx.font = '700 13px "Roboto Mono", "Noto Sans KR", sans-serif';
-                    ctx.fillText('TECO AUTOMATION ENGINE', 148, 84);
-                } else {
-                    safeDrawRoundRect(ctx, 74, 72, 316, 36, 18, 'rgba(255, 255, 255, 0.07)', 'rgba(255, 255, 255, 0.18)', 1);
-                    ctx.fillStyle = '#e5e5e2';
-                    ctx.font = '700 13px "Roboto Mono", "Noto Sans KR", sans-serif';
-                    ctx.fillText('TECO AUTOMATION ENGINE', 96, 84);
-                }
-
-                // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.7').trim();
-                safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
-                ctx.fillStyle = '#d4d4d8';
-                ctx.font = '700 13px "Roboto Mono", sans-serif';
-                ctx.fillText(reportVer, 950, 84);
-
-                // 5. Main Title & Subtitle
-                ctx.fillStyle = '#ffffff';
-                ctx.font = FONT_KR_TITLE;
-                ctx.fillText(reportTitle, 74, 136);
-
-                ctx.fillStyle = '#94a3b8';
-                ctx.font = FONT_KR_SUB;
-                ctx.fillText('DBGTA 도봉구 테니스협회 분산 예약 자동화 시스템 · 공식 실행 기록', 74, 182);
-
-                // 6. Metadata Row
-                ctx.fillStyle = '#64748b';
-                ctx.font = FONT_KR_META;
-                const srvHost = (serverConfig && serverConfig.baseUrl ? serverConfig.baseUrl.replace(/^https?:\/\//, '').split('/')[0] : 'dbgta.or.kr');
-                const latTxt = (serverConfig && serverConfig.lastLatencyMs > 0) ? `${serverConfig.lastLatencyMs}ms` : '미측정';
-                const uncVal = (lastExecutionReportData && lastExecutionReportData.clockUncertaintyMs) || serverConfig.clockUncertaintyMs || 500;
-                ctx.fillText(`📅 생성일시: ${timeStr} KST   ·   🌐 ${srvHost} (${latTxt} · 시차정밀 ±${uncVal}ms)`, 74, 214);
-
-                // 7. KPI Metric 4-Grid Cards
-                const cardY = 248;
-                const cardW = 216;
-                const cardGap = 16;
-                const kpiCardH = 96;
-
-                // KPI 1: Total
-                safeDrawRoundRect(ctx, 74, cardY, cardW, kpiCardH, 16, 'rgba(255, 255, 255, 0.03)', 'rgba(255, 255, 255, 0.14)', 1.2);
-                ctx.fillStyle = '#a1a1aa'; ctx.font = '600 12.5px "Noto Sans KR"'; ctx.fillText('총 대상 항목', 92, cardY + 16);
-                ctx.fillStyle = '#f4f4f5'; ctx.font = '800 30px "Roboto Mono"'; ctx.fillText(`${items.length}`, 92, cardY + 44);
-                ctx.fillStyle = '#71717a'; ctx.font = '600 13px "Noto Sans KR"'; ctx.fillText('건', 92 + ctx.measureText(`${items.length}`).width + 4, cardY + 54);
-
-                // KPI 2: Success
-                const kpi2X = 74 + cardW + cardGap;
-                safeDrawRoundRect(ctx, kpi2X, cardY, cardW, kpiCardH, 16, 'rgba(255, 255, 255, 0.03)', 'rgba(16, 185, 129, 0.25)', 1.5);
-                ctx.fillStyle = '#94a3b8'; ctx.font = '600 12.5px "Noto Sans KR"'; ctx.fillText('정상 처리 / 성공', kpi2X + 18, cardY + 16);
-                ctx.fillStyle = '#34d399'; ctx.font = '800 30px "Roboto Mono"'; ctx.fillText(`${successCount}`, kpi2X + 18, cardY + 44);
-                ctx.fillStyle = '#64748b'; ctx.font = '600 13px "Noto Sans KR"'; ctx.fillText('건', kpi2X + 18 + ctx.measureText(`${successCount}`).width + 4, cardY + 54);
-
-                // KPI 3: Fail
-                const kpi3X = kpi2X + cardW + cardGap;
-                safeDrawRoundRect(ctx, kpi3X, cardY, cardW, kpiCardH, 16, 'rgba(255, 255, 255, 0.03)', failCount > 0 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(255, 255, 255, 0.1)', 1.5);
-                ctx.fillStyle = '#94a3b8'; ctx.font = '600 12.5px "Noto Sans KR"'; ctx.fillText('오류 / 실패', kpi3X + 18, cardY + 16);
-                ctx.fillStyle = failCount > 0 ? '#f87171' : '#64748b'; ctx.font = '800 30px "Roboto Mono"'; ctx.fillText(`${failCount}`, kpi3X + 18, cardY + 44);
-                ctx.fillStyle = '#64748b'; ctx.font = '600 13px "Noto Sans KR"'; ctx.fillText('건', kpi3X + 18 + ctx.measureText(`${failCount}`).width + 4, cardY + 54);
-
-                // KPI 4: Pending or Attempts
-                const kpi4X = kpi3X + cardW + cardGap;
-                if (pendingCount > 0 && type === 'last') {
-                    safeDrawRoundRect(ctx, kpi4X, cardY, cardW, kpiCardH, 16, 'rgba(255, 255, 255, 0.03)', 'rgba(245, 158, 11, 0.25)', 1.5);
-                    ctx.fillStyle = '#94a3b8'; ctx.font = '600 12.5px "Noto Sans KR"'; ctx.fillText('미실행 / 대기', kpi4X + 18, cardY + 16);
-                    ctx.fillStyle = '#fbbf24'; ctx.font = '800 30px "Roboto Mono"'; ctx.fillText(`${pendingCount}`, kpi4X + 18, cardY + 44);
-                    ctx.fillStyle = '#64748b'; ctx.font = '600 13px "Noto Sans KR"'; ctx.fillText('건', kpi4X + 18 + ctx.measureText(`${pendingCount}`).width + 4, cardY + 54);
-                } else if (type === 'last') {
-                    const confVal = items.filter(it => it.serverVerified === 'CONFIRMED' || it.serverVerified === 'RECOVERED').length;
-                    safeDrawRoundRect(ctx, kpi4X, cardY, cardW, kpiCardH, 16, 'rgba(255, 255, 255, 0.03)', 'rgba(16, 185, 129, 0.3)', 1.5);
-                    ctx.fillStyle = '#94a3b8'; ctx.font = '600 12.5px "Noto Sans KR"'; ctx.fillText('실서버 확정', kpi4X + 18, cardY + 16);
-                    ctx.fillStyle = confVal > 0 ? '#34d399' : '#fbbf24'; ctx.font = '800 30px "Roboto Mono"'; ctx.fillText(`${confVal}`, kpi4X + 18, cardY + 44);
-                    ctx.fillStyle = '#64748b'; ctx.font = '600 13px "Noto Sans KR"'; ctx.fillText(`/ ${items.length}건`, kpi4X + 18 + ctx.measureText(`${confVal}`).width + 6, cardY + 54);
-                } else {
-                    safeDrawRoundRect(ctx, kpi4X, cardY, cardW, kpiCardH, 16, 'rgba(255, 255, 255, 0.03)', 'rgba(168, 85, 247, 0.25)', 1.5);
-                    ctx.fillStyle = '#94a3b8'; ctx.font = '600 12.5px "Noto Sans KR"'; ctx.fillText('실행 모드', kpi4X + 18, cardY + 16);
-                    ctx.fillStyle = '#c084fc'; ctx.font = '700 20px "Noto Sans KR", "Roboto Mono"'; ctx.fillText(attemptText, kpi4X + 18, cardY + 46);
-                }
-
-                // Section Title: Item List
-                ctx.fillStyle = '#cbd5e1';
-                ctx.font = '700 16px "Noto Sans KR", sans-serif';
-                ctx.fillText('📋 상세 작업 및 계정 실행 내역', 74, 372);
-
-                // 8. Items Cards Rendering
-                let curY = 402;
-                items.forEach((item, idx) => {
-                    const isBookedState = item.status === 'BOOKED';
-                    const isAvailState = item.status === 'AVAILABLE';
-                    const isPendingState = item.status === 'PENDING' || item.status === 'READY';
-                    const isFailedState = item.status === 'FAILED' || item.status === 'ERROR';
-                    const isSuccess = item.status === 'COMPLETED' || isBookedState || isAvailState;
-
-                    // Main Item Container (118px height)
-                    safeDrawRoundRect(ctx, 74, curY, 932, cardH, 16, 'rgba(255, 255, 255, 0.025)', 'rgba(255, 255, 255, 0.07)', 1);
-
-                    // Left Indicator Strip (Warm amber for pending, Emerald for success, Sky for available, Red only for failure)
-                    let stripColor = '#34d399';
-                    if (isBookedState) stripColor = '#10b981';
-                    else if (isAvailState) stripColor = '#38bdf8';
-                    else if (isPendingState) stripColor = '#f59e0b';
-                    else if (isSuccess) stripColor = '#34d399';
-                    else stripColor = '#f87171';
-                    safeDrawRoundRect(ctx, 74, curY, 6, cardH, [16, 0, 0, 16], stripColor, null, 0);
-
-                    // Status Badge (Top-Right)
-                    let badgeText = item.responseMsg || '정상';
-                    let badgeBg = 'rgba(16, 185, 129, 0.15)';
-                    let badgeBorder = 'rgba(16, 185, 129, 0.35)';
-                    let badgeTextColor = '#34d399';
-
-                    if (item.status === 'BOOKED') {
-                        badgeText = '🟢 예약중';
-                        badgeBg = 'rgba(16, 185, 129, 0.2)';
-                        badgeTextColor = '#34d399';
-                    } else if (item.status === 'AVAILABLE') {
-                        badgeText = '🔵 미예약 (추천)';
-                        badgeBg = 'rgba(56, 189, 248, 0.18)';
-                        badgeBorder = 'rgba(56, 189, 248, 0.35)';
-                        badgeTextColor = '#38bdf8';
-                    } else if (item.status === 'RECENT') {
-                        badgeText = '⚪ 7일내 이력';
-                        badgeBg = 'rgba(148, 163, 184, 0.15)';
-                        badgeBorder = 'rgba(148, 163, 184, 0.3)';
-                        badgeTextColor = '#cbd5e1';
-                    } else if (item.status === 'COMPLETED') {
-                        const latInfo = item.latencyMs > 0 ? ` · ${item.latencyMs}ms` : '';
-                        if (item.serverVerified === 'CONFIRMED') {
-                            badgeText = `✓ 실서버 확정${latInfo}`;
-                        } else if (item.serverVerified === 'RECOVERED') {
-                            badgeText = `✓ 실조회 확정${latInfo}`;
-                        } else {
-                            badgeText = `✓ ${truncateText(ctx, item.responseMsg || '전송 응답', 16)}${latInfo}`;
-                        }
-                        badgeBg = 'rgba(16, 185, 129, 0.18)';
-                        badgeBorder = 'rgba(16, 185, 129, 0.35)';
-                        badgeTextColor = '#34d399';
-                    } else if (isPendingState) {
-                        badgeText = '⏳ ' + (item.responseMsg || '대기중 (미실행)');
-                        badgeBg = 'rgba(245, 158, 11, 0.18)';
-                        badgeBorder = 'rgba(245, 158, 11, 0.35)';
-                        badgeTextColor = '#fbbf24';
-                    } else if (isFailedState) {
-                        if (item.serverVerified === 'UNCONFIRMED') {
-                            badgeText = '⚠ 200응답·목록미등재';
-                            badgeBg = 'rgba(245, 158, 11, 0.18)';
-                            badgeBorder = 'rgba(245, 158, 11, 0.45)';
-                            badgeTextColor = '#fbbf24';
-                        } else {
-                            badgeText = '✕ ' + truncateText(ctx, item.responseMsg || '전송 오류', 22);
-                            badgeBg = 'rgba(239, 68, 68, 0.18)';
-                            badgeBorder = 'rgba(239, 68, 68, 0.35)';
-                            badgeTextColor = '#f87171';
-                        }
-                    }
-
-                    ctx.font = '700 13px "Noto Sans KR", sans-serif';
-                    const badgeW = Math.min(230, ctx.measureText(badgeText).width + 24);
-                    const badgeX = 74 + 932 - 16 - badgeW;
-                    safeDrawRoundRect(ctx, badgeX, curY + 14, badgeW, 28, 14, badgeBg, badgeBorder, 1);
-                    ctx.fillStyle = badgeTextColor;
-                    ctx.fillText(badgeText, badgeX + 12, curY + 21);
-
-                    // Row 1: Account Name & ID (guaranteed never overlapping badge!)
-                    const maxTitleW = (badgeX - 16) - 96;
-                    ctx.font = FONT_KR_NAME;
-
-                    if (item.userId && item.userId !== '-') {
-                        ctx.font = '500 12.5px ' + FONT_MONO;
-                        const idTagW = ctx.measureText(`ID: ${item.userId}`).width + 16;
-                        const availNameW = Math.max(120, maxTitleW - idTagW - 12);
-
-                        ctx.font = FONT_KR_NAME;
-                        const nameStr = truncateText(ctx, `${idx + 1}. ${item.name}`, availNameW);
-                        ctx.fillStyle = '#f8fafc';
-                        ctx.fillText(nameStr, 96, curY + 18);
-
-                        const nameW = ctx.measureText(nameStr).width;
-                        const idX = 96 + nameW + 10;
-                        safeDrawRoundRect(ctx, idX, curY + 16, idTagW, 24, 6, 'rgba(255, 255, 255, 0.06)', null, 0);
-                        ctx.fillStyle = '#94a3b8';
-                        ctx.font = '500 12.5px ' + FONT_MONO;
-                        ctx.fillText(`ID: ${item.userId}`, idX + 8, curY + 22);
-                    } else {
-                        const nameStr = truncateText(ctx, `${idx + 1}. ${item.name}`, maxTitleW);
-                        ctx.fillStyle = '#f8fafc';
-                        ctx.fillText(nameStr, 96, curY + 18);
-                    }
-
-                    // Row 2: Court (including fallback), Date, Timeslot, Folder
-                    let specText = '';
-                    if (item.fallbackUsed && item.requestedCourt && item.requestedCourt !== item.court) {
-                        specText += `🎾 ${item.requestedCourt}→${item.court}(대체)   `;
-                    } else if (item.court && item.court !== '-') {
-                        specText += `🎾 ${item.court}   `;
-                    }
-                    if (item.date && item.date !== '-') specText += `📅 ${item.date}   `;
-                    if (item.time1) specText += `⏰ ${item.time1}${item.time2 && item.time2 !== '선택안함' ? ', ' + item.time2 : ''}   `;
-                    if (item.folder) specText += `📁 ${item.folder}`;
-
-                    ctx.fillStyle = '#e4e4e7';
-                    ctx.font = FONT_KR_SPEC;
-                    ctx.fillText(truncateText(ctx, specText, 880), 96, curY + 54);
-
-                    // Row 3: Real server detail, matched booking row, attempt & latency telemetry
-                    ctx.fillStyle = '#94a3b8';
-                    ctx.font = FONT_KR_TIME;
-                    const verTag = item.matchedBooking ? `확정내역[${item.matchedBooking}]` : (item.responseMsg || '대기');
-                    const winTag = item.winningAgent ? `⚡${item.winningAgent}` : '';
-                    const attTag = item.attemptsUsed ? `${item.attemptsUsed}차시도` : '';
-                    const msTag = item.latencyMs > 0 ? `${item.latencyMs}ms` : '';
-                    const extraMeta = [winTag, attTag, msTag, item.lastRun || timeStr].filter(Boolean).join(' · ');
-                    const timeDetail = `⏱️ ${verTag}   |   ${extraMeta}`;
-                    ctx.fillText(truncateText(ctx, timeDetail, 880), 96, curY + 84);
-
-                    curY += rowH;
-                });
-
-                // 9. Footer Divider & Watermark
-                const footerY = H - 95;
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(74, footerY);
-                ctx.lineTo(W - 74, footerY);
-                ctx.stroke();
-
-                ctx.fillStyle = '#a1a1aa';
-                ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.7'}`, 74, footerY + 18);
-
-                const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
-                ctx.fillStyle = '#71717a';
-                ctx.font = '500 11.5px "Roboto Mono", sans-serif';
-                ctx.fillText(`KEYSTORE AES-256-GCM  ·  SHA256: #${hashStr}  ·  VERIFIED LOCAL REPORT`, 74, footerY + 44);
-
-                ctx.fillStyle = '#71717a';
-                ctx.font = '500 12px "Noto Sans KR", sans-serif';
-                const noteText = '테코 앱 내 실시간 검증 공식 기록';
-                ctx.fillText(noteText, W - 74 - ctx.measureText(noteText).width, footerY + 18);
-
-                // Convert to High-Quality PNG Data URL & Blob
-                currentGeneratedReportDataUrl = canvas.toDataURL('image/png');
-                currentReportFilename = `teco_report_${type}_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}.png`;
-
-                canvas.toBlob(blob => {
-                    currentGeneratedReportBlob = blob;
-                    if (imgEl) imgEl.src = currentGeneratedReportDataUrl;
-                    if (spinner) spinner.style.display = 'none';
-                }, 'image/png');
-
-            } catch (err) {
-                console.error('Report Generation Error:', err);
-                if (spinner) spinner.style.display = 'none';
-                showToast('리포트 생성 실패', 'error', err.message || '알 수 없는 오류', 'error');
-            }
-        }, 120);
-    }
-
-    function downloadReportImage() {
-        const dlBtn = '#reportModal button[onclick*="downloadReportImage"]';
-        if (!currentGeneratedReportDataUrl) {
-            window.openDetailNotice?.('리포트 생성 중', '이미지 생성이 완료된 후 다시 시도해 주세요.');
-            return;
-        }
-        const filename = currentReportFilename || `teco_report_${Date.now()}.png`;
-
-        if (window.AndroidBridge && window.AndroidBridge.saveImageToGallery) {
-            let gallerySaved = false;
-            try { gallerySaved = !!window.AndroidBridge.saveImageToGallery(filename, currentGeneratedReportDataUrl); } catch (_) {}
-            if (gallerySaved) {
-                window.flashInlineButtonLabel?.(dlBtn, '갤러리 저장 ✓');
-                return;
-            }
-        }
-
-        if (window.AndroidBridge && window.AndroidBridge.saveFileNative) {
-            let fileSaved = false;
-            try { fileSaved = window.AndroidBridge.saveFileNative(filename, currentGeneratedReportDataUrl, 'image/png') !== false; } catch (_) {}
-            if (fileSaved) {
-                window.flashInlineButtonLabel?.(dlBtn, '다운로드 완료 ✓');
-            } else {
-                window.openDetailNotice?.('이미지 저장 실패', '기기 저장소에 PNG 이미지를 기록하지 못했습니다. 저장 권한을 확인해 주세요.');
-            }
-            return;
-        }
-
-        const link = document.createElement('a');
-        link.href = currentGeneratedReportDataUrl;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.flashInlineButtonLabel?.(dlBtn, '다운로드 완료 ✓');
-    }
-
-    async function shareReportImage() {
-        if (!currentGeneratedReportDataUrl) {
-            showToast('리포트 생성 중', 'schedule', '이미지 생성이 완료된 후 다시 시도하세요.');
-            return;
-        }
-        const filename = currentReportFilename || `teco_report_${Date.now()}.png`;
-
-        if (window.AndroidBridge && window.AndroidBridge.shareImageNative) {
-            window.AndroidBridge.shareImageNative(filename, currentGeneratedReportDataUrl);
-            return;
-        }
-
-        if (navigator.share && currentGeneratedReportBlob) {
-            try {
-                const file = new File([currentGeneratedReportBlob], filename, { type: 'image/png' });
-                await navigator.share({
-                    title: '테코 예약 실행 결과 리포트',
-                    text: '테코 Automation Engine 예약 실행 결과 및 현황 리포트입니다.',
-                    files: [file]
-                });
-                return;
-            } catch (e) {
-                console.log('Web Share aborted or unhandled:', e);
-            }
-        }
-
-        downloadReportImage();
-    }
-
-    function copyReportTextSummary(triggerBtn) {
-        let summary = `📊 [테코 자동 예약 실행 현황 및 결과 리포트]\n`;
-        summary += `· 생성일시: ${new Date().toLocaleString('ko-KR')}\n`;
-        summary += `· 대상 수량: ${accountsData.length}건 (시도 횟수: ${retryCount}회)\n`;
-        summary += `====================================\n`;
-        accountsData.forEach((a, i) => {
-            summary += `${i + 1}. [${a.name}] ${a.court} | ${a.date} | ${a.time1}${a.time2 && a.time2 !== '선택안함' ? ', ' + a.time2 : ''} (최종 실행: ${a.lastRun || '대기'})\n`;
-        });
-        summary += `====================================\n`;
-        summary += `Lead Engineer: 민서 (minseo) · Contributor: 신철우 · TECO Core`;
-
-        const targetBtn = triggerBtn || '#btnCopyReportSummary';
-        const copyFallback = () => {
-            try {
-                const ta = document.createElement('textarea');
-                ta.value = summary;
-                ta.setAttribute('readonly', '');
-                ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-                document.body.appendChild(ta);
-                ta.select();
-                const ok = document.execCommand && document.execCommand('copy');
-                ta.remove();
-                window.flashInlineButtonLabel?.(targetBtn, ok ? '요약 복사 완료 ✓' : '복사 권한 확인');
-            } catch (_) {
-                window.flashInlineButtonLabel?.(targetBtn, '복사 권한 확인');
-            }
-        };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(summary).then(() => {
-                window.flashInlineButtonLabel?.(targetBtn, '요약 복사 완료 ✓');
-            }).catch(copyFallback);
-        } else {
-            copyFallback();
-        }
-    }
 
     /* ====================================
        UNIFIED BACK BUTTON & NAVIGATION LOGIC
@@ -2577,9 +1961,11 @@
         if (!st) return;
         clearTimeout(st.timer);
         window._batchRefreshTracker = null;
-        renderRegisteredAccounts(true);
-        window.txRenderSessions?.();
-        window.syncFolioConsole?.();
+        withSyncMotionSuppressed(() => {
+            renderRegisteredAccounts(false);
+            window.txRenderSessions?.();
+            window.syncFolioConsole?.();
+        });
         appendLog(`[AUTH] 일괄 세션 갱신 완료 — 성공 ${st.ok}건 / 실패 ${st.fail}건`, st.ok > 0 ? 'success' : 'error');
         showToast('일괄 세션 갱신 완료', st.ok > 0 ? 'verified_user' : 'error', `성공 ${st.ok}건 · 실패 ${st.fail}건`, st.ok > 0 ? (st.fail === 0 ? 'success' : 'warn') : 'error');
         if (st.ok > 0 && typeof fetchAllAccountsReservations === 'function') {
@@ -3800,7 +3186,8 @@
     function onAutoLoginResult(accId, success, maskedPhp, maskedUniq, errMsg) {
         const rawId = String(accId || '');
         const tr = window._batchRefreshTracker;
-        if (tr && tr.pending.has(rawId)) {
+        const wasBatchTracked = !!(tr && tr.pending.has(rawId));
+        if (wasBatchTracked) {
             tr.pending.delete(rawId);
             if (success) tr.ok++; else tr.fail++;
             if (tr.pending.size === 0) setTimeout(finalizeBatchSessionRefresh, 120);
@@ -3819,9 +3206,11 @@
                     if (failFound.acc.userId) liveSessionStatusStore[failFound.acc.userId] = 'EXPIRED';
                     safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
                 }
-                renderRegisteredAccounts(true);
-                window.txRenderSessions?.();
-                window.refreshDiagnosticResultsIfOpen?.();
+                withSyncMotionSuppressed(() => {
+                    renderRegisteredAccounts(false);
+                    window.txRenderSessions?.();
+                    window.refreshDiagnosticResultsIfOpen?.();
+                });
             }
             showToast(isAuthRejection ? '자동 로그인 실패' : '로그인 통신 오류', 'error', errStr || '네트워크 또는 서버 상태를 확인해 주세요.', 'error');
             appendLog(`[${isAuthRejection ? 'AUTH' : 'NET'}] 자동 로그인 실패: ${errStr}`, 'error');
@@ -3914,23 +3303,27 @@
 
             saveRegisteredAccounts();
             autoSave();
-            renderRegisteredAccounts(true);
-            renderCards();
-            window.renderWorkBoard?.(true);
-            window.refreshHub?.();
-            window.txRenderSessions?.();
-            window.renderAllReservationsView?.();
-            window.syncFolioConsole?.();
-            bumpUiStateVersion();
-            window.refreshDiagnosticResultsIfOpen?.();
+            withSyncMotionSuppressed(() => {
+                renderRegisteredAccounts(false);
+                renderCards();
+                window.renderWorkBoard?.(false);
+                window.refreshHub?.(false);
+                window.txRenderSessions?.();
+                window.renderAllReservationsView?.();
+                window.syncFolioConsole?.();
+                bumpUiStateVersion();
+                window.refreshDiagnosticResultsIfOpen?.();
+            });
             showToast('세션 갱신 성공!', 'verified_user', `'${targetAcc.name}' 계정 쿠키 자동 갱신 완료`, 'success');
             appendLog(`[AUTH] '${targetAcc.name}' 계정 및 연동 작업 세션이 갱신되었습니다.`, 'success');
 
-            setTimeout(() => {
-                if (window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
-                    window.AndroidBridge.fetchReservationsNative(sKey, '', '');
-                }
-            }, 400);
+            if (!wasBatchTracked) {
+                setTimeout(() => {
+                    if (window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
+                        window.AndroidBridge.fetchReservationsNative(sKey, '', '');
+                    }
+                }, 400);
+            }
         }
     }
 
@@ -4120,7 +3513,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.7',
+            version: 'v1.8',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -4133,7 +3526,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.7',
+            version: 'v1.8',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -4146,7 +3539,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.7',
+            version: 'v1.8',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -4611,7 +4004,7 @@
 
         const healthScore = Math.round((validCount / base.length) * 100);
 
-        body.innerHTML = `
+        const diagHtml = `
         <div class="diag-hero">
             <div class="diag-hero-main">
                 <div>
@@ -4633,6 +4026,7 @@
             </button>
             <button type="button" class="btn btn-filled" onclick="closeSessionDiagnosticModal()">닫기</button>
         </div>`;
+        setHtmlIfChanged(body, diagHtml);
 
         if (!body.dataset.delegatedBound) {
             body.dataset.delegatedBound = '1';
@@ -5418,13 +4812,13 @@
             appendLog(`[NET] '${acc.name}' 예약 조회 통신 오류 (기존 인증 상태 유지)`, 'system');
         }
 
-        populateResvAccountChips(true);
-        renderRegisteredAccounts(true);
-        window.renderDashboard?.();
-        window.refreshHub?.();
-        window.saRefreshIfOpen?.();
-        window.rxMarkUpdated?.();
-        renderAllReservationsView();
+        withSyncMotionSuppressed(() => {
+            window.rxMarkUpdated?.(false);
+            renderRegisteredAccounts(false);
+            window.renderDashboard?.();
+            window.refreshHub?.(false);
+            window.saRefreshIfOpen?.();
+        });
     }
 
     const _pendingCancelMeta = {};
@@ -5480,12 +4874,12 @@
         }
         if (touched) {
             try { localStorage.setItem('aurora_realtime_reservations', JSON.stringify(realtimeReservationsStore)); } catch (_) {}
-            populateResvAccountChips(true);
-            window.renderAllReservationsView?.();
-            window.renderDashboard?.();
-            window.refreshHub?.();
-            window.saRefreshIfOpen?.();
-            window.rxRender?.(true);
+            withSyncMotionSuppressed(() => {
+                window.renderAllReservationsView?.();
+                window.renderDashboard?.();
+                window.refreshHub?.(false);
+                window.saRefreshIfOpen?.();
+            });
         }
         return touched;
     }
@@ -5506,7 +4900,9 @@
             applyOptimisticCancelSync(acc, resvIdx, cancelMeta);
             showToast('예약 취소 완료', 'check_circle', '', 'success');
             appendLog(`[SUCCESS] ${acc ? acc.name : ''} 예약 취소 완료`, 'success');
-            window.rxMarkUpdated?.();
+            withSyncMotionSuppressed(() => {
+                window.rxMarkUpdated?.(false);
+            });
             if (resvIdx >= 0) fetchAccountReservations(resvIdx);
             else if (currentSelectedAccountIndex === -2) fetchAllAccountsReservations();
         } else {
@@ -5517,10 +4913,12 @@
                 if (sKey) liveSessionStatusStore[sKey] = 'EXPIRED';
                 if (acc.userId) liveSessionStatusStore[acc.userId] = 'EXPIRED';
                 localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
-                renderRegisteredAccounts(true);
-                window.txRenderSessions?.();
-                window.refreshHub?.();
-                window.rxRender?.(true);
+                withSyncMotionSuppressed(() => {
+                    renderRegisteredAccounts(false);
+                    window.txRenderSessions?.();
+                    window.refreshHub?.(false);
+                    window.rxRender?.(false);
+                });
             }
             window.openDetailNotice?.('예약 취소 실패', msgStr || '서버에서 취소 요청을 처리하지 못했습니다.');
             appendLog(`[ERROR] ${acc ? acc.name : ''} 예약 취소 실패: ${msgStr}`, 'error');
@@ -5915,8 +5313,6 @@
         logSessionsHistory = [];
         lastExecutionReportData = null;
         window.rcClearHistory?.();
-        const reportCard = document.getElementById('schedReportCard');
-        if (reportCard) reportCard.style.display = 'none';
         if (typeof localStorage.clear === 'function') {
             localStorage.clear();
         } else {
@@ -6399,8 +5795,6 @@
                 if (window.AndroidBridge.clearLastExecutionResultNative) {
                     window.AndroidBridge.clearLastExecutionResultNative();
                 }
-                const reportCard = document.getElementById('schedReportCard');
-                if (reportCard) reportCard.style.display = 'block';
 
                 const succCnt = Number(report.successCount) || 0;
                 const failCnt = Number(report.failCount) || 0;
@@ -6753,9 +6147,6 @@
             window.AndroidBridge.clearLastExecutionResultNative();
         }
 
-        const reportCard = document.getElementById('schedReportCard');
-        if (reportCard) reportCard.style.display = 'block';
-
         const verifiedTotal = confirmedCount + recoveredCount;
         const verNote = verifiedTotal > 0 ? ` (실서버 확정 ${verifiedTotal}건)` : (unconfirmedCount > 0 ? ` (미등재 ${unconfirmedCount}건)` : '');
         appendLog(wasAborted ? `■ 예약 배치 중지 — 성공 ${successCount}건${verNote} / 미완료 ${failCount}건` : `✓ 예약 배치 종료 — 성공 ${successCount}건${verNote} / 실패 ${failCount}건`, successCount > 0 ? 'success' : 'error');
@@ -6774,7 +6165,7 @@
         }
         showToast(
             wasAborted ? '실행 중지됨' : (successCount > 0 ? '예약 처리 완료' : '예약 실패'),
-            wasAborted ? 'stop' : (successCount > 0 ? 'photo_library' : 'error'),
+            wasAborted ? 'stop' : (successCount > 0 ? 'verified_user' : 'error'),
             `성공 ${successCount}건${verNote} · ${wasAborted ? '중지/미완료' : '실패'} ${failCount}건`,
             wasAborted ? 'warn' : (successCount > 0 ? (failCount === 0 ? 'success' : 'warn') : 'error')
         );
@@ -6845,9 +6236,11 @@
         if (authDirty) {
             localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
             saveRegisteredAccounts();
-            renderRegisteredAccounts(true);
-            window.txRenderSessions?.();
-            window.refreshHub?.();
+            withSyncMotionSuppressed(() => {
+                renderRegisteredAccounts(false);
+                window.txRenderSessions?.();
+                window.refreshHub?.(false);
+            });
         }
         if (completedKeys.size > 0 && window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
             completedKeys.forEach(k => {
@@ -6998,8 +6391,6 @@
         }
         lastExecutionReportData = report;
         if (rawJson) localStorage.setItem('aurora_last_report_data', rawJson);
-        const reportCard = document.getElementById('schedReportCard');
-        if (reportCard) reportCard.style.display = 'block';
         applySchedStatusFromReport(report);
         window.rcRecordCompletedReport?.(report, modeLabel || '백그라운드 예약 실행');
         syncPostExecutionAccountStates(report.items);
@@ -7367,13 +6758,12 @@
             }
 
             const { totalCnt, succCnt, failCnt, confCnt, unconfCnt } = applySchedStatusFromReport(report);
-            window.syncFolioConsole?.();
-            bumpUiStateVersion();
-            window.lfUpdate?.();
-            window.syncPermissionStatusUI?.();
-
-            const reportCard = document.getElementById('schedReportCard');
-            if (reportCard) reportCard.style.display = 'block';
+            withSyncMotionSuppressed(() => {
+                window.syncFolioConsole?.();
+                bumpUiStateVersion();
+                window.lfUpdate?.();
+                window.syncPermissionStatusUI?.();
+            });
 
             const verStr = confCnt > 0 ? ` (실서버 확정 ${confCnt}건)` : (unconfCnt > 0 ? ` (미등재 ${unconfCnt}건)` : '');
             if (!alreadyHandled) {
@@ -7392,18 +6782,15 @@
             }
             showToast(
                 succCnt > 0 ? '백그라운드 예약 완료' : '백그라운드 예약 실패',
-                succCnt > 0 ? 'photo_library' : 'error',
+                succCnt > 0 ? 'verified_user' : 'error',
                 `성공 ${succCnt}건${verStr} · 실패 ${failCnt}건`,
                 succCnt > 0 ? (failCnt === 0 ? 'success' : 'warn') : 'error'
             );
 
-            if (typeof openReportModal === 'function') {
-                openReportModal('last');
-            } else {
-                const reportModal = document.getElementById('reportModal');
-                if (reportModal && reportModal.classList.contains('open')) {
-                    generateReportCanvas(currentReportType);
-                }
+            if (typeof window.openLatestResult === 'function') {
+                window.openLatestResult();
+            } else if (typeof window.openRunCenter === 'function') {
+                window.openRunCenter('history');
             }
         } catch (e) {
             console.error('onBackgroundExecutionCompleted error:', e);

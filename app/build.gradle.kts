@@ -44,10 +44,10 @@ android {
         targetSdk = 35
         val propVersionCode = (project.findProperty("tecoVersionCode") as String?)?.toIntOrNull()
             ?: System.getenv("TECO_VERSION_CODE")?.toIntOrNull()
-            ?: 8
+            ?: 9
         val propVersionName = (project.findProperty("tecoVersionName") as String?)?.takeIf { it.isNotBlank() }
             ?: System.getenv("TECO_VERSION_NAME")?.takeIf { it.isNotBlank() }
-            ?: "1.7"
+            ?: "1.8"
         versionCode = propVersionCode
         versionName = propVersionName
         resourceConfigurations += listOf("ko", "en")
