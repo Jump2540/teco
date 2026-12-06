@@ -816,13 +816,14 @@
         let priority = true, detail = null, lastSig = '';
 
         function smAuthState(a) {
+            if (a && (a.vaultDecryptError || a.sessionStatus === 'DECRYPT_ERROR')) return 'DECRYPT_ERROR';
             const accKey = getAccountStableKey(a);
             const s = String(liveSessionStatusStore[accKey] || (a.userId && liveSessionStatusStore[a.userId]) || a.sessionStatus || (hasAccountSession(a) ? 'VALID' : 'UNKNOWN')).toUpperCase();
             if (s === 'EXPIRED') return 'EXPIRED';
             if (s === 'VALID' && hasAccountSession(a)) return 'VALID';
             return hasAccountSession(a) ? 'VALID' : 'UNKNOWN';
         }
-        function smLabel(s) { return s === 'VALID' ? '정상' : s === 'EXPIRED' ? '만료' : '미확인'; }
+        function smLabel(s) { return s === 'VALID' ? '정상' : s === 'EXPIRED' ? '만료' : s === 'DECRYPT_ERROR' ? '복구 필요' : '미확인'; }
         function smTasks(a) {
             return accountsData.filter(t =>
                 (a.id && t.accountId === a.id) || (a.userId && t.userId === a.userId) || (!t.accountId && t.name === a.name)
@@ -849,7 +850,7 @@
                 if (t.userId) taskCountByUid.set(t.userId, (taskCountByUid.get(t.userId) || 0) + 1);
                 if (!t.accountId && t.name) taskCountNoIdByName.set(t.name, (taskCountNoIdByName.get(t.name) || 0) + 1);
             }
-            const statCounts = { VALID: 0, EXPIRED: 0, UNKNOWN: 0 };
+            const statCounts = { VALID: 0, EXPIRED: 0, UNKNOWN: 0, DECRYPT_ERROR: 0 };
             const all = registeredAccounts.map((a, i) => {
                 if (!a.id) a.id = nextUid(`acc${i}`);
                 refreshNativeVaultStatus(a.id, a);
@@ -865,9 +866,9 @@
             const putNum = (id, v) => { const e = $(id); if (e && e.textContent !== String(v)) e.textContent = String(v); };
             putNum('acc-stat-total', all.length);
             putNum('acc-stat-valid', statCounts.VALID);
-            putNum('sm-expired', statCounts.EXPIRED);
+            putNum('sm-expired', statCounts.EXPIRED + statCounts.DECRYPT_ERROR);
             putNum('sm-unknown', statCounts.UNKNOWN);
-            putNum('acc-stat-expired', statCounts.EXPIRED + statCounts.UNKNOWN);
+            putNum('acc-stat-expired', statCounts.EXPIRED + statCounts.UNKNOWN + statCounts.DECRYPT_ERROR);
 
             document.querySelectorAll('#tab-accounts .mg-metrics button').forEach((b, i) => {
                 const pressed = String(['all', 'VALID', 'EXPIRED', 'UNKNOWN'][i] === filterVal);
@@ -875,10 +876,10 @@
             });
 
             const rows = all.filter(x =>
-                (filterVal === 'all' || x.s === filterVal) &&
+                (filterVal === 'all' || x.s === filterVal || (filterVal === 'EXPIRED' && x.s === 'DECRYPT_ERROR')) &&
                 (!q || String((x.a.name || '') + ' ' + (x.a.userId || '')).toLowerCase().includes(q))
             );
-            const order = { EXPIRED: 0, UNKNOWN: 1, VALID: 2 };
+            const order = { DECRYPT_ERROR: 0, EXPIRED: 1, UNKNOWN: 2, VALID: 3 };
             rows.sort((a, b) => priority ? (order[a.s] - order[b.s] || a.i - b.i) : String(a.a.name || '').localeCompare(String(b.a.name || ''), 'ko'));
 
             putNum('sm-count', rows.length + '개');
@@ -924,8 +925,9 @@
                 $('sm-detail-state').textContent = smLabel(s);
                 $('sm-detail-state').className = 'rv-state ' + (s === 'VALID' ? 'active' : '');
             }
-            const phpDesc = a.maskedSession ? `${a.maskedSession} (Keystore)` : hasAccountSession(a) ? 'Keystore 암호화 보관' : '미등록';
+            const phpDesc = s === 'DECRYPT_ERROR' ? (a.vaultDecryptDetail || 'Keystore 복호화 오류') : (a.maskedSession ? `${a.maskedSession} (Keystore)` : hasAccountSession(a) ? 'Keystore 암호화 보관' : '미등록');
             const pwDesc = a.userId && (a.hasPassword || a.userPw) ? '볼트 저장됨 (자동 갱신)' : '미등록';
+            if ($('sm-detail-recover')) $('sm-detail-recover').hidden = s !== 'DECRYPT_ERROR';
             if ($('sm-detail-grid')) {
                 $('sm-detail-grid').innerHTML = [
                     ['인증 상태', smLabel(s)], ['연결 작업', ts.length + '건'],
@@ -972,6 +974,7 @@
             if (i < 0) return;
             smClose();
             if (action === 'resv') inspectAccountReservation(i);
+            else if (action === 'recover') window.recoverAccountVaultSecret?.(registeredAccounts[i]?.id || getAccountStableKey(registeredAccounts[i]));
             else if (action === 'edit') openAccountProfileModal(i);
             else if (action === 'refresh') triggerAccountSessionRefresh(i);
             else if (action === 'export') exportAccounts(i);
@@ -1018,6 +1021,14 @@
         }
 
         function rowState(r) {
+            const execSt = window.TecoTaskStateMachine ? window.TecoTaskStateMachine.normalizeState(r.t.execState) : 'REGISTERED';
+            if (execSt && execSt !== 'REGISTERED') {
+                const meta = window.TecoTaskStateMachine.getMeta(execSt);
+                const kind = (execSt === 'QUEUED' || execSt === 'PREPARING' || execSt === 'VALIDATING' || execSt === 'RUNNING' || execSt === 'VERIFYING_RESULT')
+                    ? 'waiting'
+                    : (execSt === 'SUCCEEDED' ? 'target' : (execSt === 'UNVERIFIED' ? 'warn' : (execSt === 'CANCELLED' ? '' : 'danger')));
+                return [meta.label, kind];
+            }
             if (r.state) return r.state;
             if (!r.target) return ['제외', ''];
             const w = window.txInspect ? window.txInspect(r.t).reason : '';
@@ -1268,25 +1279,37 @@
             if (!r) return;
             detail = i;
             const t = r.t, st = rowState(r);
+            const execMeta = window.TecoTaskStateMachine
+                ? window.TecoTaskStateMachine.getMeta(t.execState || 'REGISTERED')
+                : { label: st[0], canEdit: true, canDelete: true, canVerifyRecover: false };
             put('work-detail-title', t.name || '이름 없는 작업');
             const fbs = window.fbCandidates ? window.fbCandidates(t) : [];
             const fbDesc = fbs.length ? fbs.map((x, k) => `${k + 2}순위 ${x.court} ${x.time1}`).join(' / ') : (t.fallbackPolicy === 'NEAR_TIME_ANY_COURT' ? '인접시간 자동 대체' : t.fallbackPolicy === 'NONE' ? '대체 안 함' : '동일시간 타코트 자동');
             if ($('flow-work-hero')) {
-                $('flow-work-hero').innerHTML = `<small class="flow-hero-state">${escapeHtml(st[0])}</small><small>${escapeHtml((t.date || '날짜 미설정') + ' · ' + (t.court || '코트 미지정'))}</small><strong>${escapeHtml(slotStr(t))}</strong><p>${escapeHtml((r.session?.a.name || '세션 미연결') + ' · ' + (t.folder || '기본 그룹'))}</p>`;
+                $('flow-work-hero').innerHTML = `<small class="flow-hero-state">${escapeHtml(st[0])}</small><small>${escapeHtml((t.date || '날짜 미설정') + ' · ' + (t.court || '코트 미지정'))}</small><strong>${escapeHtml(slotStr(t))}</strong><p>${escapeHtml((r.session?.a.name || '세션 미연결') + ' · ' + (t.folder || '기본 그룹') + (t.execStateReason ? ' · ' + t.execStateReason : ''))}</p>`;
             }
             if ($('work-detail-grid')) {
                 $('work-detail-grid').innerHTML = [
                     ['이용 날짜', t.date || '미설정'], ['코트', t.court || '미지정'],
                     ['첫 번째 시간', t.time1 || '미설정'], ['두 번째 시간', t.time2 || '선택안함'],
                     ['연결 세션', r.session?.a.name || '미연결'], ['폴더', t.folder || '기본 그룹'],
-                    ['실행 준비', st[0]], ['마지막 실행', t.lastRun || '미실행'],
+                    ['작업 상태', `${execMeta.label}${t.execStateReason ? ' (' + t.execStateReason + ')' : ''}`], ['마지막 실행', t.lastRun || '미실행'],
                     ['대체 예약 후보', fbDesc]
                 ].map(x => `<div><span>${escapeHtml(x[0])}</span><b>${escapeHtml(x[1])}</b></div>`).join('');
             }
+            if ($('work-detail-recover')) $('work-detail-recover').hidden = !execMeta.canVerifyRecover;
             const m = $('workDetailModal');
             m.querySelectorAll('.work-detail-actions button').forEach(b => {
                 const act = String(b.getAttribute('onclick') || '');
-                b.disabled = isExecutionBusy() && !act.includes("'reservation'");
+                if (act.includes("'verify_recover'")) {
+                    b.disabled = isExecutionBusy() || !execMeta.canVerifyRecover;
+                } else if (act.includes("'delete'")) {
+                    b.disabled = isExecutionBusy() || !execMeta.canDelete;
+                } else if (act.includes("'reservation'")) {
+                    b.disabled = false;
+                } else {
+                    b.disabled = isExecutionBusy() || !execMeta.canEdit;
+                }
             });
             window._safeModalOpen(m);
         };
@@ -1302,7 +1325,8 @@
             if (isExecutionBusy() && a !== 'reservation') return;
             closeWorkDetail();
             if ($('execWorkPage')?.classList.contains('open') && ['edit', 'duplicate', 'move', 'reservation'].includes(a)) closeExecMore('execWorkPage');
-            if (a === 'edit') openModal(i);
+            if (a === 'verify_recover') window.recoverTaskViaServerVerify?.(i);
+            else if (a === 'edit') openModal(i);
             else if (a === 'duplicate') window.duplicateTask?.(i);
             else if (a === 'move') openMoveModal(i);
             else if (a === 'delete') deleteCard(i);
@@ -2134,25 +2158,30 @@
             const acc = findAnyAccountByIdentifier(t.accountId || t.userId || t.name)?.acc;
             const key = acc ? getAccountStableKey(acc) : getAccountStableKey(t);
             const liveSt = String(liveSessionStatusStore[key] || (acc?.userId && liveSessionStatusStore[acc.userId]) || acc?.sessionStatus || (hasAccountSession(acc || t) ? 'VALID' : 'UNKNOWN')).toUpperCase();
+            const execSt = window.TecoTaskStateMachine ? window.TecoTaskStateMachine.normalizeState(t.execState) : 'REGISTERED';
             const missing = !t.date || !t.court || !t.time1 || t.time1 === '선택안함';
             const dt = parseLocalYmd(t.date);
-            const today = new Date(); today.setHours(0, 0, 0, 0);
-            const past = !!dt && dt < today;
+            const diffDays = typeof diffKstDays === 'function' ? diffKstDays(t.date) : null;
+            const past = diffDays !== null ? diffDays < 0 : (!!dt && dt < new Date());
             const warns = getTaskValidationWarnings(t);
             const errWarn = warns.find(w => w.level === 'error');
             const fbs = window.fbCandidates ? window.fbCandidates(t) : [];
             let reason = '';
-            if (missing) reason = '예약 정보 누락';
+            if (t.vaultDecryptError || acc?.vaultDecryptError || liveSt === 'DECRYPT_ERROR') reason = 'Keystore 복호화 오류 (복구 필요)';
+            else if (execSt === 'UNVERIFIED') reason = '이전 전송 결과 확인 불가 (실서버 확인 필요)';
+            else if (execSt === 'RECOVERY_NEEDED') reason = '중단 복구 필요 (실서버 확인 필요)';
+            else if (missing) reason = '예약 정보 누락';
             else if (!dt) reason = '날짜 형식 오류';
             else if (past) reason = '지난 이용일';
             else if (errWarn) reason = errWarn.text;
-            else if (!hasAccountSession(acc || t) && !(t.userId && (t.hasPassword || t.userPw))) reason = '인증 정보 없음';
-            else if (liveSt === 'EXPIRED') reason = '세션 만료 (재로그인 필요)';
+            else if (!hasAccountSession(acc || t) && !(t.userId && (t.hasPassword || t.userPw || acc?.hasPassword))) reason = '인증 정보 없음';
+            else if (liveSt === 'EXPIRED' && !(t.hasPassword || t.userPw || acc?.hasPassword)) reason = '세션 만료 (재로그인 필요)';
             return {
                 name: t.name || '이름 없는 작업', date: t.date || '미지정', court: t.court || '미지정',
                 slot: [t.time1, t.time2].filter(x => x && x !== '선택안함').join(' / ') || '미지정',
                 folder: t.folder || '기본 그룹', session: acc?.name || t.name || '연결 없음',
                 taskId: t.id || null, sourceIndex: accountsData.findIndex(x => x === t || (t.id && x.id === t.id)),
+                execState: execSt,
                 reason, fallbackCount: fbs.length, status: 'pending', phase: 'prepare', events: [], attempt: 0, totalAttempts: 0
             };
         }
@@ -2233,19 +2262,27 @@
         };
 
         window.rcRecordCompletedReport = function (report, modeLabel) {
-            const items = (Array.isArray(report?.items) ? report.items : []).map(it => ({
-                accountId: it.accountId || '', userId: it.userId || '',
-                name: it.name || it.userId || '작업', date: it.date || '', court: it.court || '',
-                slot: [it.time1, it.time2].filter(x => x && x !== '선택안함').join(' / '),
-                folder: it.folder || '기본 그룹', session: it.name || it.userId || '-',
-                status: it.status === 'COMPLETED' ? 'done' : (report.cancelled ? 'canceled' : 'failed'),
-                phase: it.status === 'COMPLETED' ? 'complete' : 'failed',
-                reason: it.status === 'COMPLETED' ? '' : (it.responseMsg || it.status),
-                attempt: it.attemptsUsed || 1, totalAttempts: it.attemptsUsed || 1,
-                bookingSlots: it.status === 'COMPLETED' ? (it.time2 && it.time2 !== '선택안함' ? 2 : 1) : 0,
-                candidateRank: it.fallbackUsed ? 2 : 1,
-                events: [{ t: Date.now(), text: it.responseMsg || it.status }]
-            }));
+            const items = (Array.isArray(report?.items) ? report.items : []).map(it => {
+                const execSt = window.TecoTaskStateMachine
+                    ? window.TecoTaskStateMachine.resolveReportItemState(it, !!report.cancelled)
+                    : (it.status === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED');
+                const uiSt = execSt === 'SUCCEEDED' ? 'done' : (execSt === 'CANCELLED' ? 'canceled' : 'failed');
+                return {
+                    taskId: it.id || '', accountId: it.accountId || '', userId: it.userId || '',
+                    name: it.name || it.userId || '작업', date: it.date || '', court: it.court || '',
+                    slot: [it.time1, it.time2].filter(x => x && x !== '선택안함').join(' / '),
+                    folder: it.folder || '기본 그룹', session: it.name || it.userId || '-',
+                    status: uiSt,
+                    execState: execSt,
+                    serverVerified: it.serverVerified || '',
+                    phase: uiSt === 'done' ? 'complete' : (uiSt === 'canceled' ? 'stopped' : 'failed'),
+                    reason: uiSt === 'done' ? '' : (it.responseMsg || it.status),
+                    attempt: it.attemptsUsed || 1, totalAttempts: it.attemptsUsed || 1,
+                    bookingSlots: uiSt === 'done' ? (it.time2 && it.time2 !== '선택안함' ? 2 : 1) : 0,
+                    candidateRank: it.fallbackUsed ? 2 : 1,
+                    events: [{ t: Date.now(), text: it.responseMsg || it.status }]
+                };
+            });
             const run = { id: nextUid('run'), started: Date.now() - 500, ended: Date.now(), mode: modeLabel || '실행 기록', items, attempts: report.retryCount || retryCount, phase: 'finished', dispatched: items.length, reservationSimulation: false };
             hist.unshift(run);
             if (hist.length > 20) hist.pop();
@@ -2397,11 +2434,14 @@
             });
             const tVal = $('targetTime')?.value || '';
             if (tVal) {
-                const now = new Date(), p = tVal.split(':').map(Number), dt = new Date(now);
-                dt.setHours(p[0] || 0, p[1] || 0, p[2] || 0, 0);
-                if (dt <= now) dt.setDate(dt.getDate() + 1);
-                const d = isTimerWaiting && scheduledTargetTime ? new Date(scheduledTargetTime) : dt;
-                setTxt('polish-target-day', (d.toDateString() === now.toDateString() ? '오늘' : '내일') + ' · ' + (d.getMonth() + 1) + '.' + d.getDate());
+                const nowMs = Date.now();
+                const calc = typeof computeRawAndAdjustedScheduleTimes === 'function' ? computeRawAndAdjustedScheduleTimes(tVal, nowMs) : null;
+                const tgtMs = isTimerWaiting && scheduledTargetTime ? scheduledTargetTime : (calc ? calc.rawTargetMs : nowMs);
+                const kstNow = typeof getKstNowParts === 'function' ? getKstNowParts(nowMs) : null;
+                const kstTgt = typeof getKstNowParts === 'function' ? getKstNowParts(tgtMs) : null;
+                if (kstNow && kstTgt) {
+                    setTxt('polish-target-day', (kstTgt.ymd === kstNow.ymd ? '오늘' : '내일') + ' · ' + kstTgt.month + '.' + kstTgt.day);
+                }
             } else setTxt('polish-target-day', '시각 미설정');
 
             const selLen = accountsData.filter(t => t.enabled !== false).length;
@@ -2427,17 +2467,23 @@
                 const item = detail.id === 'check' ? arr[detail.i] : (hist.find(r => r.id === detail.id) || latest)?.items[detail.i];
                 if (!item) { detail = null; return rcRender(); }
                 title = '작업 상세';
-                h = hero(detail.id === 'check' ? '사전 점검' : (stageLabels[item.phase] || item.status), item.name, item.reason || '예약 및 검증 정보') +
-                    `<div class="rc-detail-grid">${[['이용 날짜', item.date], ['코트', item.court], ['시간', item.slot], ['세션', item.session], ['폴더', item.folder], ['시도 횟수', item.totalAttempts || item.attempt || 0]].map(x => `<div><small>${esc(x[0])}</small><b>${esc(x[1])}</b></div>`).join('')}</div>` +
+                const itemMeta = window.TecoTaskStateMachine && item.execState ? window.TecoTaskStateMachine.getMeta(item.execState) : null;
+                const itemSrcIdx = item.sourceIndex >= 0 ? item.sourceIndex : accountsData.findIndex(t =>
+                    (item.taskId && t.id === item.taskId) ||
+                    (item.accountId && t.accountId === item.accountId && (!item.date || t.date === item.date))
+                );
+                const canVerifyRecover = !!(itemMeta && itemMeta.canVerifyRecover && itemSrcIdx >= 0);
+                h = hero(detail.id === 'check' ? '사전 점검' : (itemMeta ? itemMeta.label : (stageLabels[item.phase] || item.status)), item.name, item.reason || '예약 및 검증 정보') +
+                    `<div class="rc-detail-grid">${[['이용 날짜', item.date], ['코트', item.court], ['시간', item.slot], ['세션', item.session], ['폴더', item.folder], ['상태', itemMeta ? itemMeta.label : item.status], ['시도 횟수', item.totalAttempts || item.attempt || 0]].map(x => `<div><small>${esc(x[0])}</small><b>${esc(x[1])}</b></div>`).join('')}</div>` +
                     `<div class="rc-section">처리 타임라인</div>${item.events.length ? item.events.map(e => `<div class="rc-event">${esc(e.text)}<small>${esc(fmtTime(e.t))}</small></div>`).join('') : '<div class="rc-empty">기록 없음</div>'}` +
-                    `<div class="rc-actions">${btn('작업 관리', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('tasks')")}${btn('세션 관리', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('accounts')", true)}</div>`;
+                    `<div class="rc-actions">${canVerifyRecover ? btn('실서버 확인 복구', `closeRunCenter();window.recoverTaskViaServerVerify?.(${itemSrcIdx})`, true) : ''}${btn('작업 관리', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('tasks')")}${btn('세션 관리', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('accounts')", !canVerifyRecover)}</div>`;
             } else if (selectedRun) {
                 const r = hist.find(x => x.id === selectedRun) || hist[0];
                 if (unreadResult === r?.id) { unreadResult = null; syncResultCard(); }
                 const c = runCounts(r);
                 title = r?.ended ? '예약 실행 결과' : '진행 상황';
                 h = hero(r.mode, c.failed ? (c.done ? '일부 성공' : '실행 실패') : '예약 확정', `전체 ${r.items.length}건 · 소요 ${((r.ended || Date.now()) - r.started) / 1000}초`, [[c.done, '성공'], [c.failed, '실패'], [c.canceled, '중지']]) +
-                    `<div class="rc-list">${r.items.map((it, idx) => row(it.status === 'done' ? '✓' : it.status === 'failed' ? '!' : '·', it.name, `${it.date} · ${it.court} · ${it.slot}${it.reason ? ' · ' + it.reason : ''}`, it.status === 'done' ? '성공' : it.status === 'failed' ? '실패' : '진행', `rcItem('${r.id}',${idx})`, it.status === 'done')).join('')}</div>` +
+                    `<div class="rc-list">${r.items.map((it, idx) => { const stMeta = window.TecoTaskStateMachine && it.execState ? window.TecoTaskStateMachine.getMeta(it.execState) : null; const stTxt = stMeta ? stMeta.label : (it.status === 'done' ? '성공' : it.status === 'failed' ? '실패' : '진행'); return row(it.status === 'done' ? '✓' : it.status === 'failed' ? '!' : '·', it.name, `${it.date} · ${it.court} · ${it.slot}${it.reason ? ' · ' + it.reason : ''}`, stTxt, `rcItem('${r.id}',${idx})`, it.status === 'done'); }).join('')}</div>` +
                     `<div class="rc-actions">${(c.failed > 0 || c.canceled > 0) ? btn('실패·중지 재시도', `rcRetryRunFailed('${r.id}')`, true) : ''}${btn('예약 내역', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('resv')")}${btn('실행 로그', "window._cancelExecOptionsChild?.();closeRunCenter();switchTab('logs')")}${btn('닫기', 'closeRunCenter()')}</div>`;
             } else if (view === 'check') {
                 h = hero('실행 전 검토', bad.length ? `점검 필요 ${bad.length}건` : (arr.length ? '실행 준비 완료' : '실행 대상 없음'), '세션 인증, DBGTA 운영시간(07~18), 4코트 오전 제한을 점검합니다.', [[arr.length, '실행 대상'], [arr.length - bad.length, '준비 정상'], [bad.length, '점검 필요']]) +
@@ -2485,18 +2531,33 @@
             const retryItems = r.items.filter(it => it.status !== 'done');
             const retryTargets = [];
             const seen = new Set();
+            let skippedUnverified = 0;
             retryItems.forEach(it => {
+                if (it.execState === 'UNVERIFIED' || it.execState === 'RECOVERY_NEEDED') {
+                    skippedUnverified++;
+                    return;
+                }
                 const task = accountsData[it.sourceIndex] || accountsData.find(t =>
+                    (it.taskId && t.id === it.taskId) ||
                     (it.accountId && t.accountId === it.accountId) ||
                     (it.name && t.name === it.name && (!it.date || t.date === it.date))
                 );
+                if (task && (task.execState === 'UNVERIFIED' || task.execState === 'RECOVERY_NEEDED')) {
+                    skippedUnverified++;
+                    return;
+                }
                 if (task && !seen.has(task)) {
                     seen.add(task);
                     retryTargets.push(task);
                 }
             });
             if (!retryTargets.length) {
-                window.openDetailNotice?.('재시도 대상 없음', '삭제되었거나 일치하는 예약 작업을 찾을 수 없습니다.');
+                window.openDetailNotice?.(
+                    skippedUnverified > 0 ? '실서버 확인 먼저 필요' : '재시도 대상 없음',
+                    skippedUnverified > 0
+                        ? '결과 확인 불가 또는 복구 필요 상태 작업은 중복 예약을 막기 위해 먼저 실서버 예약 확인 후 재시도해야 합니다.'
+                        : '삭제되었거나 일치하는 예약 작업을 찾을 수 없습니다.'
+                );
                 return;
             }
             const ok = await showConfirmModal(
@@ -3377,14 +3438,15 @@
 
         function evals() {
             const baseList = getUniqueBaseAccounts();
-            const now = new Date();
-            now.setHours(0, 0, 0, 0);
+            const nowMs = Date.now();
+            const kstTodayMs = typeof parseYmdToKstEpochMs === 'function' ? parseYmdToKstEpochMs(getKstNowParts(nowMs).ymd) : nowMs;
             const items = baseList.map((a, origIdx) => {
                 const key = uid(a);
                 refreshNativeVaultStatus(a.accountId || a.id || key, a);
                 const auth = String(liveSessionStatusStore[key] || (a.userId && liveSessionStatusStore[a.userId]) || a.sessionStatus || (hasAccountSession(a) ? 'VALID' : 'UNKNOWN')).toUpperCase();
                 let hard = '';
                 if (!a.id && !a.accountId && !a.userId && !a.name) hard = '식별 정보 없음';
+                else if (a.vaultDecryptError || auth === 'DECRYPT_ERROR') hard = 'Keystore 복호화 오류';
                 else if (auth === 'EXPIRED') hard = '세션 만료';
                 else if (!hasAccountSession(a) && !(a.userId && (a.hasPassword || a.userPw))) hard = '인증 토큰 없음';
 
@@ -3398,6 +3460,9 @@
                     (uidKey && Array.isArray(realtimeReservationsStore[uidKey])) ||
                     (a.userId && Array.isArray(realtimeReservationsStore[a.userId])) ||
                     (isAccountNameUniqueInList(a.name) && Array.isArray(realtimeReservationsStore[a.name]));
+                const fetchedAt = typeof getAccountReservationFetchedAt === 'function' ? getAccountReservationFetchedAt(a) : 0;
+                const cacheAgeMin = fetchedAt > 0 ? Math.floor((nowMs - fetchedAt) / 60000) : null;
+                const cacheStale = !histLoaded || (fetchedAt > 0 && cacheAgeMin > 30);
                 let nonCancelledCount = 0;
 
                 if (Array.isArray(hist) && hist.length) {
@@ -3406,11 +3471,10 @@
                         if (!r || isReservationCancelled(r)) return;
                         nonCancelledCount++;
                         if (!r.date) return;
-                        const dt = parseLocalYmd(String(r.date).replace(/\./g, '-').trim());
-                        const t = dt ? dt.getTime() : NaN;
-                        if (!isNaN(t) && t > latestTs) latestTs = t;
+                        const rMidMs = typeof parseYmdToKstEpochMs === 'function' ? parseYmdToKstEpochMs(String(r.date).replace(/\./g, '-').trim()) : NaN;
+                        if (rMidMs && !isNaN(rMidMs) && rMidMs > latestTs) latestTs = rMidMs;
                     });
-                    if (latestTs > 0) daysAgo = Math.floor((now.getTime() - latestTs) / 86400000);
+                    if (latestTs > 0) daysAgo = Math.floor((kstTodayMs - latestTs) / 86400000);
                 }
 
                 const reasons = [];
@@ -3430,7 +3494,7 @@
                     if (auth === 'VALID') score += 20;
                     if (isAlready) score -= 500000;
                 }
-                return { a, key, origIdx, auth, histLoaded, hasActive, isAlready, existingTask, hard, reason: hard || reasons.join(' · '), ago: daysAgo, score };
+                return { a, key, origIdx, auth, histLoaded, cacheAgeMin, cacheStale, hasActive, isAlready, existingTask, hard, reason: hard || reasons.join(' · '), ago: daysAgo, score };
             });
 
             items.sort((x, y) => {
@@ -3494,9 +3558,8 @@
         function evalCondState() {
             const dVal = ($('sa-date')?.value || '').trim();
             const dt = dVal ? parseLocalYmd(dVal) : null;
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            const isPastDate = !!(dt && dt < today);
+            const kstDiff = typeof diffKstDays === 'function' ? diffKstDays(dVal) : null;
+            const isPastDate = kstDiff !== null ? kstDiff < 0 : false;
             const dateWarns = getTaskValidationWarnings({ date: dVal, hasSession: true });
             const selCourts = courts.filter(c => cs.has(c));
             const selTimes = times.filter(t => ts.has(t));
@@ -3640,13 +3703,29 @@
             $('sd-direct-count').textContent = manualPickedCount + '개 선택';
             $('sa-excludedcount').textContent = bad.length + '개';
 
+            const staleOldCount = es.filter(x => !x.hard && x.cacheAgeMin !== null && x.cacheAgeMin > 30).length;
+            const unqueriedCount = es.filter(x => !x.hard && !x.histLoaded).length;
+            if ($('sa-freshness-pill')) {
+                const pill = $('sa-freshness-pill');
+                if (staleOldCount > 0) {
+                    pill.hidden = false;
+                    pill.textContent = `⚠ ${staleOldCount}개 계정 실서버 이력이 30분 이상 지났습니다 · 최신 예약 동기화 권장`;
+                } else if (unqueriedCount > 0 && es.some(x => !x.hard)) {
+                    pill.hidden = false;
+                    pill.textContent = `ℹ ${unqueriedCount}개 계정 실서버 예약 미조회 · 상단 갱신으로 최신 이력을 확인하세요`;
+                } else {
+                    pill.hidden = true;
+                }
+            }
+
             const mkRow = (x, i, isMan) => {
                 const on = isMan ? manual.has(x.key) : !deselected.has(x.key);
+                const cacheHint = x.cacheAgeMin !== null && x.cacheAgeMin > 30 ? ` · ${x.cacheAgeMin}분 전 캐시` : '';
                 const subTxt = isMan
-                    ? x.reason
+                    ? x.reason + cacheHint
                     : (x.ago === Infinity
-                        ? (x.histLoaded ? '예약 이력 없음 · 최우선' : '이력 미조회 · 자동 대상')
-                        : `${x.ago}일 전 이용 · ${x.auth === 'VALID' ? '인증 정상' : '확인 필요'}`);
+                        ? (x.histLoaded ? `예약 이력 없음 · 최우선${cacheHint}` : '이력 미조회 · 자동 대상')
+                        : `${x.ago}일 전 이용 · ${x.auth === 'VALID' ? '인증 정상' : '확인 필요'}${cacheHint}`);
                 const idHint = x.a.userId ? ` (${x.a.userId})` : '';
                 return `<button type="button" class="sd-session ${on ? 'sd-selected' : ''}" aria-pressed="${on}" data-sa-role="${isMan ? 'manual' : 'auto'}" data-sa-key="${esc(x.key)}" data-sa-idx="${i}"><span class="sd-tick">${on ? '✓' : ''}</span><span class="sd-session-copy"><b>${esc((x.a.name || x.a.userId || '이름 없음') + idHint)}</b><small>${esc(subTxt)}</small></span><span class="sd-tag">${isMan ? '직접' : '추천'}</span></button>`;
             };
@@ -3935,7 +4014,9 @@
                     fallbackPolicy: 'SAME_TIME_OTHER_COURT',
                     fallbacks: [],
                     folder,
-                    enabled: true
+                    enabled: true,
+                    execState: 'REGISTERED',
+                    execStateReason: ''
                 };
                 if (!(window.AndroidBridge && window.AndroidBridge.saveAccountCredentialsNative)) {
                     if (j.a.userPw) taskObj.userPw = j.a.userPw;
@@ -4234,8 +4315,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.9',
-            versionCode: 10,
+            versionName: '1.10',
+            versionCode: 11,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

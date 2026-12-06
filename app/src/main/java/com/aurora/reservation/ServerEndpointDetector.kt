@@ -42,7 +42,9 @@ class ServerEndpointDetector(
 
     fun detect(rawBaseUrl: String, cookieHeader: String = ""): DetectResult {
         val started = System.currentTimeMillis()
-        val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA).format(Date())
+        val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA).apply {
+            timeZone = KstClock.ZONE
+        }.format(Date())
 
         val normalizedBase = try {
             ServerEndpointConfig.normalizeAndValidateUrl(rawBaseUrl, allowLoopbackHttp)

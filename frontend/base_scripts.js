@@ -23,6 +23,98 @@
         return s;
     }
 
+    const KST_OFFSET_MS = 9 * 3600 * 1000;
+    const DBGTA_OPERATING_SLOTS_CANONICAL = [
+        '07 ~ 08', '08 ~ 09', '09 ~ 10', '10 ~ 11', '11 ~ 12',
+        '12 ~ 13', '13 ~ 14', '14 ~ 15', '15 ~ 16', '16 ~ 17', '17 ~ 18'
+    ];
+    const DBGTA_VALID_COURTS_CANONICAL = ['1코트', '2코트', '3코트', '4코트'];
+
+    function getKstNowParts(epochMs = Date.now()) {
+        const d = new Date(Number(epochMs) + KST_OFFSET_MS);
+        const y = d.getUTCFullYear();
+        const mo = d.getUTCMonth() + 1;
+        const dayNum = d.getUTCDate();
+        const hh = d.getUTCHours();
+        const mm = d.getUTCMinutes();
+        const ss = d.getUTCSeconds();
+        return {
+            year: y,
+            month: mo,
+            day: dayNum,
+            dayOfWeek: d.getUTCDay(),
+            hours: hh,
+            minutes: mm,
+            seconds: ss,
+            ymd: `${y}-${String(mo).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`,
+            hms: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
+        };
+    }
+
+    function formatKstTimestamp(epochMs = Date.now()) {
+        const p = getKstNowParts(epochMs);
+        return `${p.year}.${String(p.month).padStart(2, '0')}.${String(p.day).padStart(2, '0')} ${p.hms}`;
+    }
+
+    function parseYmdToKstEpochMs(dateStr) {
+        const m = String(dateStr || '').trim().match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+        if (!m) return null;
+        const y = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10);
+        const d = parseInt(m[3], 10);
+        if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+        const check = new Date(Date.UTC(y, mo - 1, d));
+        if (check.getUTCFullYear() !== y || (check.getUTCMonth() + 1) !== mo || check.getUTCDate() !== d) return null;
+        return Date.UTC(y, mo - 1, d) - KST_OFFSET_MS;
+    }
+
+    function diffKstDays(targetYmd, refDateOrMs) {
+        const targetMidMs = parseYmdToKstEpochMs(targetYmd);
+        if (targetMidMs === null) return null;
+        let refMidMs;
+        if (refDateOrMs instanceof Date) {
+            const ry = refDateOrMs.getFullYear();
+            const rm = refDateOrMs.getMonth() + 1;
+            const rd = refDateOrMs.getDate();
+            refMidMs = Date.UTC(ry, rm - 1, rd) - KST_OFFSET_MS;
+        } else {
+            const refMs = typeof refDateOrMs === 'number' ? refDateOrMs : Date.now();
+            const kst = getKstNowParts(refMs);
+            refMidMs = parseYmdToKstEpochMs(kst.ymd);
+        }
+        if (refMidMs === null) return null;
+        return Math.round((targetMidMs - refMidMs) / 86400000);
+    }
+
+    function normalizeTimeSlotValue(raw) {
+        const s = String(raw || '').trim();
+        if (!s || s === '선택안함') return s;
+        const rangeMatch = s.match(/(\d{1,2})\s*(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/);
+        if (rangeMatch) {
+            return `${String(parseInt(rangeMatch[1], 10)).padStart(2, '0')} ~ ${String(parseInt(rangeMatch[2], 10)).padStart(2, '0')}`;
+        }
+        const singleMatch = s.match(/^(\d{1,2})(?::00|시)?$/);
+        if (singleMatch) {
+            const h = parseInt(singleMatch[1], 10);
+            if (h >= 0 && h <= 23) {
+                return `${String(h).padStart(2, '0')} ~ ${String(h + 1).padStart(2, '0')}`;
+            }
+        }
+        return s;
+    }
+
+    function normalizeCourtValue(raw) {
+        const s = String(raw || '').trim();
+        const m = s.match(/^([1-4])\s*(?:코트)?$/);
+        return m ? `${m[1]}코트` : s;
+    }
+
+    function normalizeDateYmdString(raw) {
+        const m = String(raw || '').trim().match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+        if (!m) return String(raw || '').trim();
+        return `${m[1]}-${String(parseInt(m[2], 10)).padStart(2, '0')}-${String(parseInt(m[3], 10)).padStart(2, '0')}`;
+    }
+
     function parseLocalYmd(dateStr) {
         if (!dateStr) return null;
         const m = String(dateStr).trim().match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
@@ -32,7 +124,8 @@
         const d = parseInt(m[3], 10);
         const dt = new Date(y, mo, d);
         dt.setHours(0, 0, 0, 0);
-        return isNaN(dt.getTime()) ? null : dt;
+        if (isNaN(dt.getTime()) || dt.getFullYear() !== y || dt.getMonth() !== mo || dt.getDate() !== d) return null;
+        return dt;
     }
 
     let _uidCounter = 0;
@@ -156,6 +249,13 @@
         targetObj.hasPassword = !!st.hasPassword;
         targetObj.hasSession = !!st.hasSession;
         targetObj.maskedSession = st.maskedSession || '';
+        targetObj.vaultDecryptError = !!st.decryptError;
+        targetObj.vaultDecryptDetail = st.errorMessage || '';
+        if (st.decryptError) {
+            targetObj.sessionStatus = 'DECRYPT_ERROR';
+        } else if (targetObj.sessionStatus === 'DECRYPT_ERROR') {
+            targetObj.sessionStatus = targetObj.hasSession ? 'VALID' : 'UNKNOWN';
+        }
     }
 
     function prefetchAllNativeVaultStatuses(accountIds) {
@@ -186,6 +286,279 @@
             } catch (_) {}
         }
     }
+
+    function recoverAccountVaultSecret(accountId) {
+        const cleanId = String(accountId || '').trim();
+        if (!cleanId) return false;
+        let cleared = false;
+        try {
+            if (window.AndroidBridge && window.AndroidBridge.recoverVaultAccountNative) {
+                cleared = !!window.AndroidBridge.recoverVaultAccountNative(cleanId);
+            }
+        } catch (_) {}
+        invalidateNativeVaultStatus(cleanId);
+        registeredAccounts.forEach(r => {
+            if (r && (r.id === cleanId || getAccountStableKey(r) === cleanId)) {
+                r.vaultDecryptError = false;
+                r.vaultDecryptDetail = '';
+                r.hasPassword = false;
+                r.hasSession = false;
+                r.maskedSession = '';
+                r.sessionStatus = 'UNKNOWN';
+                delete r.userPw;
+                delete r.phpsessid;
+                delete r.uniqid;
+            }
+        });
+        accountsData.forEach(t => {
+            if (t && (t.accountId === cleanId || getAccountStableKey(t) === cleanId)) {
+                t.vaultDecryptError = false;
+                t.vaultDecryptDetail = '';
+                t.hasPassword = false;
+                t.hasSession = false;
+                t.maskedSession = '';
+                if (t.execState === 'RECOVERY_NEEDED') {
+                    transitionTaskExecState(t, 'REGISTERED', { reason: '보안 볼트 초기화 — 재로그인 필요' });
+                }
+            }
+        });
+        saveRegisteredAccounts();
+        autoSave();
+        renderRegisteredAccounts(true);
+        renderCards();
+        window.renderWorkBoard?.(true);
+        window.syncFolioConsole?.();
+        appendLog(`[AUTH] '${cleanId}' Keystore 암호화 오류를 초기화했습니다. 재인증/로그인을 진행해 주세요.`, 'system');
+        showToast('보안 볼트 초기화됨', 'lock_reset', '아이디/비밀번호 또는 세션을 다시 등록하세요.', 'warn');
+        return cleared || true;
+    }
+    window.recoverAccountVaultSecret = recoverAccountVaultSecret;
+
+    const TASK_EXEC_STATE_META = Object.freeze({
+        REGISTERED: Object.freeze({ code: 'REGISTERED', label: '등록 완료', tone: 'neutral', active: false, terminal: false, canEdit: true, canDelete: true, canExecute: true, canQueue: true, canVerifyRecover: false }),
+        QUEUED: Object.freeze({ code: 'QUEUED', label: '실행 대기', tone: 'queued', active: true, terminal: false, canEdit: false, canDelete: false, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        PREPARING: Object.freeze({ code: 'PREPARING', label: '준비 중', tone: 'active', active: true, terminal: false, canEdit: false, canDelete: false, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        VALIDATING: Object.freeze({ code: 'VALIDATING', label: '검증 중', tone: 'active', active: true, terminal: false, canEdit: false, canDelete: false, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        RUNNING: Object.freeze({ code: 'RUNNING', label: '실행 중', tone: 'active', active: true, terminal: false, canEdit: false, canDelete: false, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        VERIFYING_RESULT: Object.freeze({ code: 'VERIFYING_RESULT', label: '결과 확인 중', tone: 'active', active: true, terminal: false, canEdit: false, canDelete: false, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        SUCCEEDED: Object.freeze({ code: 'SUCCEEDED', label: '예약 성공', tone: 'success', active: false, terminal: true, canEdit: true, canDelete: true, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        FAILED: Object.freeze({ code: 'FAILED', label: '예약 실패', tone: 'danger', active: false, terminal: true, canEdit: true, canDelete: true, canExecute: true, canQueue: true, canVerifyRecover: false }),
+        UNVERIFIED: Object.freeze({ code: 'UNVERIFIED', label: '결과 확인 불가', tone: 'warn', active: false, terminal: true, canEdit: true, canDelete: true, canExecute: false, canQueue: false, canVerifyRecover: true }),
+        CANCELLED: Object.freeze({ code: 'CANCELLED', label: '사용자 취소', tone: 'neutral', active: false, terminal: true, canEdit: true, canDelete: true, canExecute: true, canQueue: true, canVerifyRecover: false }),
+        BLOCKED: Object.freeze({ code: 'BLOCKED', label: '실행 차단', tone: 'danger', active: false, terminal: true, canEdit: true, canDelete: true, canExecute: false, canQueue: false, canVerifyRecover: false }),
+        RECOVERY_NEEDED: Object.freeze({ code: 'RECOVERY_NEEDED', label: '복구 필요', tone: 'danger', active: false, terminal: true, canEdit: true, canDelete: true, canExecute: false, canQueue: false, canVerifyRecover: true })
+    });
+    const TASK_EXEC_STATE_LIST = Object.freeze(Object.keys(TASK_EXEC_STATE_META));
+    const TASK_STATE_TRANSITIONS = Object.freeze({
+        REGISTERED: Object.freeze(['REGISTERED', 'QUEUED', 'PREPARING', 'VALIDATING', 'BLOCKED', 'RECOVERY_NEEDED', 'CANCELLED']),
+        QUEUED: Object.freeze(['QUEUED', 'PREPARING', 'VALIDATING', 'REGISTERED', 'CANCELLED', 'BLOCKED', 'RECOVERY_NEEDED']),
+        PREPARING: Object.freeze(['PREPARING', 'VALIDATING', 'BLOCKED', 'RECOVERY_NEEDED', 'CANCELLED', 'FAILED']),
+        VALIDATING: Object.freeze(['VALIDATING', 'RUNNING', 'BLOCKED', 'RECOVERY_NEEDED', 'CANCELLED', 'REGISTERED']),
+        RUNNING: Object.freeze(['RUNNING', 'VERIFYING_RESULT', 'SUCCEEDED', 'FAILED', 'UNVERIFIED', 'CANCELLED', 'BLOCKED', 'RECOVERY_NEEDED']),
+        VERIFYING_RESULT: Object.freeze(['VERIFYING_RESULT', 'SUCCEEDED', 'FAILED', 'UNVERIFIED', 'CANCELLED', 'RECOVERY_NEEDED', 'BLOCKED']),
+        SUCCEEDED: Object.freeze(['SUCCEEDED', 'REGISTERED', 'BLOCKED', 'RECOVERY_NEEDED']),
+        FAILED: Object.freeze(['FAILED', 'REGISTERED', 'QUEUED', 'PREPARING', 'VALIDATING', 'BLOCKED', 'RECOVERY_NEEDED']),
+        UNVERIFIED: Object.freeze(['UNVERIFIED', 'VERIFYING_RESULT', 'SUCCEEDED', 'FAILED', 'RECOVERY_NEEDED', 'BLOCKED', 'REGISTERED']),
+        CANCELLED: Object.freeze(['CANCELLED', 'REGISTERED', 'QUEUED', 'PREPARING', 'VALIDATING', 'BLOCKED', 'RECOVERY_NEEDED']),
+        BLOCKED: Object.freeze(['BLOCKED', 'REGISTERED', 'VALIDATING', 'RECOVERY_NEEDED']),
+        RECOVERY_NEEDED: Object.freeze(['RECOVERY_NEEDED', 'VERIFYING_RESULT', 'SUCCEEDED', 'FAILED', 'UNVERIFIED', 'REGISTERED', 'BLOCKED', 'CANCELLED'])
+    });
+    const ACTIVE_EXEC_JOURNAL_KEY = 'teco_active_exec_journal_v1';
+
+    function normalizeTaskExecState(raw) {
+        const up = String(raw || '').trim().toUpperCase();
+        if (TASK_EXEC_STATE_META[up]) return up;
+        if (up === 'DONE' || up === 'CONFIRMED' || up === 'RECOVERED') return 'SUCCEEDED';
+        if (up === 'COMPLETED') return 'SUCCEEDED';
+        if (up === 'POST_ONLY' || up === 'UNCONFIRMED') return 'UNVERIFIED';
+        if (up === 'CANCELED') return 'CANCELLED';
+        return 'REGISTERED';
+    }
+
+    function getTaskExecStateMeta(stateCode) {
+        return TASK_EXEC_STATE_META[normalizeTaskExecState(stateCode)] || TASK_EXEC_STATE_META.REGISTERED;
+    }
+
+    function canTransitionTaskState(fromState, toState) {
+        const fromCode = normalizeTaskExecState(fromState);
+        const toCode = normalizeTaskExecState(toState);
+        const allowed = TASK_STATE_TRANSITIONS[fromCode];
+        return Array.isArray(allowed) && allowed.includes(toCode);
+    }
+
+    function transitionTaskExecState(task, nextState, meta = {}) {
+        if (!task || typeof task !== 'object') {
+            return { ok: false, reason: '유효하지 않은 작업 객체' };
+        }
+        const fromCode = normalizeTaskExecState(task.execState || 'REGISTERED');
+        const toCode = normalizeTaskExecState(nextState);
+        if (!meta.forceSystemMigration && !canTransitionTaskState(fromCode, toCode)) {
+            return { ok: false, from: fromCode, to: toCode, reason: `허용되지 않은 상태 전환: ${fromCode} → ${toCode}` };
+        }
+        task.execState = toCode;
+        task.execStateUpdatedAt = Number(meta.nowMs || Date.now());
+        if (meta.reason !== undefined) task.execStateReason = String(meta.reason || '');
+        else if (toCode === 'REGISTERED' || toCode === 'SUCCEEDED') task.execStateReason = '';
+        if (meta.runId !== undefined) task.lastExecutionId = String(meta.runId || '');
+        if (meta.serverVerified !== undefined) task.lastServerVerified = String(meta.serverVerified || '');
+        return { ok: true, from: fromCode, to: toCode };
+    }
+
+    function resolveLinkedAccountForTask(task) {
+        if (!task) return null;
+        const accId = String(task.accountId || '').trim();
+        const uidLow = String(task.userId || '').trim().toLowerCase();
+        if (accId) {
+            const byId = registeredAccounts.find(r => r && r.id === accId);
+            if (byId) return byId;
+        }
+        if (uidLow) {
+            const byUid = registeredAccounts.find(r => r && r.userId && r.userId.trim().toLowerCase() === uidLow);
+            if (byUid) return byUid;
+        }
+        return null;
+    }
+
+    function validateTaskForExecution(task, batchSeenAccountDates = null, nowMs = Date.now()) {
+        if (!task || typeof task !== 'object') {
+            return { ok: false, state: 'BLOCKED', reason: '손상된 작업 데이터' };
+        }
+        const curState = normalizeTaskExecState(task.execState || 'REGISTERED');
+        if (curState === 'UNVERIFIED' || curState === 'RECOVERY_NEEDED') {
+            return { ok: false, state: curState, reason: curState === 'UNVERIFIED' ? '실서버 예약 확인 전 재전송 차단' : '중단 복구 확인 전 재전송 차단' };
+        }
+        const linkedAcc = resolveLinkedAccountForTask(task);
+        if (task.vaultDecryptError || linkedAcc?.vaultDecryptError) {
+            const det = task.vaultDecryptDetail || linkedAcc?.vaultDecryptDetail || 'Keystore 복호화 실패 — 재로그인/복구 필요';
+            return { ok: false, state: 'RECOVERY_NEEDED', reason: det };
+        }
+        if (curState === 'BLOCKED' && task.execStateReason && /삭제됨/.test(task.execStateReason) && !linkedAcc && !task.hasSession && !task.phpsessid) {
+            return { ok: false, state: 'BLOCKED', reason: task.execStateReason };
+        }
+        const normCourt = normalizeCourtValue(task.court);
+        const normDate = normalizeDateYmdString(task.date);
+        const normT1 = normalizeTimeSlotValue(task.time1);
+        const rawT2 = String(task.time2 || '').trim();
+        const hasT2 = !!rawT2 && rawT2 !== '선택안함';
+        const normT2 = hasT2 ? normalizeTimeSlotValue(rawT2) : '선택안함';
+
+        if (!DBGTA_VALID_COURTS_CANONICAL.includes(normCourt)) {
+            return { ok: false, state: 'BLOCKED', reason: `유효하지 않은 코트 번호 (${task.court || '미지정'})` };
+        }
+        if (!normDate || !parseLocalYmd(normDate)) {
+            return { ok: false, state: 'BLOCKED', reason: `올바르지 않은 예약 날짜 (${task.date || '미지정'})` };
+        }
+        const diffDays = diffKstDays(normDate, nowMs);
+        if (diffDays === null || diffDays < 0) {
+            return { ok: false, state: 'BLOCKED', reason: `지난 이용일(${normDate}) — 실행 차단` };
+        }
+        if (!normT1 || !DBGTA_OPERATING_SLOTS_CANONICAL.includes(normT1)) {
+            return { ok: false, state: 'BLOCKED', reason: `운영시간(07~18시) 외 시간대 (${task.time1 || '미지정'})` };
+        }
+        if (hasT2 && !DBGTA_OPERATING_SLOTS_CANONICAL.includes(normT2)) {
+            return { ok: false, state: 'BLOCKED', reason: `운영시간(07~18시) 외 추가 시간대 (${task.time2})` };
+        }
+        if (hasT2 && normT1 === normT2) {
+            return { ok: false, state: 'BLOCKED', reason: `첫 번째 시간과 추가 시간 중복 (${normT1})` };
+        }
+        if (normCourt === '4코트' && (normT1 === '07 ~ 08' || normT1 === '08 ~ 09' || normT2 === '07 ~ 08' || normT2 === '08 ~ 09')) {
+            return { ok: false, state: 'BLOCKED', reason: '4코트 07~09시 고정 마감 규칙 위반' };
+        }
+        const accKey = String(linkedAcc?.id || task.accountId || '').trim().toLowerCase()
+            || (task.userId ? `uid_${String(task.userId).trim().toLowerCase()}` : '');
+        const liveSt = String(
+            (accKey && liveSessionStatusStore[accKey]) ||
+            (task.userId && liveSessionStatusStore[task.userId]) ||
+            linkedAcc?.sessionStatus || ''
+        ).toUpperCase();
+        const hasPw = !!(linkedAcc?.hasPassword || linkedAcc?.userPw || task.hasPassword || task.userPw);
+        const hasSess = !!(linkedAcc?.hasSession || task.hasSession || (task.phpsessid && String(task.phpsessid).trim().length >= 4));
+        if (liveSt === 'EXPIRED' && !hasPw) {
+            return { ok: false, state: 'BLOCKED', reason: '세션 만료(자동 재로그인 비밀번호 없음)' };
+        }
+        if (registeredAccounts.length > 0 && !linkedAcc && !hasSess && !hasPw) {
+            return { ok: false, state: 'BLOCKED', reason: '연결된 계정 프로필 삭제 또는 인증 정보 없음' };
+        }
+        if (batchSeenAccountDates && accKey) {
+            const dupKey = `${accKey}|${normDate}`;
+            if (batchSeenAccountDates.has(dupKey)) {
+                return { ok: false, state: 'BLOCKED', reason: `동일 계정(${task.name || accKey}) · 동일 날짜(${normDate}) 배치 내 중복 실행 차단` };
+            }
+            batchSeenAccountDates.add(dupKey);
+        }
+        return {
+            ok: true,
+            state: 'VALIDATING',
+            normalized: { court: normCourt, date: normDate, time1: normT1, time2: normT2 },
+            accKey
+        };
+    }
+
+    function resolveReportItemExecState(it, batchCancelled = false) {
+        if (!it || typeof it !== 'object') return 'FAILED';
+        const explicit = String(it.executionState || '').trim().toUpperCase();
+        if (TASK_EXEC_STATE_META[explicit]) return explicit;
+        const rawSt = String(it.status || '').trim().toUpperCase();
+        const sv = String(it.serverVerified || '').trim().toUpperCase();
+        if (rawSt === 'RECOVERY_NEEDED' || sv === 'RECOVERY_NEEDED') return 'RECOVERY_NEEDED';
+        if (rawSt === 'BLOCKED' || sv === 'BLOCKED') return 'BLOCKED';
+        if (sv === 'CONFIRMED' || sv === 'RECOVERED') return 'SUCCEEDED';
+        if (sv === 'UNVERIFIED' || sv === 'POST_ONLY') return 'UNVERIFIED';
+        if (sv === 'UNCONFIRMED') return 'FAILED';
+        if (rawSt === 'CANCELLED' || sv === 'CANCELLED' || (batchCancelled && rawSt !== 'COMPLETED')) return 'CANCELLED';
+        if (rawSt === 'COMPLETED') return 'SUCCEEDED';
+        return 'FAILED';
+    }
+
+    function writeActiveExecJournal(runId, targets) {
+        try {
+            const payload = {
+                runId: String(runId || nextUid('jrun')),
+                startedAtMs: Date.now(),
+                startedAt: formatKstTimestamp(Date.now()),
+                taskKeys: (targets || []).map(t => ({
+                    id: t.id || '',
+                    accountId: t.accountId || '',
+                    userId: t.userId || '',
+                    name: t.name || '',
+                    date: t.date || '',
+                    court: t.court || '',
+                    time1: t.time1 || '',
+                    time2: t.time2 || '선택안함'
+                }))
+            };
+            localStorage.setItem(ACTIVE_EXEC_JOURNAL_KEY, JSON.stringify(payload));
+        } catch (_) {}
+    }
+
+    function clearActiveExecJournal(runId = null) {
+        try {
+            if (!runId) {
+                localStorage.removeItem(ACTIVE_EXEC_JOURNAL_KEY);
+                return;
+            }
+            const raw = localStorage.getItem(ACTIVE_EXEC_JOURNAL_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || parsed.runId === runId) {
+                localStorage.removeItem(ACTIVE_EXEC_JOURNAL_KEY);
+            }
+        } catch (_) {
+            try { localStorage.removeItem(ACTIVE_EXEC_JOURNAL_KEY); } catch (__) {}
+        }
+    }
+
+    window.TecoTaskStateMachine = {
+        STATES: TASK_EXEC_STATE_META,
+        STATE_LIST: TASK_EXEC_STATE_LIST,
+        TRANSITIONS: TASK_STATE_TRANSITIONS,
+        normalizeState: normalizeTaskExecState,
+        getMeta: getTaskExecStateMeta,
+        canTransition: canTransitionTaskState,
+        transition: transitionTaskExecState,
+        validateForExecution: validateTaskForExecution,
+        resolveReportItemState: resolveReportItemExecState
+    };
 
     const _recoveredStorageKeys = [];
 
@@ -278,6 +651,7 @@
     let accountsData = safeReadStorageJson('aurora_accounts', [], 'object_array');
     let customFolders = safeReadStorageJson('aurora_custom_folders', ['기본 그룹'], 'string_array');
     if (customFolders.length === 0) customFolders = ['기본 그룹'];
+    let _resvFetchedAtStore = safeReadStorageJson('aurora_realtime_resv_fetched_at', {}, 'object');
     let isTimerWaiting = false;
     let scheduledTargetTime = null;
     let editIndex = -1;
@@ -782,25 +1156,136 @@
         registeredAccounts = Object.values(accMap);
     }
 
+    function reconcileTaskStatesOnStartup(isNativeRunning = false) {
+        let dirty = false;
+        let recoveredReport = null;
+        try {
+            const rawJ = localStorage.getItem(ACTIVE_EXEC_JOURNAL_KEY);
+            if (rawJ) {
+                let journal = null;
+                try { journal = JSON.parse(rawJ); } catch (_) {}
+                if (!isNativeRunning && !window._isExecutingBatch) {
+                    localStorage.removeItem(ACTIVE_EXEC_JOURNAL_KEY);
+                    const jKeys = Array.isArray(journal?.taskKeys) ? journal.taskKeys : [];
+                    const affectedItems = [];
+                    accountsData.forEach(t => {
+                        const matchJournal = jKeys.some(jk =>
+                            (jk.id && t.id && jk.id === t.id) ||
+                            (jk.accountId && t.accountId === jk.accountId && (!jk.date || jk.date === t.date))
+                        );
+                        const cur = normalizeTaskExecState(t.execState);
+                        const wasMidRun = ['PREPARING', 'VALIDATING', 'RUNNING', 'VERIFYING_RESULT'].includes(cur);
+                        if (matchJournal || wasMidRun) {
+                            transitionTaskExecState(t, 'RECOVERY_NEEDED', {
+                                reason: '실행 도중 앱 비정상 종료 감지 — 실서버 예약 확인 필요',
+                                forceSystemMigration: true
+                            });
+                            dirty = true;
+                            affectedItems.push({
+                                id: t.id || '',
+                                accountId: t.accountId || '',
+                                userId: t.userId || '',
+                                name: t.name || '작업',
+                                date: t.date || '',
+                                court: t.court || '',
+                                time1: t.time1 || '',
+                                time2: t.time2 || '선택안함',
+                                status: 'RECOVERY_NEEDED',
+                                serverVerified: 'RECOVERY_NEEDED',
+                                executionState: 'RECOVERY_NEEDED',
+                                responseMsg: '실행 도중 앱 종료 감지 — 실서버 예약 확인 후 복구 필요'
+                            });
+                        }
+                    });
+                    if (affectedItems.length > 0) {
+                        recoveredReport = {
+                            runId: journal?.runId || nextUid('rec'),
+                            needsRecovery: true,
+                            recoveredFromCrash: true,
+                            executedAt: new Date().toISOString(),
+                            formattedTime: formatKstTimestamp(Date.now()),
+                            totalTargets: affectedItems.length,
+                            successCount: 0,
+                            failCount: affectedItems.length,
+                            confirmedCount: 0,
+                            recoveredCount: 0,
+                            unconfirmedCount: 0,
+                            items: affectedItems,
+                            error: '이전 예약 실행 도중 앱이 종료되었습니다. 중복 예약을 막기 위해 자동 재전송하지 않았습니다.'
+                        };
+                        lastExecutionReportData = recoveredReport;
+                        safeSetStorageJson('aurora_last_report_data', recoveredReport);
+                        appendLog(`[RECOVERY] 이전 실행(${journal?.startedAt || '직전'}) 중단 감지 → ${affectedItems.length}건 '복구 필요' 상태로 격리되었습니다.`, 'error');
+                    }
+                }
+            }
+        } catch (_) {}
+
+        if (!isNativeRunning && !window._isExecutingBatch) {
+            accountsData.forEach(t => {
+                const cur = normalizeTaskExecState(t.execState);
+                if (['PREPARING', 'VALIDATING', 'RUNNING', 'VERIFYING_RESULT'].includes(cur)) {
+                    transitionTaskExecState(t, 'RECOVERY_NEEDED', {
+                        reason: '이전 실행 미종료 상태 — 실서버 확인 필요',
+                        forceSystemMigration: true
+                    });
+                    dirty = true;
+                } else if (cur === 'QUEUED' && !isTimerWaiting) {
+                    transitionTaskExecState(t, 'REGISTERED', { reason: '대기 타이머 해제됨' });
+                    dirty = true;
+                }
+            });
+        }
+        if (dirty) {
+            safeSetStorageJson('aurora_accounts', accountsData);
+        }
+        return recoveredReport;
+    }
+    window.reconcileTaskStatesOnStartup = reconcileTaskStatesOnStartup;
+
     function normalizeAndRepairLoadedState() {
         const folderSet = new Set(customFolders.filter(f => typeof f === 'string' && f.trim()).map(f => f.trim()));
         folderSet.add('기본 그룹');
+        if (!Array.isArray(registeredAccounts)) registeredAccounts = [];
+        registeredAccounts = registeredAccounts
+            .filter(r => r && typeof r === 'object' && !Array.isArray(r))
+            .map((r, idx) => ({
+                ...r,
+                id: typeof r.id === 'string' && r.id.trim() ? r.id.trim() : (r.userId ? `uid_${String(r.userId).trim()}` : nextUid(`acc${idx}`)),
+                name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 80) : '기본 계정',
+                userId: typeof r.userId === 'string' ? r.userId.trim().slice(0, 80) : '',
+                sessionStatus: typeof r.sessionStatus === 'string' ? r.sessionStatus : 'UNKNOWN'
+            }));
+        if (!Array.isArray(accountsData)) accountsData = [];
         accountsData = accountsData
             .filter(t => t && typeof t === 'object' && !Array.isArray(t))
             .map((t, idx) => {
                 const folderName = (typeof t.folder === 'string' && t.folder.trim()) ? t.folder.trim() : '기본 그룹';
                 folderSet.add(folderName);
+                const cleanCourt = normalizeCourtValue(typeof t.court === 'string' ? t.court : '2코트') || '2코트';
+                const cleanDate = typeof t.date === 'string' ? (parseLocalYmd(t.date) ? normalizeDateYmdString(t.date) : t.date.trim()) : '';
+                const cleanT1 = typeof t.time1 === 'string' ? (normalizeTimeSlotValue(t.time1) || '07 ~ 08') : '07 ~ 08';
+                const rawT2 = typeof t.time2 === 'string' ? t.time2.trim() : '선택안함';
+                const cleanT2 = (!rawT2 || rawT2 === '선택안함') ? '선택안함' : normalizeTimeSlotValue(rawT2);
+                const cleanState = normalizeTaskExecState(t.execState || (t.lastStatus === 'RECOVERY_NEEDED' ? 'RECOVERY_NEEDED' : 'REGISTERED'));
                 return {
                     ...t,
                     id: t.id || nextUid(`task_${idx}`),
-                    name: typeof t.name === 'string' && t.name.trim() ? t.name : '예약 작업',
+                    name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 80) : '예약 작업',
+                    court: cleanCourt,
+                    date: cleanDate,
+                    time1: cleanT1,
+                    time2: cleanT2,
                     folder: folderName,
                     enabled: t.enabled !== false,
-                    fallbacks: Array.isArray(t.fallbacks) ? t.fallbacks : []
+                    fallbacks: Array.isArray(t.fallbacks) ? t.fallbacks.filter(f => f && typeof f === 'object') : [],
+                    execState: cleanState,
+                    execStateReason: typeof t.execStateReason === 'string' ? t.execStateReason : ''
                 };
             });
         customFolders = Array.from(folderSet);
-        localStorage.setItem('aurora_schema_ver', 'v2');
+        reconcileTaskStatesOnStartup(false);
+        localStorage.setItem('aurora_schema_ver', 'v3');
     }
 
     function syncAllCredentialsToNativeVault() {
@@ -1206,26 +1691,27 @@
     let _lastClockClassName = 'hdr-clock';
     let _clockTickTid = null;
     function syncHeaderClockUI() {
-        const now = new Date();
+        const nowMs = Date.now();
+        const kstNow = getKstNowParts(nowMs);
         const clockEl = document.getElementById('clock');
         const execClockEl = document.getElementById('exec-clock');
         if (!clockEl && !execClockEl) return;
-        const timeStr = now.toTimeString().split(' ')[0];
+        const timeStr = kstNow.hms;
         if (timeStr !== _lastClockTimeStr) {
             _lastClockTimeStr = timeStr;
             if (clockEl) clockEl.textContent = timeStr;
             if (execClockEl) execClockEl.textContent = timeStr;
         }
 
-        const sec = now.getSeconds();
-        const min = now.getMinutes();
+        const sec = kstNow.seconds;
+        const min = kstNow.minutes;
 
         let minDiff = (59 - min) * 60 + (60 - sec);
         if (min === 59) minDiff = 60 - sec;
         else if (min === 0 && sec === 0) minDiff = 0;
 
         if (isTimerWaiting && scheduledTargetTime) {
-            const diffSec = Math.floor((scheduledTargetTime - now.getTime()) / 1000);
+            const diffSec = Math.floor((scheduledTargetTime - nowMs) / 1000);
             if (diffSec >= 0 && diffSec <= 60) minDiff = diffSec;
         }
 
@@ -1277,18 +1763,16 @@
         if (pNext) pNext.classList.toggle('selected', mode === 'next_min_00');
     }
 
-    function computeRawAndAdjustedScheduleTimes(tsStr) {
+    function computeRawAndAdjustedScheduleTimes(tsStr, nowMs = Date.now()) {
         const parts = String(tsStr || '00:00:00').split(':').map(Number);
-        const tH = parts[0] || 0;
-        const tM = parts[1] || 0;
-        const tS = parts[2] || 0;
-        const nowMs = Date.now();
-        const tgt = new Date(nowMs);
-        tgt.setHours(tH, tM, tS, 0);
-        if (tgt.getTime() <= nowMs) {
-            tgt.setDate(tgt.getDate() + 1);
+        const tH = Math.max(0, Math.min(23, Number.isFinite(parts[0]) ? parts[0] : 0));
+        const tM = Math.max(0, Math.min(59, Number.isFinite(parts[1]) ? parts[1] : 0));
+        const tS = Math.max(0, Math.min(59, Number.isFinite(parts[2]) ? parts[2] : 0));
+        const kst = getKstNowParts(nowMs);
+        let rawTargetMs = Date.UTC(kst.year, kst.month - 1, kst.day, tH, tM, tS, 0) - KST_OFFSET_MS;
+        if (rawTargetMs <= nowMs) {
+            rawTargetMs += 86400000;
         }
-        const rawTargetMs = tgt.getTime();
         let adjustedTargetMs = computeClockAdjustedTargetMs(rawTargetMs);
         if (adjustedTargetMs <= nowMs) {
             adjustedTargetMs = Math.max(nowMs + 50, adjustedTargetMs);
@@ -1510,27 +1994,32 @@
         '07 ~ 08', '08 ~ 09', '09 ~ 10', '10 ~ 11', '11 ~ 12',
         '12 ~ 13', '13 ~ 14', '14 ~ 15', '15 ~ 16', '16 ~ 17', '17 ~ 18'
     ];
-    function getTaskValidationWarnings(task, refDate = new Date()) {
+    function getTaskValidationWarnings(task, refDate = null) {
         const warnings = [];
         if (!task) return warnings;
+        if (task.vaultDecryptError) {
+            warnings.push({ level: 'error', text: 'Keystore 복호화 오류 (복구 필요)' });
+        }
         const php = (task.phpsessid ? String(task.phpsessid) : '').trim();
         if (!task.hasSession && !php) {
             warnings.push({ level: 'error', text: '세션(PHPSESSID) 미입력' });
         }
         const slots = (typeof ALL_TIME_SLOTS !== 'undefined' && Array.isArray(ALL_TIME_SLOTS)) ? ALL_TIME_SLOTS : DBGTA_OPERATING_SLOTS;
-        const t1 = (task.time1 || '').trim();
-        const t2 = (task.time2 || '').trim();
+        const t1 = normalizeTimeSlotValue(task.time1 || '');
+        const rawT2 = (task.time2 || '').trim();
+        const t2 = rawT2 && rawT2 !== '선택안함' ? normalizeTimeSlotValue(rawT2) : rawT2;
         if ((t1 && !slots.includes(t1)) || (t2 && t2 !== '선택안함' && !slots.includes(t2))) {
             warnings.push({ level: 'error', text: '18~22시는 현장 미운영 시간대' });
+        }
+        if (t1 && t2 && t2 !== '선택안함' && t1 === t2) {
+            warnings.push({ level: 'error', text: '동일 시간대 중복 지정됨' });
         }
         if (String(task.court || '').trim() === '4코트' && (t1 === '07 ~ 08' || t1 === '08 ~ 09' || t2 === '07 ~ 08' || t2 === '08 ~ 09')) {
             warnings.push({ level: 'error', text: '4코트 07~09시 고정마감(예약불가)' });
         }
         if (task.date) {
-            const targetD = parseLocalYmd(task.date);
-            if (targetD) {
-                const todayMid = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-                const diffDays = Math.round((targetD.getTime() - todayMid.getTime()) / 86400000);
+            const diffDays = diffKstDays(task.date, refDate === null || refDate === undefined ? Date.now() : refDate);
+            if (diffDays !== null) {
                 if (diffDays > 7) {
                     warnings.push({ level: 'warn', text: `D+${diffDays} 준비중 기간 (D+7부터 오픈)` });
                 } else if (diffDays < 0) {
@@ -1619,43 +2108,40 @@
         refreshModalDisabledTimeChips();
         updateModalRuleWarning();
     }
-    /* === Smart Date Calculator & Presets (기본: 다음주 일요일) === */
-    function calculateTargetDate(preset) {
-        const now = new Date();
-        const day = now.getDay(); // 0: 일, 1: 월, 2: 화, 3: 수, 4: 목, 5: 금, 6: 토
-        let target = new Date();
+    /* === Smart Date Calculator & Presets (기본: 다음주 일요일, Asia/Seoul KST 고정) === */
+    function calculateTargetDate(preset, nowMs = Date.now()) {
+        const kst = getKstNowParts(nowMs);
+        const day = kst.dayOfWeek; // 0: 일, 1: 월, 2: 화, 3: 수, 4: 목, 5: 금, 6: 토
+        let addDays = 0;
 
         if (preset === 'next_week_sun' || preset === 'next_sun') {
-            // 다음주 일요일: 다가오는 일요일 + 7일
             let diffToThisSun = (7 - day) % 7;
             if (diffToThisSun === 0) diffToThisSun = 7;
-            target = new Date(now.getTime() + (diffToThisSun + 7) * 86400000);
+            addDays = diffToThisSun + 7;
         } else if (preset === 'next_week_sat' || preset === 'next_sat') {
-            // 다음주 토요일: 다가오는 토요일 + 7일
             let diffToThisSat = (6 - day + 7) % 7;
             if (diffToThisSat === 0) diffToThisSat = 7;
-            target = new Date(now.getTime() + (diffToThisSat + 7) * 86400000);
+            addDays = diffToThisSat + 7;
         } else if (preset === 'this_sun') {
-            // 이번주 일요일
             let diffToThisSun = (7 - day) % 7;
             if (diffToThisSun === 0) diffToThisSun = 7;
-            target = new Date(now.getTime() + diffToThisSun * 86400000);
+            addDays = diffToThisSun;
         } else if (preset === 'tomorrow') {
-            // 내일
-            target = new Date(now.getTime() + 86400000);
+            addDays = 1;
         } else if (typeof preset === 'number') {
-            target = new Date(now.getTime() + preset * 86400000);
+            addDays = preset;
         }
 
-        const y = target.getFullYear();
-        const m = String(target.getMonth() + 1).padStart(2, '0');
-        const d = String(target.getDate()).padStart(2, '0');
+        const td = new Date(Date.UTC(kst.year, kst.month - 1, kst.day + addDays));
+        const y = td.getUTCFullYear();
+        const m = String(td.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(td.getUTCDate()).padStart(2, '0');
         return {
             dateStr: `${y}-${m}-${d}`,
             year: y,
             month: m,
             day: d,
-            dayName: ['일', '월', '화', '수', '목', '금', '토'][target.getDay()]
+            dayName: ['일', '월', '화', '수', '목', '금', '토'][td.getUTCDay()]
         };
     }
 
@@ -1909,10 +2395,25 @@
             t.hasPassword = false;
             t.hasSession = false;
             t.maskedSession = '';
+            t.vaultDecryptError = false;
+            t.vaultDecryptDetail = '';
             delete t.userPw;
             delete t.phpsessid;
             delete t.uniqid;
+            transitionTaskExecState(t, 'BLOCKED', {
+                reason: '연결된 계정 프로필 삭제됨 — 세션 재연결 필요',
+                forceSystemMigration: true
+            });
         });
+        const delKey = getAccountStableKey(acc);
+        [acc.id, delKey, acc.userId, acc.userId ? 'uid_' + String(acc.userId).trim().toLowerCase() : '', acc.name].filter(Boolean).forEach(k => {
+            delete realtimeReservationsStore[k];
+            delete _resvFetchedAtStore[k];
+            delete liveSessionStatusStore[k];
+        });
+        safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
+        safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
+        safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
         registeredAccounts.splice(idx, 1);
         saveRegisteredAccounts();
         autoSave();
@@ -1922,8 +2423,9 @@
         window.refreshHub?.();
         window.renderWorkBoard?.(true);
         window.txRenderSessions?.();
+        window.saRefreshIfOpen?.();
         window.syncFolioConsole?.();
-        appendLog(`[AUTH] '${acc.name}' 계정 프로필이 삭제되었습니다.`, 'system');
+        appendLog(`[AUTH] '${acc.name}' 계정 프로필이 삭제되어 연결 작업 ${linked.length}건이 차단 상태로 전환되었습니다.`, 'system');
         showToast('계정 프로필 삭제 완료', 'delete');
     }
 
@@ -2712,13 +3214,20 @@
                     const timeSlots = [a.time1, (a.time2 && a.time2 !== '선택안함') ? a.time2 : ''].filter(Boolean);
                     const timeSummaryHtml = timeSlots.map(s => `<span class="task-slot-token">${escapeHtml(s)}</span>`).join(', ');
                     const taskWarns = getTaskValidationWarnings(a, refNow);
+                    const execStateCode = normalizeTaskExecState(a.execState || 'REGISTERED');
+                    const execMeta = getTaskExecStateMeta(execStateCode);
+                    const stateReasonTitle = a.execStateReason ? ` title="${escapeAttr(a.execStateReason)}"` : '';
+                    const statePillHtml = `<span class="badge task-state-pill tone-${escapeAttr(execMeta.tone)}" data-exec-state="${escapeAttr(execStateCode)}"${stateReasonTitle}>${escapeHtml(execMeta.label)}</span>`;
+                    const recoverBtnHtml = execMeta.canVerifyRecover
+                        ? `<button class="task-btn task-recover-btn" data-task-action="verify_recover" data-task-idx="${i}" title="실서버 예약 확인 후 복구"><span class="material-symbols-outlined" style="font-size:17px;color:var(--contrast-danger);">fact_check</span></button>`
+                        : '';
                     const warnBadgesHtml = taskWarns.map(w =>
                         `<span class="badge task-warn-pill ${w.level === 'error' ? 'badge-danger' : ''}">${escapeHtml(w.text)}</span>`
                     ).join('');
                     const fbLabel = a.fallbackPolicy === 'NONE' ? '고정' : (a.fallbackPolicy === 'NEAR_TIME_ANY_COURT' ? '인접시간 대체' : '타코트 대체');
 
                     return `
-                <div class="task-card">
+                <div class="task-card" data-exec-state="${escapeAttr(execStateCode)}">
                     <div class="task-hdr">
                         <div class="task-info">
                             <input type="checkbox" class="task-cb" data-folder="${escapeAttr(folderName)}" data-index="${i}" ${isEnabled ? 'checked' : ''}>
@@ -2728,6 +3237,7 @@
                             </button>
                         </div>
                         <div class="task-actions">
+                            ${recoverBtnHtml}
                             <button class="task-btn" data-task-action="inspect" data-task-idx="${i}" title="예약 조회"><span class="material-symbols-outlined" style="font-size:17px;color:var(--md-primary);">event_available</span></button>
                             <button class="task-btn" data-task-action="duplicate" data-task-idx="${i}" title="작업 복제" aria-label="작업 복제"><span class="material-symbols-outlined" style="font-size:17px;">content_copy</span></button>
                             <button class="task-btn" data-task-action="move" data-task-idx="${i}" title="폴더 이동"><span class="material-symbols-outlined" style="font-size:17px;">drive_file_move</span></button>
@@ -2736,6 +3246,7 @@
                         </div>
                     </div>
                     <div class="task-badges">
+                        ${statePillHtml}
                         <span class="badge">${escapeHtml(fbLabel)}</span>
                         <span class="badge badge-time">${escapeHtml(sp)}${a.lastRun ? ' · ' + escapeHtml(a.lastRun) : ''}</span>
                         ${warnBadgesHtml}
@@ -2793,6 +3304,7 @@
                     const idx = parseInt(taskBtn.dataset.taskIdx, 10);
                     const act = taskBtn.dataset.taskAction;
                     if (act === 'detail') window.openWorkDetail?.(idx);
+                    else if (act === 'verify_recover') recoverTaskViaServerVerify(idx);
                     else if (act === 'inspect') inspectAccountReservation(idx);
                     else if (act === 'duplicate') duplicateTask(idx);
                     else if (act === 'move') openMoveModal(idx);
@@ -3359,12 +3871,13 @@
         const hasPendingSession = !!(window._pendingTaskModalSessionVid && (window._pendingTaskModalSessionVid === accountId || window._pendingTaskModalSessionVid === _pendingTaskModalVaultId));
 
         const acc = {
+            id: (oldTask && oldTask.id) || nextUid('task'),
             folder: folderVal,
             name: nameVal,
-            court: document.getElementById('m_court').value,
-            date: document.getElementById('m_date').value,
-            time1: document.getElementById('m_time1').value,
-            time2: document.getElementById('m_time2').value,
+            court: normalizeCourtValue(document.getElementById('m_court').value),
+            date: normalizeDateYmdString(document.getElementById('m_date').value),
+            time1: normalizeTimeSlotValue(document.getElementById('m_time1').value),
+            time2: normalizeTimeSlotValue(document.getElementById('m_time2').value),
             fallbackPolicy: (document.getElementById('m_fallback_policy')?.value || 'SAME_TIME_OTHER_COURT'),
             fallbacks: typeof window.fbDraft === 'function' ? window.fbDraft() : (oldTask?.fallbacks || []),
             userId: userIdVal,
@@ -3373,8 +3886,16 @@
             hasSession: !!phpVal || hasPendingSession || !!(oldTask && oldTask.hasSession) || (matchedRegIdx >= 0 && !!registeredAccounts[matchedRegIdx].hasSession),
             maskedSession: (oldTask && oldTask.maskedSession) || (matchedRegIdx >= 0 ? registeredAccounts[matchedRegIdx].maskedSession || '' : ''),
             enabled: oldTask ? oldTask.enabled !== false : true,
-            lastRun: oldTask ? (oldTask.lastRun || null) : null
+            lastRun: oldTask ? (oldTask.lastRun || null) : null,
+            execState: 'REGISTERED',
+            execStateReason: ''
         };
+        const _saveCheck = validateTaskForExecution(acc);
+        if (!_saveCheck.ok) {
+            transitionTaskExecState(acc, _saveCheck.state || 'BLOCKED', { reason: _saveCheck.reason, forceSystemMigration: true });
+        } else {
+            transitionTaskExecState(acc, 'REGISTERED', { reason: '', forceSystemMigration: true });
+        }
         if (!(window.AndroidBridge && window.AndroidBridge.saveAccountCredentialsNative)) {
             acc.userPw = userPwVal || (oldTask ? oldTask.userPw || '' : '');
             acc.phpsessid = phpVal || (oldTask ? oldTask.phpsessid || '' : '');
@@ -3446,12 +3967,19 @@
         window.renderWorkBoard?.(true);
         window.renderDashboard?.();
         window.refreshHub?.();
+        window.saRefreshIfOpen?.();
         window.syncFolioConsole?.();
     }
 
     function deleteCard(i) {
         if (!accountsData[i]) return;
-        const n = accountsData[i].name;
+        const t = accountsData[i];
+        const meta = getTaskExecStateMeta(t.execState || 'REGISTERED');
+        if (!meta.canDelete) {
+            showToast('삭제 불가', 'hourglass_top', `'${meta.label}' 상태 작업은 대기/실행 중지 후 삭제할 수 있습니다.`, 'warn');
+            return;
+        }
+        const n = t.name;
         accountsData.splice(i, 1);
         autoSave();
         renderCards();
@@ -3459,6 +3987,7 @@
         window.renderWorkBoard?.(true);
         window.renderDashboard?.();
         window.refreshHub?.();
+        window.saRefreshIfOpen?.();
         window.syncFolioConsole?.();
         appendLog(`[SYS] '${n}' 작업이 삭제되었습니다.`, 'system');
     }
@@ -3513,7 +4042,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.9',
+            version: 'v1.10',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -3526,7 +4055,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.9',
+            version: 'v1.10',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -3539,7 +4068,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.9',
+            version: 'v1.10',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -4816,6 +5345,10 @@
             }
             if (idx >= 0) realtimeReservationsStore[idx] = reservations;
             safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
+            const fetchedAtMs = Date.now();
+            _resvFetchedAtStore[accKey] = fetchedAtMs;
+            if (acc.userId) _resvFetchedAtStore['uid_' + String(acc.userId).trim().toLowerCase()] = fetchedAtMs;
+            safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
             if (idx >= 0) allReservationsCache[idx] = reservations;
         } else if (schemaMismatch) {
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: false, schemaMismatch: true };
@@ -5340,7 +5873,8 @@
             [
                 'aurora_accounts', 'aurora_registered_accounts', 'aurora_custom_folders',
                 'aurora_custom_plugins', 'aurora_collapsed_folders', 'aurora_live_session_status',
-                'aurora_realtime_reservations', 'aurora_log_sessions', 'aurora_last_report_data',
+                'aurora_realtime_reservations', 'aurora_realtime_resv_fetched_at', 'aurora_log_sessions', 'aurora_last_report_data',
+                'teco_active_exec_journal_v1', 'aurora_schema_ver',
                 'aurora_server_config', 'aurora_agent_swarm_config', 'aurora_theme',
                 'aurora_motion_emphasis', 'teco_exec_policy', 'teco_work_view',
                 'aurora_scheduler_active', 'aurora_scheduled_target_time', 'aurora_raw_target_time',
@@ -5348,6 +5882,7 @@
                 'aurora_active_tab'
             ].forEach(k => localStorage.removeItem(k));
         }
+        _resvFetchedAtStore = {};
         _applyDefaultPreferences();
         saveRegisteredAccounts();
         autoSave();
@@ -5734,6 +6269,104 @@
         await executeBatch(targets);
     }
 
+    function findCanonicalTaskEntry(taskRef) {
+        if (!taskRef) return null;
+        const byRef = accountsData.find(t => t === taskRef);
+        if (byRef) return byRef;
+        if (taskRef.id) {
+            const byId = accountsData.find(t => t && t.id === taskRef.id);
+            if (byId) return byId;
+            return null;
+        }
+        return accountsData.find(t =>
+            t && taskRef.accountId && t.accountId === taskRef.accountId && taskRef.date && t.date === taskRef.date
+        ) || null;
+    }
+
+    function applyStateToTaskAndCanonical(taskRef, nextState, meta = {}) {
+        transitionTaskExecState(taskRef, nextState, meta);
+        const canon = findCanonicalTaskEntry(taskRef);
+        if (canon && canon !== taskRef) {
+            transitionTaskExecState(canon, nextState, meta);
+        }
+        return canon;
+    }
+
+    function getAccountReservationFetchedAt(acc) {
+        if (!acc || typeof acc !== 'object') return 0;
+        const k = getAccountStableKey(acc);
+        const uidKey = acc.userId ? 'uid_' + String(acc.userId).trim().toLowerCase() : '';
+        return Number(
+            (k && _resvFetchedAtStore[k]) ||
+            (acc.id && _resvFetchedAtStore[acc.id]) ||
+            (uidKey && _resvFetchedAtStore[uidKey]) ||
+            0
+        ) || 0;
+    }
+    window.getAccountReservationFetchedAt = getAccountReservationFetchedAt;
+
+    async function recoverTaskViaServerVerify(idxOrId) {
+        const idx = typeof idxOrId === 'number'
+            ? idxOrId
+            : accountsData.findIndex(t => t && (t.id === idxOrId || t.accountId === idxOrId));
+        const task = accountsData[idx];
+        if (!task) return null;
+        const curMeta = getTaskExecStateMeta(task.execState || 'REGISTERED');
+        if (!curMeta.canVerifyRecover) {
+            showToast('확인 불필요', 'info', `'${curMeta.label}' 상태 작업은 복구 대상이 아닙니다.`, 'info');
+            return null;
+        }
+        if (window._isExecutingBatch || window.isExecutionBusy?.()) {
+            showToast('실행 중', 'hourglass_top', '다른 실행이 끝난 뒤 실서버 확인을 진행해 주세요.', 'warn');
+            return null;
+        }
+        if (!(window.AndroidBridge && window.AndroidBridge.verifyBookingOnServerNative)) {
+            showToast('네이티브 필요', 'info', '실서버 내역 조회는 Android 앱 환경에서 지원됩니다.', 'warn');
+            return null;
+        }
+        transitionTaskExecState(task, 'VERIFYING_RESULT', { reason: '실서버(/m/sub01_07_02.html) 예약 여부 대조 중' });
+        autoSave();
+        renderCards();
+        window.renderWorkBoard?.(true);
+
+        const ymd = formatYmdForServer(task.date);
+        const vr = await verifyBookingOnServerAsync(task, ymd, task.court, task.time1, task.time2);
+        let outcome = 'UNVERIFIED';
+        if (vr && vr.confirmedOnServer) {
+            outcome = 'SUCCEEDED';
+            transitionTaskExecState(task, 'SUCCEEDED', {
+                reason: '',
+                serverVerified: 'RECOVERED'
+            });
+            task.lastRun = formatKstTimestamp(Date.now());
+            appendLog(`[RECOVERY] '${task.name}': 실서버 예약 확인 완료 (${vr.matchedSummary || ymd}) → 예약 성공 확정`, 'success');
+            showToast('예약 확정 복구 완료', 'verified', vr.matchedSummary || '실서버에 예약이 등록되어 있습니다.', 'success');
+        } else if (vr && vr.status === 'UNCONFIRMED') {
+            outcome = 'FAILED';
+            transitionTaskExecState(task, 'FAILED', {
+                reason: `실서버 미등재 확인 (${vr.message || '재시도 가능'})`,
+                serverVerified: 'UNCONFIRMED'
+            });
+            appendLog(`[RECOVERY] '${task.name}': 실서버 목록 미등재 확인 → 안전하게 재실행 가능`, 'system');
+            showToast('실서버 미등재 확인', 'info', '예약 내역이 없어 재시도할 수 있습니다.', 'info');
+        } else {
+            transitionTaskExecState(task, 'UNVERIFIED', {
+                reason: `서버 확인 실패 (${vr?.message || '세션/네트워크 오류'})`,
+                serverVerified: 'UNVERIFIED'
+            });
+            appendLog(`[RECOVERY] '${task.name}': 실서버 확인 실패 (${vr?.message || '통신 오류'}) — 결과 확인 불가 유지`, 'error');
+            showToast('서버 확인 실패', 'wifi_off', vr?.message || '네트워크 또는 세션 상태를 확인하세요.', 'warn');
+        }
+        autoSave();
+        renderCards();
+        window.renderWorkBoard?.(true);
+        window.renderDashboard?.();
+        window.refreshHub?.();
+        window.syncFolioConsole?.();
+        return { outcome, verify: vr, task };
+    }
+    window.recoverTaskViaServerVerify = recoverTaskViaServerVerify;
+
     async function executeBatch(targets, opts = {}) {
         if (window._isExecutingBatch) {
             showToast('실행 중', 'hourglass_top', '현재 예약 배치가 이미 실행 중입니다.', 'warn');
@@ -5743,6 +6376,8 @@
         window._stopJsBatchRequested = false;
         const se = document.getElementById('sched-status');
         se.textContent = '전송 중…'; se.style.color = 'var(--md-primary)';
+        const execRunId = nextUid('exec');
+        let journalWritten = false;
         try {
         // Skip blocking GET detection at scheduled open time or when recently verified (<10m)
         if (!opts.skipAutoDetect && serverConfig.autoDetect && !isServerEndpointFresh()) {
@@ -5775,10 +6410,108 @@
         });
 
         startNewManualLogSession(`예약 발송 (${targets.length}개 작업 · 에이전트 ${agentSwarmConfig.agentCount}기)`);
-        showToast(`예약 시작`, 'rocket_launch', `${targets.length}개 작업 · 에이전트 ${agentSwarmConfig.agentCount}기 (${retryCount}회)`, 'default');
-        appendLog(`[총 ${targets.length}개 작업] 에이전트 ${agentSwarmConfig.agentCount}기 (시차 ${agentSwarmConfig.staggerMs}ms · 정찰 ${agentSwarmConfig.enableScout ? 'ON' : 'OFF'}) × ${retryCount}회 병렬 실행 시작`, 'system');
         const rcRunObj = window.rcStartRun ? window.rcStartRun(targets, opts.modeLabel || '병렬 실행', false) : null;
         const isAborted = () => !!(rcRunObj?.stopRequested || window._stopJsBatchRequested);
+
+        // Pre-execution domain rule, Keystore health, state-machine, and intra-batch duplicate re-validation
+        const seenBatchAccountDates = new Set();
+        const precheckedEntries = targets.map((t, idx) => {
+            const curState = normalizeTaskExecState(t.execState || 'REGISTERED');
+            if (curState === 'UNVERIFIED' || curState === 'RECOVERY_NEEDED') {
+                return {
+                    idx,
+                    task: t,
+                    allowed: false,
+                    blockState: curState,
+                    reason: curState === 'UNVERIFIED' ? '실서버 예약 확인 전 자동 재전송 차단' : '중단 복구 확인 전 자동 재전송 차단'
+                };
+            }
+            applyStateToTaskAndCanonical(t, 'PREPARING', { runId: execRunId, forceSystemMigration: curState === 'FAILED' || curState === 'CANCELLED' || curState === 'BLOCKED' || curState === 'REGISTERED' || curState === 'QUEUED' });
+            const vr = validateTaskForExecution(t, seenBatchAccountDates, Date.now());
+            if (!vr.ok) {
+                const bState = vr.state || 'BLOCKED';
+                applyStateToTaskAndCanonical(t, bState, { reason: vr.reason, runId: execRunId });
+                return { idx, task: t, allowed: false, blockState: bState, reason: vr.reason };
+            }
+            if (vr.normalized) {
+                t.court = vr.normalized.court;
+                t.date = vr.normalized.date;
+                t.time1 = vr.normalized.time1;
+                t.time2 = vr.normalized.time2;
+                const canon = findCanonicalTaskEntry(t);
+                if (canon && canon !== t) {
+                    canon.court = t.court;
+                    canon.date = t.date;
+                    canon.time1 = t.time1;
+                    canon.time2 = t.time2;
+                }
+            }
+            applyStateToTaskAndCanonical(t, 'VALIDATING', { runId: execRunId });
+            return { idx, task: t, allowed: true };
+        });
+
+        const blockedEntries = precheckedEntries.filter(e => !e.allowed);
+        const allowedEntries = precheckedEntries.filter(e => e.allowed);
+        blockedEntries.forEach(b => {
+            appendLog(`[GUARD] '${b.task.name || '작업'}' 실행 차단 (${b.reason})`, 'error');
+            if (rcRunObj) {
+                window.rcUpdateRunItem?.(rcRunObj, b.idx, {
+                    status: 'failed',
+                    phase: 'failed',
+                    reason: b.reason,
+                    eventText: `사전 검증 차단: ${b.reason}`
+                });
+            }
+        });
+
+        if (allowedEntries.length === 0) {
+            const blockedItems = blockedEntries.map(b => ({
+                id: b.task.id || '',
+                accountId: b.task.accountId || '',
+                name: b.task.name || '작업',
+                userId: b.task.userId || '',
+                court: b.task.court || '',
+                date: b.task.date || '',
+                time1: b.task.time1 || '',
+                time2: b.task.time2 || '선택안함',
+                status: b.blockState || 'BLOCKED',
+                serverVerified: b.blockState || 'BLOCKED',
+                executionState: b.blockState || 'BLOCKED',
+                responseMsg: b.reason
+            }));
+            lastExecutionReportData = {
+                executedAt: new Date().toISOString(),
+                formattedTime: formatKstTimestamp(Date.now()),
+                totalTargets: targets.length,
+                successCount: 0,
+                failCount: targets.length,
+                confirmedCount: 0,
+                recoveredCount: 0,
+                unconfirmedCount: 0,
+                cancelled: false,
+                type: 'precheck_blocked',
+                items: blockedItems
+            };
+            safeSetStorageJson('aurora_last_report_data', lastExecutionReportData);
+            autoSave();
+            se.textContent = '실행 차단';
+            se.style.color = 'var(--contrast-danger)';
+            showToast('실행 차단됨', 'block', blockedEntries[0]?.reason || '실행 규칙 검증을 통과한 작업이 없습니다.', 'error');
+            if (rcRunObj) window.rcFinishRun?.(rcRunObj);
+            renderCards();
+            window.renderWorkBoard?.(true);
+            return;
+        }
+
+        showToast(`예약 시작`, 'rocket_launch', `${allowedEntries.length}개 작업 · 에이전트 ${agentSwarmConfig.agentCount}기 (${retryCount}회)`, 'default');
+        appendLog(`[총 ${allowedEntries.length}개 작업] 에이전트 ${agentSwarmConfig.agentCount}기 (시차 ${agentSwarmConfig.staggerMs}ms · 정찰 ${agentSwarmConfig.enableScout ? 'ON' : 'OFF'}) × ${retryCount}회 병렬 실행 시작`, 'system');
+
+        allowedEntries.forEach(e => applyStateToTaskAndCanonical(e.task, 'RUNNING', { runId: execRunId }));
+        writeActiveExecJournal(execRunId, allowedEntries.map(e => e.task));
+        journalWritten = true;
+        autoSave();
+
+        const dispatchTargets = allowedEntries.map(e => e.task);
 
         if (!opts.forceJsLoop &&
             window.AndroidBridge &&
@@ -5787,11 +6520,13 @@
         ) {
             let report = null;
             try {
-                report = await executeBatchViaMultiAgentNative(targets, retryCount);
+                report = await executeBatchViaMultiAgentNative(dispatchTargets, retryCount);
             } catch (_) {
                 report = null;
             }
             if (report && report.busyConflict) {
+                allowedEntries.forEach(e => applyStateToTaskAndCanonical(e.task, 'CANCELLED', { reason: report.error || '실행 잠금 충돌' }));
+                autoSave();
                 se.textContent = '실행 경합 방지';
                 se.style.color = 'var(--md-on-surface-variant)';
                 showToast('실행 차단', 'hourglass_top', report.error || '다른 예약 실행이 진행 중입니다.', 'warn');
@@ -5811,25 +6546,71 @@
                 return;
             }
             if (report && Array.isArray(report.items)) {
-                lastExecutionReportData = report;
-                localStorage.setItem('aurora_last_report_data', JSON.stringify(report));
+                const blockedItemsByOrigIdx = new Map(blockedEntries.map(b => [b.idx, {
+                    id: b.task.id || '',
+                    accountId: b.task.accountId || '',
+                    name: b.task.name || '작업',
+                    userId: b.task.userId || '',
+                    court: b.task.court || '',
+                    date: b.task.date || '',
+                    time1: b.task.time1 || '',
+                    time2: b.task.time2 || '선택안함',
+                    status: b.blockState || 'BLOCKED',
+                    serverVerified: b.blockState || 'BLOCKED',
+                    executionState: b.blockState || 'BLOCKED',
+                    responseMsg: b.reason
+                }]));
+                const dispatchedItemsByOrigIdx = new Map();
+                allowedEntries.forEach((e, di) => {
+                    if (report.items[di]) dispatchedItemsByOrigIdx.set(e.idx, report.items[di]);
+                });
+                const mergedItems = targets.map((t, idx) =>
+                    blockedItemsByOrigIdx.get(idx) || dispatchedItemsByOrigIdx.get(idx) || {
+                        id: t.id || '',
+                        accountId: t.accountId || '',
+                        name: t.name || '작업',
+                        status: 'FAILED',
+                        serverVerified: 'FAILED',
+                        executionState: 'FAILED',
+                        responseMsg: '실행 결과 없음'
+                    }
+                );
+                const mergedReport = {
+                    ...report,
+                    totalTargets: targets.length,
+                    failCount: (Number(report.failCount) || 0) + blockedEntries.length,
+                    items: mergedItems
+                };
+                lastExecutionReportData = mergedReport;
+                localStorage.setItem('aurora_last_report_data', JSON.stringify(mergedReport));
                 if (window.AndroidBridge.clearLastExecutionResultNative) {
                     window.AndroidBridge.clearLastExecutionResultNative();
                 }
 
-                const succCnt = Number(report.successCount) || 0;
-                const failCnt = Number(report.failCount) || 0;
-                const confCnt = (Number(report.confirmedCount) || 0) + (Number(report.recoveredCount) || 0);
-                const unconfCnt = Number(report.unconfirmedCount) || 0;
+                const succCnt = Number(mergedReport.successCount) || 0;
+                const failCnt = Number(mergedReport.failCount) || 0;
+                const confCnt = (Number(mergedReport.confirmedCount) || 0) + (Number(mergedReport.recoveredCount) || 0);
+                const unconfCnt = Number(mergedReport.unconfirmedCount) || 0;
                 const verNote = confCnt > 0 ? ` (실서버 확정 ${confCnt}건)` : (unconfCnt > 0 ? ` (미등재 ${unconfCnt}건)` : '');
 
-                report.items.forEach(it => {
+                mergedReport.items.forEach((it, idx) => {
+                    const targetTask = targets[idx];
+                    const itemState = resolveReportItemExecState(it, !!mergedReport.cancelled);
+                    it.executionState = itemState;
+                    if (targetTask) {
+                        if (it.lastRun) targetTask.lastRun = it.lastRun;
+                        applyStateToTaskAndCanonical(targetTask, itemState, {
+                            reason: itemState === 'SUCCEEDED' ? '' : (it.responseMsg || it.status),
+                            serverVerified: it.serverVerified || '',
+                            runId: execRunId
+                        });
+                    }
                     const winNote = it.winningAgent ? ` [${it.winningAgent}]` : '';
-                    appendLog(` · ${it.name || it.userId || '계정'} (${it.court} ${it.time1})${winNote} → ${it.responseMsg}`, it.status === 'COMPLETED' ? 'success' : 'error');
+                    appendLog(` · ${it.name || it.userId || '계정'} (${it.court} ${it.time1})${winNote} → ${it.responseMsg}`, itemState === 'SUCCEEDED' ? 'success' : 'error');
                 });
-                appendLog(report.cancelled ? `■ 멀티 에이전트 배치 중지 — 성공 ${succCnt}건 · 미완료 ${failCnt}건` : `✓ 멀티 에이전트 배치 종료 — 성공 ${succCnt}건${verNote} / 실패 ${failCnt}건`, succCnt > 0 ? 'success' : 'error');
+                appendLog(mergedReport.cancelled ? `■ 멀티 에이전트 배치 중지 — 성공 ${succCnt}건 · 미완료 ${failCnt}건` : `✓ 멀티 에이전트 배치 종료 — 성공 ${succCnt}건${verNote} / 실패 ${failCnt}건`, succCnt > 0 ? 'success' : 'error');
 
-                if (report.cancelled && succCnt === 0) {
+                if (mergedReport.cancelled && succCnt === 0) {
                     se.textContent = '실행 중지';
                     se.style.color = 'var(--md-on-surface-variant)';
                 } else if (failCnt === 0 && succCnt > 0) {
@@ -5843,25 +6624,27 @@
                     se.style.color = 'var(--contrast-danger)';
                 }
                 showToast(
-                    report.cancelled ? '실행 중지됨' : (succCnt > 0 ? '멀티 에이전트 완료' : '예약 실패'),
-                    report.cancelled ? 'stop' : (succCnt > 0 ? 'hub' : 'error'),
-                    `성공 ${succCnt}건${verNote} · ${report.cancelled ? '중지/미완료' : '실패'} ${failCnt}건`,
-                    report.cancelled ? 'warn' : (succCnt > 0 ? (failCnt === 0 ? 'success' : 'warn') : 'error')
+                    mergedReport.cancelled ? '실행 중지됨' : (succCnt > 0 ? '멀티 에이전트 완료' : '예약 실패'),
+                    mergedReport.cancelled ? 'stop' : (succCnt > 0 ? 'hub' : 'error'),
+                    `성공 ${succCnt}건${verNote} · ${mergedReport.cancelled ? '중지/미완료' : '실패'} ${failCnt}건`,
+                    mergedReport.cancelled ? 'warn' : (succCnt > 0 ? (failCnt === 0 ? 'success' : 'warn') : 'error')
                 );
                 sendSystemNotification(
-                    report.cancelled ? 'TECO 예약 실행 중지' : (succCnt > 0 ? 'TECO 멀티 에이전트 예약 완료' : 'TECO 예약 실패 알림'),
+                    mergedReport.cancelled ? 'TECO 예약 실행 중지' : (succCnt > 0 ? 'TECO 멀티 에이전트 예약 완료' : 'TECO 예약 실패 알림'),
                     `총 ${targets.length}건 중 성공 ${succCnt}건${verNote}, 실패 ${failCnt}건.`
                 );
                 if (rcRunObj) {
-                    rcRunObj.stopRequested = !!report.cancelled;
+                    rcRunObj.stopRequested = !!mergedReport.cancelled;
                     rcRunObj.items.forEach((it, idx) => {
-                        const ri = report.items[idx];
+                        const ri = mergedReport.items[idx];
                         if (ri) {
-                            const done = ri.status === 'COMPLETED';
-                            const canceled = !done && (ri.status === 'CANCELLED' || !!report.cancelled);
+                            const stCode = resolveReportItemExecState(ri, !!mergedReport.cancelled);
+                            const done = stCode === 'SUCCEEDED';
+                            const canceled = !done && stCode === 'CANCELLED';
                             window.rcUpdateRunItem?.(rcRunObj, idx, {
                                 status: done ? 'done' : (canceled ? 'canceled' : 'failed'),
                                 phase: done ? 'complete' : (canceled ? 'stopped' : 'failed'),
+                                execState: stCode,
                                 court: ri.court || it.court,
                                 reason: done ? '' : (ri.responseMsg || (canceled ? '실행 중지됨' : '실패')),
                                 attempt: ri.attemptsUsed || 1,
@@ -5872,17 +6655,47 @@
                     });
                     window.rcFinishRun?.(rcRunObj);
                 } else {
-                    window.rcRecordCompletedReport?.(report, opts.modeLabel || '스웜 병렬 실행');
+                    window.rcRecordCompletedReport?.(mergedReport, opts.modeLabel || '스웜 병렬 실행');
                 }
-                syncPostExecutionAccountStates(report.items);
+                autoSave();
+                syncPostExecutionAccountStates(mergedReport.items);
                 renderCards();
+                window.renderWorkBoard?.(true);
                 window.syncFolioConsole?.();
-            bumpUiStateVersion();
+                bumpUiStateVersion();
                 return;
             }
         }
 
-        const targetResults = targets.map((t, idx) => ({
+        const blockedEntryResultByIdx = new Map(blockedEntries.map(b => [b.idx, {
+            idx: b.idx,
+            task: b.task,
+            customFallbacks: Array.isArray(b.task.fallbacks) ? b.task.fallbacks : [],
+            requestedCourt: b.task.court || '2코트',
+            requestedTime1: b.task.time1 || '',
+            requestedTime2: b.task.time2 || '선택안함',
+            activeCourt: b.task.court || '2코트',
+            activeTime1: b.task.time1 || '',
+            activeTime2: b.task.time2 || '선택안함',
+            fallbackPolicy: b.task.fallbackPolicy || 'SAME_TIME_OTHER_COURT',
+            fallbackUsed: false,
+            fallbackNote: '',
+            triedSlots: new Set(),
+            attemptsUsed: 0,
+            status: b.blockState || 'BLOCKED',
+            serverVerified: b.blockState || 'BLOCKED',
+            executionState: b.blockState || 'BLOCKED',
+            ambiguousPreVerified: '',
+            uncertainHalted: false,
+            matchedBooking: '',
+            permanentStop: true,
+            responseCode: -1,
+            latencyMs: 0,
+            lastRes: null,
+            responseMsg: b.reason
+        }]));
+
+        const targetResults = allowedEntries.map(({ idx, task: t }) => ({
             idx,
             task: t,
             customFallbacks: Array.isArray(t.fallbacks) ? t.fallbacks : [],
@@ -5899,6 +6712,7 @@
             attemptsUsed: 0,
             status: 'FAILED',
             serverVerified: 'FAILED',
+            executionState: 'FAILED',
             ambiguousPreVerified: '',
             uncertainHalted: false,
             matchedBooking: '',
@@ -6082,13 +6896,14 @@
         let confirmedCount = 0;
         let recoveredCount = targetResults.filter(e => e.ambiguousPreVerified === 'RECOVERED').length;
         let unconfirmedCount = 0;
-        if (rcRunObj) {
-            targetResults.forEach(entry => {
-                if (entry.status === 'COMPLETED' && entry.ambiguousPreVerified !== 'RECOVERED') {
+        targetResults.forEach(entry => {
+            if (entry.status === 'COMPLETED' && !entry.ambiguousPreVerified) {
+                applyStateToTaskAndCanonical(entry.task, 'VERIFYING_RESULT', { runId: execRunId });
+                if (rcRunObj) {
                     window.rcUpdateRunItem?.(rcRunObj, entry.idx, { phase: 'commit', eventText: '실서버 예약 확인 대조 중' });
                 }
-            });
-        }
+            }
+        });
         if (window.AndroidBridge && window.AndroidBridge.verifyBookingOnServerNative) {
             const toVerify = targetResults.filter(e => {
                 if (e.ambiguousPreVerified) return false;
@@ -6121,13 +6936,33 @@
             }));
         }
 
-        const now = new Date();
-        const successCount = targetResults.filter(r => r.status === 'COMPLETED').length;
-        const failCount = targetResults.length - successCount;
+        const combinedEntries = targets.map((_, idx) =>
+            blockedEntryResultByIdx.get(idx) || targetResults.find(e => e.idx === idx)
+        ).filter(Boolean);
+
+        combinedEntries.forEach(entry => {
+            const stCode = resolveReportItemExecState({
+                status: entry.status,
+                serverVerified: entry.serverVerified,
+                executionState: entry.executionState && blockedEntryResultByIdx.has(entry.idx) ? entry.executionState : ''
+            }, wasAborted);
+            entry.executionState = stCode;
+            if (!blockedEntryResultByIdx.has(entry.idx)) {
+                applyStateToTaskAndCanonical(entry.task, stCode, {
+                    reason: stCode === 'SUCCEEDED' ? '' : entry.responseMsg,
+                    serverVerified: entry.serverVerified,
+                    runId: execRunId
+                });
+            }
+        });
+
+        const kstNowStr = formatKstTimestamp(Date.now());
+        const successCount = combinedEntries.filter(r => r.status === 'COMPLETED').length;
+        const failCount = combinedEntries.length - successCount;
 
         lastExecutionReportData = {
-            executedAt: now.toISOString(),
-            formattedTime: `${now.getFullYear()}.${String(now.getMonth()+1).padStart(2,'0')}.${String(now.getDate()).padStart(2,'0')} ${now.toTimeString().split(' ')[0]}`,
+            executedAt: new Date().toISOString(),
+            formattedTime: kstNowStr,
             totalTargets: targets.length,
             successCount: successCount,
             failCount: failCount,
@@ -6139,7 +6974,8 @@
             clockUncertaintyMs: serverConfig.clockUncertaintyMs || 500,
             cancelled: wasAborted,
             type: 'batch_execution',
-            items: targetResults.map(entry => ({
+            items: combinedEntries.map(entry => ({
+                id: entry.task.id || '',
                 accountId: entry.task.accountId || getAccountStableKey(entry.task) || '',
                 name: entry.task.name || '미지정 계정',
                 userId: entry.task.userId || '-',
@@ -6155,12 +6991,13 @@
                 folder: entry.task.folder || '기본 그룹',
                 status: entry.status,
                 serverVerified: entry.serverVerified,
+                executionState: entry.executionState,
                 matchedBooking: entry.matchedBooking,
                 responseCode: entry.responseCode,
                 latencyMs: entry.latencyMs,
                 attemptsUsed: entry.attemptsUsed,
                 responseMsg: entry.responseMsg,
-                lastRun: entry.task.lastRun || now.toTimeString().split(' ')[0]
+                lastRun: entry.task.lastRun || getKstNowParts(Date.now()).hms
             }))
         };
         localStorage.setItem('aurora_last_report_data', JSON.stringify(lastExecutionReportData));
@@ -6196,12 +7033,14 @@
         );
         if (rcRunObj) {
             rcRunObj.stopRequested = !!wasAborted;
-            targetResults.forEach(entry => {
-                const isDone = entry.status === 'COMPLETED';
-                const isCanceled = !isDone && (entry.status === 'CANCELLED' || wasAborted);
+            combinedEntries.forEach(entry => {
+                const stCode = entry.executionState || 'FAILED';
+                const isDone = stCode === 'SUCCEEDED' || (entry.status === 'COMPLETED' && stCode !== 'UNVERIFIED');
+                const isCanceled = !isDone && stCode === 'CANCELLED';
                 window.rcUpdateRunItem?.(rcRunObj, entry.idx, {
                     status: isDone ? 'done' : (isCanceled ? 'canceled' : 'failed'),
                     phase: isDone ? 'complete' : (isCanceled ? 'stopped' : 'failed'),
+                    execState: stCode,
                     court: entry.activeCourt,
                     reason: isDone ? '' : entry.responseMsg,
                     attempt: entry.attemptsUsed,
@@ -6211,10 +7050,13 @@
             });
             window.rcFinishRun?.(rcRunObj);
         }
+        autoSave();
         syncPostExecutionAccountStates(lastExecutionReportData.items);
         renderCards();
+        window.renderWorkBoard?.(true);
         window.syncFolioConsole?.();
         } finally {
+            if (journalWritten) clearActiveExecJournal(execRunId);
             window._isExecutingBatch = false;
             window._stopJsBatchRequested = false;
             window.syncFolioConsole?.();
@@ -6226,6 +7068,7 @@
         if (!Array.isArray(items) || !items.length) return;
         const completedKeys = new Set();
         let authDirty = false;
+        let taskStateDirty = false;
 
         items.forEach(it => {
             const msg = String(it.responseMsg || '');
@@ -6233,7 +7076,23 @@
             const acc = found?.acc;
             const sKey = acc ? getAccountStableKey(acc) : (it.accountId || '');
 
-            if (it.status === 'COMPLETED') {
+            const resolvedState = resolveReportItemExecState(it);
+            const matchedTask = (it.id ? accountsData.find(t => t && t.id === it.id) : null) ||
+                accountsData.find(t =>
+                    t && ((it.accountId && t.accountId === it.accountId && (!it.date || t.date === it.date)) ||
+                    (!it.accountId && it.name && t.name === it.name && (!it.date || t.date === it.date)))
+                );
+            if (matchedTask) {
+                const res = transitionTaskExecState(matchedTask, resolvedState, {
+                    reason: resolvedState === 'SUCCEEDED' ? '' : (msg || it.status || ''),
+                    serverVerified: it.serverVerified || '',
+                    forceSystemMigration: true
+                });
+                if (res.ok) taskStateDirty = true;
+                if (it.lastRun) matchedTask.lastRun = it.lastRun;
+            }
+
+            if (it.status === 'COMPLETED' || resolvedState === 'SUCCEEDED') {
                 if (sKey) completedKeys.add(sKey);
                 const prevLive = sKey ? liveSessionStatusStore[sKey] : '';
                 const prevUidLive = it.userId ? liveSessionStatusStore[it.userId] : '';
@@ -6253,6 +7112,13 @@
                 if (it.userId) liveSessionStatusStore[it.userId] = 'EXPIRED';
             }
         });
+        if (taskStateDirty) {
+            safeSetStorageJson('aurora_accounts', accountsData);
+            withSyncMotionSuppressed(() => {
+                renderCards();
+                window.renderWorkBoard?.(true);
+            });
+        }
 
         if (authDirty) {
             localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
@@ -6413,8 +7279,15 @@
         lastExecutionReportData = report;
         if (rawJson) localStorage.setItem('aurora_last_report_data', rawJson);
         applySchedStatusFromReport(report);
-        window.rcRecordCompletedReport?.(report, modeLabel || '백그라운드 예약 실행');
+        window.rcRecordCompletedReport?.(report, modeLabel || (report.recoveredFromCrash ? '중단 복구 감지' : '백그라운드 예약 실행'));
         syncPostExecutionAccountStates(report.items);
+        if (report.recoveredFromCrash || report.needsRecovery) {
+            const titleTxt = '이전 실행 중단 — 복구 확인 필요';
+            const descTxt = report.error || '예약 실행 도중 앱 또는 프로세스가 종료되었습니다. 중복 예약을 막기 위해 자동 재전송하지 않았으니 실서버 내역을 확인하세요.';
+            appendLog(`[RECOVERY] ${descTxt}`, 'error');
+            showToast('실행 중단 감지', 'warning', descTxt, 'warn');
+            window.openDetailNotice?.(titleTxt, descTxt);
+        }
         window.syncFolioConsole?.();
         return false;
     }
@@ -6632,6 +7505,14 @@
             if (window.AndroidBridge && window.AndroidBridge.cancelScheduledReservationNative) {
                 window.AndroidBridge.cancelScheduledReservationNative();
             }
+            accountsData.forEach(t => {
+                if (normalizeTaskExecState(t.execState) === 'QUEUED') {
+                    transitionTaskExecState(t, 'REGISTERED', { reason: '대기 타이머 취소됨' });
+                }
+            });
+            autoSave();
+            renderCards();
+            window.renderWorkBoard?.(true);
 
             appendLog('[SYS] 예약 스케줄러 대기가 취소되었습니다.', 'system');
             showToast('스케줄러 중지됨', 'stop', '예약 대기가 취소되었습니다', 'warn');
@@ -6675,6 +7556,30 @@
         const remainS = Math.floor((remainMs % 60000) / 1000);
 
         const targets = resolveSchedulerTargets();
+        const queueSeen = new Set();
+        const queueInvalid = targets.some(t => !validateTaskForExecution(t, queueSeen, Date.now()).ok);
+        if (window.ndPolicy?.() === 'block' && queueInvalid) {
+            isTimerWaiting = false;
+            scheduledTargetTime = null;
+            localStorage.setItem('aurora_scheduler_active', 'false');
+            localStorage.removeItem('aurora_scheduled_target_time');
+            if (btn) {
+                btn.innerHTML = '<span class="material-symbols-outlined">play_arrow</span><span>예약 스케줄러 시작</span>';
+                btn.className = 'nx-start';
+            }
+            showToast('사전 점검 차단', 'error', '규칙 위반 또는 중복 작업이 있어 예약 대기를 시작할 수 없습니다.', 'error');
+            window.openRunCenter?.('issues');
+            return;
+        }
+        targets.forEach(t => {
+            const st = normalizeTaskExecState(t.execState);
+            if (canTransitionTaskState(st, 'QUEUED')) {
+                transitionTaskExecState(t, 'QUEUED', { reason: `예약 대기 (${ts})` });
+            }
+        });
+        autoSave();
+        renderCards();
+        window.renderWorkBoard?.(true);
 
         // Pre-warm endpoint detection & server clock skew at registration time instead of T=0,
         // throttling automatic pings when toggling scheduler repeatedly within 30s.
@@ -6774,8 +7679,13 @@
             }
 
             if (!alreadyHandled) {
-                window.rcRecordCompletedReport?.(report, '백그라운드 예약 실행');
+                window.rcRecordCompletedReport?.(report, report.recoveredFromCrash ? '중단 복구 감지' : '백그라운드 예약 실행');
                 syncPostExecutionAccountStates(report.items);
+                if (report.recoveredFromCrash || report.needsRecovery) {
+                    const msgTxt = report.error || '이전 실행 도중 종료가 감지되어 실서버 확인이 필요합니다.';
+                    appendLog(`[RECOVERY] ${msgTxt}`, 'error');
+                    window.openDetailNotice?.('이전 실행 중단 — 복구 확인 필요', msgTxt);
+                }
             }
 
             const { totalCnt, succCnt, failCnt, confCnt, unconfCnt } = applySchedStatusFromReport(report);
@@ -6870,10 +7780,10 @@
             const se = document.getElementById('sched-status');
             if (se) { se.textContent = '지정 시각 대기중'; se.style.color = 'var(--md-primary)'; }
 
-            const targetDate = new Date(targetMs);
-            const timeStr = `${String(targetDate.getHours()).padStart(2,'0')}:${String(targetDate.getMinutes()).padStart(2,'0')}:${String(targetDate.getSeconds()).padStart(2,'0')}`;
+            const kstTarget = getKstNowParts(targetMs);
+            const timeStr = kstTarget.hms;
 
-            appendLog(`[SYS] 백그라운드 예약 스케줄러가 정상 복원되어 실행 중입니다. (목표: ${timeStr})`, 'system');
+            appendLog(`[SYS] 백그라운드 예약 스케줄러가 정상 복원되어 실행 중입니다. (목표: ${timeStr} KST)`, 'system');
             showToast('스케줄러 가동 중', 'timer', `${timeStr} 예약 대기 상태가 복원되었습니다`, 'default');
 
             startSchedulerCountdownInterval(timeStr);
@@ -6894,6 +7804,7 @@
             const se = document.getElementById('sched-status');
             if (se) { se.textContent = lastExecutionReportData ? '실행 완료' : '시각 경과'; se.style.color = lastExecutionReportData ? 'var(--md-success)' : 'var(--md-on-surface-variant)'; }
         }
+        reconcileTaskStatesOnStartup(!!(nativeStatus && nativeStatus.isRunning));
     }
 
     /* === Multi-Agent Swarm Orchestration State & Live UI === */

@@ -13,7 +13,7 @@ class ReservationBatchRunner(
     private val httpClient: DbgtaHttpClient,
     private val endpointDetector: ServerEndpointDetector,
     private val vault: CredentialVault,
-    private val sleeper: (Long) -> Unit = { ms -> Thread.sleep(ms) },
+    private val sleeper: (Long) -> Unit = DEFAULT_BATCH_SLEEPER,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
 

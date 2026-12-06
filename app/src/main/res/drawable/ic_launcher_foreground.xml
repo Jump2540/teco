@@ -5,42 +5,6 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#33FFFFFF"
-        android:pathData="M54,54m-30,0a30,30 0,1 1,60 0a30,30 0,1 1,-60 0" />
-    <path
-        android:fillColor="#FFFEF08A"
-        android:pathData="M54,28 C56,42 66,52 80,54 C66,56 56,66 54,80 C52,66 42,56 28,54 C42,52 52,42 54,28 Z" />
-    <path
-        android:fillColor="#FFFFFBEB"
-        android:pathData="M54,54m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
-    <path
-        android:fillColor="#FF1E1B4B"
-        android:pathData="M47,53m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
-    <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M48,51.5m-1,0a1,1 0,1 1,2 0a1,1 0,1 1,-2 0" />
-    <path
-        android:fillColor="#FF1E1B4B"
-        android:pathData="M61,53m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M62,51.5m-1,0a1,1 0,1 1,2 0a1,1 0,1 1,-2 0" />
-    <path
-        android:fillColor="#FFF472B6"
-        android:pathData="M43,58m-2.5,0a2.5,2 0,1 1,5 0a2.5,2 0,1 1,-5 0" />
-    <path
-        android:fillColor="#FFF472B6"
-        android:pathData="M65,58m-2.5,0a2.5,2 0,1 1,5 0a2.5,2 0,1 1,-5 0" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M51,57 Q54,61 57,57"
-        android:strokeColor="#FF1E1B4B"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.6" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M75,34 C75.5,37 77,38.5 80,39 C77,39.5 75.5,41 75,44 C74.5,41 73,39.5 70,39 C73,38.5 74.5,37 75,34 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M33,68 C33.5,70 34.5,71 36.5,71.5 C34.5,72 33.5,73 33,75 C32.5,73 31.5,72 29.5,71.5 C31.5,71 32.5,70 33,68 Z" />
+        android:pathData="M35.0,43.2 L45.2,43.2 C46.6,43.2 46.8,42.2 46.0,41.0 C44.3,38.5 45.8,33.4 50.5,33.4 C55.1,33.4 56.6,38.5 55.0,41.0 C54.2,42.2 54.3,43.2 55.8,43.2 L64.1,43.2 C65.9,43.2 66.6,43.9 66.6,45.8 L66.6,53.7 C66.6,55.1 67.6,55.3 68.8,54.4 C71.1,52.8 75.5,54.2 75.5,58.6 C75.5,63.0 71.1,64.5 68.8,62.9 C67.6,62.0 66.6,62.2 66.6,63.6 L66.6,72.0 C66.6,73.8 65.9,74.6 64.1,74.6 L55.3,74.6 C54.0,74.6 53.9,73.6 54.6,72.5 C56.1,70.2 54.6,66.2 50.2,66.2 C45.8,66.2 44.4,70.2 45.8,72.5 C46.6,73.6 46.5,74.6 45.2,74.6 L35.0,74.6 C33.2,74.6 32.5,73.8 32.5,72.0 L32.5,63.6 C32.5,62.2 33.4,62.2 34.6,62.9 C37.0,64.3 40.6,63.0 40.6,58.6 C40.6,54.3 37.0,53.0 34.6,54.4 C33.4,55.1 32.5,55.0 32.5,53.7 L32.5,45.8 C32.5,43.9 33.2,43.2 35.0,43.2 Z" />
 </vector>

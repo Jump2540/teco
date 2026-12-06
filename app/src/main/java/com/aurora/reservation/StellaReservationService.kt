@@ -159,7 +159,7 @@ class StellaReservationService : Service() {
         val targetTime = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
 
         val contentText = if (isScheduled && targetTime > System.currentTimeMillis()) {
-            val hhmmss = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date(targetTime))
+            val hhmmss = KstClock.formatHms(targetTime)
             "[지정 시각 $hhmmss] 정밀 자동 예약 대기 중"
         } else {
             "백그라운드 세션 감시 및 대기 가동 중"
@@ -310,8 +310,6 @@ class StellaReservationService : Service() {
                     val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
                     val retryCount = prefs.getInt(KEY_RETRY_COUNT, 3)
 
-                    prefs.edit().putBoolean(KEY_IS_SCHEDULED, false).apply()
-
                     val endpointRepo = PrefsServerEndpointRepository(prefs)
                     val initialEndpoints = endpointRepo.load()
 
@@ -334,6 +332,8 @@ class StellaReservationService : Service() {
                         return@execute
                     }
 
+                    prefs.edit().putBoolean(KEY_IS_SCHEDULED, false).commit()
+
                     val vault = CredentialVault.create(this)
                     val agentConfig = AgentSwarmConfig.fromJson(prefs.getString(KEY_AGENT_CONFIG_JSON, ""))
                     val runner = ReservationBatchRunner(
@@ -341,38 +341,45 @@ class StellaReservationService : Service() {
                         endpointDetector = endpointDetector,
                         vault = vault
                     )
+                    val bgRunId = "bg_${targetTs.takeIf { it > 0L } ?: System.currentTimeMillis()}"
+                    val journalStore = ExecutionJournal.PrefsJournalStore(prefs)
+                    ExecutionJournal.beginRun(journalStore, bgRunId, "BACKGROUND", tasksJson)
 
-                    val output = runner.runBatch(
-                        tasksJson = tasksJson,
-                        retryCount = retryCount,
-                        initialEndpoints = initialEndpoints,
-                        agentConfig = agentConfig,
-                        cancelFlag = bgCancelFlag
-                    )
-                    endpointRepo.save(output.updatedEndpoints)
-                    if (output.updatedEndpoints.lastDetectedTime.isNotBlank()) {
-                        endpointRepo.updateLastDetectedTime(
-                            output.updatedEndpoints.lastDetectedTime,
-                            output.updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    try {
+                        val output = runner.runBatch(
+                            tasksJson = tasksJson,
+                            retryCount = retryCount,
+                            initialEndpoints = initialEndpoints,
+                            agentConfig = agentConfig,
+                            cancelFlag = bgCancelFlag
                         )
+                        endpointRepo.save(output.updatedEndpoints)
+                        if (output.updatedEndpoints.lastDetectedTime.isNotBlank()) {
+                            endpointRepo.updateLastDetectedTime(
+                                output.updatedEndpoints.lastDetectedTime,
+                                output.updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                            )
+                        }
+
+                        prefs.edit()
+                            .putString(KEY_LAST_REPORT_JSON, output.reportJson)
+                            .putString(KEY_LAST_EXECUTION_TIME, KstClock.formatTimestamp())
+                            .commit()
+
+                        postCompletionNotification(
+                            totalTargets = output.totalTargets,
+                            successCount = output.successCount,
+                            confirmedCount = output.confirmedCount,
+                            recoveredCount = output.recoveredCount,
+                            unconfirmedCount = output.unconfirmedCount,
+                            failCount = output.failCount,
+                            retryCount = retryCount,
+                            reportJson = output.reportJson
+                        )
+                        MainActivity.notifyBackgroundExecutionCompleted(output.reportJson)
+                    } finally {
+                        ExecutionJournal.finishRun(journalStore, bgRunId)
                     }
-
-                    prefs.edit()
-                        .putString(KEY_LAST_REPORT_JSON, output.reportJson)
-                        .putString(KEY_LAST_EXECUTION_TIME, SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.KOREA).format(Date()))
-                        .apply()
-
-                    postCompletionNotification(
-                        totalTargets = output.totalTargets,
-                        successCount = output.successCount,
-                        confirmedCount = output.confirmedCount,
-                        recoveredCount = output.recoveredCount,
-                        unconfirmedCount = output.unconfirmedCount,
-                        failCount = output.failCount,
-                        retryCount = retryCount,
-                        reportJson = output.reportJson
-                    )
-                    MainActivity.notifyBackgroundExecutionCompleted(output.reportJson)
                 } finally {
                     releaseBatchExecution(bgCancelFlag)
                     releaseWakeLock()
@@ -717,6 +724,17 @@ class StellaReservationService : Service() {
 
         fun restoreScheduleOnBoot(context: Context, fromBootBroadcast: Boolean = false) {
             val prefs = getPrefs(context)
+            if (!isBatchRunning()) {
+                val recovered = ExecutionJournal.consumeInterruptedRecoveryReport(
+                    ExecutionJournal.PrefsJournalStore(prefs)
+                )
+                if (!recovered.isNullOrBlank()) {
+                    prefs.edit()
+                        .putString(KEY_LAST_REPORT_JSON, recovered)
+                        .putString(KEY_LAST_EXECUTION_TIME, KstClock.formatTimestamp())
+                        .commit()
+                }
+            }
             val isScheduled = prefs.getBoolean(KEY_IS_SCHEDULED, false)
             val targetTime = prefs.getLong(KEY_TARGET_TIMESTAMP, 0L)
             if (isScheduled) {

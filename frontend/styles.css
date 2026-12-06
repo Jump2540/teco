@@ -2555,3 +2555,56 @@ html.motion-lite *::after {
     scroll-behavior: auto !important;
   }
 }
+
+.task-state-pill.tone-success {
+  background: rgba(22, 101, 68, 0.14);
+  color: var(--contrast-success);
+  border-color: rgba(22, 101, 68, 0.32);
+}
+.task-state-pill.tone-danger {
+  background: color-mix(in srgb, var(--md-error) 14%, var(--md-surface));
+  color: var(--md-error);
+  border-color: color-mix(in srgb, var(--md-error) 45%, transparent);
+}
+.task-state-pill.tone-warn {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+:root.dark .task-state-pill.tone-warn {
+  color: #fbbf24;
+}
+.task-state-pill.tone-queued,
+.task-state-pill.tone-active {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-color: color-mix(in srgb, var(--md-primary) 30%, transparent);
+}
+.work-tag[data-kind=warn] {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+:root.dark .work-tag[data-kind=warn] {
+  color: #fbbf24;
+}
+.work-tag[data-kind=danger],
+.sm-state.decrypt_error {
+  background: color-mix(in srgb, var(--md-error) 14%, var(--md-surface));
+  color: var(--md-error);
+  border-color: color-mix(in srgb, var(--md-error) 45%, transparent);
+}
+.sa-freshness-pill {
+  margin: 8px 0 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.45;
+  background: rgba(217, 119, 6, 0.10);
+  color: #92400e;
+  border: 1px solid rgba(217, 119, 6, 0.30);
+}
+:root.dark .sa-freshness-pill {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.12);
+}

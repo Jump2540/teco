@@ -26,14 +26,25 @@ data class AccountSecrets(
 data class AccountSecretStatus(
     val hasPassword: Boolean,
     val hasSession: Boolean,
-    val maskedSession: String
+    val maskedSession: String,
+    val decryptError: Boolean = false,
+    val decryptErrorDetail: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("hasPassword", hasPassword)
         put("hasSession", hasSession)
         put("maskedSession", maskedSession)
+        put("decryptError", decryptError)
+        put("recoveryRequired", decryptError)
+        put("errorMessage", decryptErrorDetail)
     }
 }
+
+private data class DecryptRecordResult(
+    val secrets: AccountSecrets?,
+    val corruptPayloadPresent: Boolean = false,
+    val errorDetail: String = ""
+)
 
 interface SecretCipher {
     fun encrypt(plainText: String): String
@@ -135,10 +146,17 @@ class AndroidKeystoreSecretCipher(
         require(combined.size > GCM_IV_LENGTH) { "Corrupted vault payload" }
         val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
         val ciphertext = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-        val plainBytes = cipher.doFinal(ciphertext)
-        return String(plainBytes, StandardCharsets.UTF_8)
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plainBytes = cipher.doFinal(ciphertext)
+            String(plainBytes, StandardCharsets.UTF_8)
+        } catch (e: Exception) {
+            if (isRecoverableKeystoreError(e)) {
+                cachedKey = null
+            }
+            throw e
+        }
     }
 
     companion object {
@@ -223,20 +241,37 @@ class CredentialVault(
     }
 
     private fun getCredentialsLocked(canonicalId: String): AccountSecrets? {
-        val primary = decryptRecord(keyFor(canonicalId))
+        val res = getCredentialsWithStatusLocked(canonicalId)
+        if (res.corruptPayloadPresent && res.secrets == null) {
+            val latestEncoded = store.getString(keyFor(canonicalId))
+            statusCache[canonicalId] = latestEncoded to AccountSecretStatus(
+                hasPassword = false,
+                hasSession = false,
+                maskedSession = "",
+                decryptError = true,
+                decryptErrorDetail = res.errorDetail
+            )
+        }
+        return res.secrets
+    }
+
+    private fun getCredentialsWithStatusLocked(canonicalId: String): DecryptRecordResult {
+        val primary = decryptRecordWithStatus(keyFor(canonicalId))
         // Heal legacy modal/account_modal prefixed records saved by older builds
         val legacyKeys = listOf("account_modal:$canonicalId", "modal:$canonicalId")
         for (legacyId in legacyKeys) {
-            val legacy = decryptRecord(keyFor(legacyId)) ?: continue
-            val mergedUserId = primary?.userId?.ifBlank { null } ?: legacy.userId
-            val mergedPw = primary?.userPw?.ifBlank { null } ?: legacy.userPw
-            val mergedPhp = primary?.phpsessid?.ifBlank { null } ?: legacy.phpsessid
-            val mergedUniq = primary?.uniqid?.ifBlank { null } ?: legacy.uniqid
+            val legacyRes = decryptRecordWithStatus(keyFor(legacyId))
+            val legacy = legacyRes.secrets ?: continue
+            val pSec = primary.secrets
+            val mergedUserId = pSec?.userId?.ifBlank { null } ?: legacy.userId
+            val mergedPw = pSec?.userPw?.ifBlank { null } ?: legacy.userPw
+            val mergedPhp = pSec?.phpsessid?.ifBlank { null } ?: legacy.phpsessid
+            val mergedUniq = pSec?.uniqid?.ifBlank { null } ?: legacy.uniqid
             val merged = AccountSecrets(
                 userPw = mergedPw,
                 phpsessid = mergedPhp,
                 uniqid = mergedUniq,
-                updatedAt = maxOf(primary?.updatedAt ?: 0L, legacy.updatedAt),
+                updatedAt = maxOf(pSec?.updatedAt ?: 0L, legacy.updatedAt),
                 userId = mergedUserId
             )
             val json = JSONObject().apply {
@@ -248,24 +283,33 @@ class CredentialVault(
             }
             store.putString(keyFor(canonicalId), cipher.encrypt(json.toString()))
             store.remove(keyFor(legacyId))
-            return merged
+            return DecryptRecordResult(merged)
         }
         return primary
     }
 
-    private fun decryptRecord(storageKey: String): AccountSecrets? {
-        val encoded = store.getString(storageKey) ?: return null
-        return runCatching {
+    private fun decryptRecordWithStatus(storageKey: String): DecryptRecordResult {
+        val encoded = store.getString(storageKey) ?: return DecryptRecordResult(null, false, "")
+        return try {
             val raw = cipher.decrypt(encoded)
             val obj = JSONObject(raw)
-            AccountSecrets(
-                userPw = obj.optString("userPw", ""),
-                phpsessid = obj.optString("phpsessid", ""),
-                uniqid = obj.optString("uniqid", ""),
-                updatedAt = obj.optLong("updatedAt", 0L),
-                userId = obj.optString("userId", "")
+            DecryptRecordResult(
+                secrets = AccountSecrets(
+                    userPw = obj.optString("userPw", ""),
+                    phpsessid = obj.optString("phpsessid", ""),
+                    uniqid = obj.optString("uniqid", ""),
+                    updatedAt = obj.optLong("updatedAt", 0L),
+                    userId = obj.optString("userId", "")
+                ),
+                corruptPayloadPresent = false
             )
-        }.getOrNull()
+        } catch (e: Exception) {
+            DecryptRecordResult(
+                secrets = null,
+                corruptPayloadPresent = true,
+                errorDetail = "Keystore 복호화 실패 (${e.javaClass.simpleName}: ${e.message ?: "손상/키 변경"})"
+            )
+        }
     }
 
     fun getStatus(accountId: String): AccountSecretStatus {
@@ -279,19 +323,43 @@ class CredentialVault(
                 return cached.second
             }
         }
-        val secrets = getCredentials(canonicalId)
+        val res = synchronized(VAULT_LOCK) { getCredentialsWithStatusLocked(canonicalId) }
+        val secrets = res.secrets
         val latestEncoded = store.getString(key)
-        val status = if (secrets == null) {
-            AccountSecretStatus(false, false, "")
-        } else {
-            AccountSecretStatus(
+        val status = when {
+            secrets != null -> AccountSecretStatus(
                 hasPassword = secrets.userPw.isNotBlank(),
                 hasSession = secrets.phpsessid.isNotBlank(),
                 maskedSession = maskToken(secrets.phpsessid)
             )
+            res.corruptPayloadPresent -> AccountSecretStatus(
+                hasPassword = false,
+                hasSession = false,
+                maskedSession = "",
+                decryptError = true,
+                decryptErrorDetail = res.errorDetail
+            )
+            else -> AccountSecretStatus(false, false, "")
         }
         statusCache[canonicalId] = latestEncoded to status
         return status
+    }
+
+    fun recoverCorruptedEntry(accountId: String): Boolean {
+        val canonicalId = normalizeAccountId(accountId)
+        if (canonicalId.isBlank()) return false
+        return synchronized(VAULT_LOCK) {
+            val res = getCredentialsWithStatusLocked(canonicalId)
+            if (res.corruptPayloadPresent) {
+                store.remove(keyFor(canonicalId))
+                store.remove(keyFor("account_modal:$canonicalId"))
+                store.remove(keyFor("modal:$canonicalId"))
+                statusCache.remove(canonicalId)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     fun getBulkStatusesJson(accountIdsJson: String): JSONObject {

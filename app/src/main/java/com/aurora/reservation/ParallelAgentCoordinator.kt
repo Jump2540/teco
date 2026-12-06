@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+internal val DEFAULT_BATCH_SLEEPER: (Long) -> Unit = { ms -> Thread.sleep(ms) }
+
 /**
  * Orchestrates multiple parallel reservation workers per execution wave:
  * - Scout Agent: scrapes live open slots (/m/sub01_07_01.html) in parallel so fallback is instant.
@@ -103,7 +105,7 @@ internal class ParallelAgentCoordinator(
     private val httpClient: DbgtaHttpClient,
     private val endpointDetector: ServerEndpointDetector,
     private val vault: CredentialVault,
-    private val sleeper: (Long) -> Unit = { ms -> Thread.sleep(ms) },
+    private val sleeper: (Long) -> Unit = DEFAULT_BATCH_SLEEPER,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
 
@@ -139,6 +141,11 @@ internal class ParallelAgentCoordinator(
         @Volatile var ambiguousVerifiedResult: BookingVerificationResult? = null,
         @Volatile var lastResult: ReservationSendResult? = null,
         @Volatile var lastExecutedAt: String = "",
+        val id: String = "",
+        val blocked: Boolean = false,
+        val blockedReason: String = "",
+        val needsRecovery: Boolean = false,
+        val recoveryReason: String = "",
         val triedSlots: MutableSet<String> = ConcurrentHashMap.newKeySet(),
         val verifyLock: Any = Any()
     )
@@ -154,43 +161,47 @@ internal class ParallelAgentCoordinator(
         val config = rawConfig.normalized()
         val tasksArray = runCatching { JSONArray(tasksJson) }.getOrNull() ?: JSONArray()
         val safeRetry = retryCount.coerceIn(1, 20)
-        val nowFormatted = SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.KOREA).format(Date(clock()))
-
-        var activeEndpoints = initialEndpoints
-        val uniqueAccounts = collectUniqueTasksByAccount(tasksArray)
-        val staleTasks = uniqueAccounts.filter { (accId, _) ->
-            val secrets = vault.getCredentials(accId)
-            secrets != null &&
-                secrets.userPw.isNotBlank() &&
-                (secrets.phpsessid.isBlank() ||
-                    secrets.updatedAt <= 0L ||
-                    (clock() - secrets.updatedAt) >= ReservationBatchRunner.PROACTIVE_SESSION_REFRESH_AGE_MS)
-        }
-        if (!cancelFlag.get() && staleTasks.isNotEmpty()) {
-            refreshAccountsConcurrently(staleTasks, activeEndpoints)
-        }
-
-        var detectedDuringBatch = false
-        if (!cancelFlag.get() && activeEndpoints.autoDetect && !activeEndpoints.isDetectionFresh(clock())) {
-            val cookieForDetect = firstAvailableCookieHeader(tasksArray)
-            val detected = endpointDetector.detect(activeEndpoints.baseUrl, cookieForDetect)
-            if (detected.success && detected.saveUrl.isNotBlank()) {
-                activeEndpoints = activeEndpoints.copy(
-                    saveUrl = detected.saveUrl,
-                    scheduleUrl = detected.scheduleUrl,
-                    lastDetectedTime = detected.detectedAt,
-                    lastDetectedEpochMs = clock()
-                )
-                detectedDuringBatch = true
-            }
-        }
+        val nowMs = clock()
+        val nowFormatted = KstClock.formatTimestamp(nowMs)
 
         val states = mutableListOf<TaskRuntimeState>()
+        val seenAccountDates = mutableSetOf<String>()
+        val activeTasksForPrep = JSONArray()
         for (i in 0 until tasksArray.length()) {
             val t = tasksArray.optJSONObject(i) ?: continue
-            val court = t.optString("court", "2코트").ifBlank { "2코트" }
-            val time1 = t.optString("time1", "")
-            val time2 = t.optString("time2", "선택안함").ifBlank { "선택안함" }
+            val courtRaw = t.optString("court", "2코트").ifBlank { "2코트" }
+            val time1Raw = t.optString("time1", "")
+            val time2Raw = t.optString("time2", "선택안함").ifBlank { "선택안함" }
+            val dateRaw = t.optString("date", "")
+            val accId = resolveAccountId(t, i)
+            val canonicalAccId = CredentialVault.normalizeAccountId(accId)
+            val displayName = t.optString("name", "")
+            val ruleCheck = BookingRuleGuard.validateTaskForExecution(dateRaw, courtRaw, time1Raw, time2Raw, nowMs)
+            val court = if (ruleCheck.normalizedCourt.isNotBlank()) ruleCheck.normalizedCourt else courtRaw
+            val time1 = if (ruleCheck.normalizedTime1.isNotBlank()) ruleCheck.normalizedTime1 else time1Raw
+            val time2 = if (ruleCheck.normalizedTime2.isNotBlank()) ruleCheck.normalizedTime2 else time2Raw
+            val normDate = if (ruleCheck.normalizedDate.isNotBlank()) ruleCheck.normalizedDate else dateRaw
+
+            val vaultStatus = if (canonicalAccId.isNotBlank()) runCatching { vault.getStatus(canonicalAccId) }.getOrNull() else null
+            var taskNeedsRecovery = false
+            var taskRecoveryReason = ""
+            var taskBlocked = false
+            var taskBlockedReason = ""
+            if (vaultStatus != null && vaultStatus.decryptError) {
+                taskNeedsRecovery = true
+                taskRecoveryReason = vaultStatus.decryptErrorDetail.ifBlank { "Keystore 세션 복호화 실패 — 복구/재로그인 필요" }
+            } else if (!ruleCheck.valid) {
+                taskBlocked = true
+                taskBlockedReason = ruleCheck.blockReason
+            } else if (canonicalAccId.isNotBlank() && !seenAccountDates.add("$canonicalAccId|$normDate")) {
+                taskBlocked = true
+                val label = displayName.ifBlank { accId }
+                taskBlockedReason = "동일 계정($label) · 동일 날짜($normDate) 배치 내 중복 실행 차단"
+            }
+            if (!taskNeedsRecovery && !taskBlocked) {
+                activeTasksForPrep.put(t)
+            }
+
             val customFallbacks = buildList {
                 val fbArr = t.optJSONArray("fallbacks")
                 if (fbArr != null) {
@@ -215,10 +226,10 @@ internal class ParallelAgentCoordinator(
             states.add(
                 TaskRuntimeState(
                     index = i,
-                    accountId = resolveAccountId(t, i),
-                    name = t.optString("name", ""),
+                    accountId = accId,
+                    name = displayName,
                     userId = t.optString("userId", ""),
-                    dateStr = t.optString("date", ""),
+                    dateStr = normDate,
                     folder = t.optString("folder", "기본 그룹"),
                     requestedCourt = court,
                     requestedTime1 = time1,
@@ -232,9 +243,44 @@ internal class ParallelAgentCoordinator(
                     activeCourt = court,
                     activeTime1 = time1,
                     activeTime2 = time2,
-                    lastExecutedAt = nowFormatted
+                    permanentStop = (taskBlocked || taskNeedsRecovery),
+                    lastExecutedAt = nowFormatted,
+                    id = t.optString("id", ""),
+                    blocked = taskBlocked,
+                    blockedReason = taskBlockedReason,
+                    needsRecovery = taskNeedsRecovery,
+                    recoveryReason = taskRecoveryReason
                 )
             )
+        }
+
+        var activeEndpoints = initialEndpoints
+        val uniqueAccounts = collectUniqueTasksByAccount(activeTasksForPrep)
+        val staleTasks = uniqueAccounts.filter { (accId, _) ->
+            val secrets = vault.getCredentials(accId)
+            secrets != null &&
+                secrets.userPw.isNotBlank() &&
+                (secrets.phpsessid.isBlank() ||
+                    secrets.updatedAt <= 0L ||
+                    (clock() - secrets.updatedAt) >= ReservationBatchRunner.PROACTIVE_SESSION_REFRESH_AGE_MS)
+        }
+        if (!cancelFlag.get() && staleTasks.isNotEmpty()) {
+            refreshAccountsConcurrently(staleTasks, activeEndpoints)
+        }
+
+        var detectedDuringBatch = false
+        if (!cancelFlag.get() && activeTasksForPrep.length() > 0 && activeEndpoints.autoDetect && !activeEndpoints.isDetectionFresh(clock())) {
+            val cookieForDetect = firstAvailableCookieHeader(activeTasksForPrep)
+            val detected = endpointDetector.detect(activeEndpoints.baseUrl, cookieForDetect)
+            if (detected.success && detected.saveUrl.isNotBlank()) {
+                activeEndpoints = activeEndpoints.copy(
+                    saveUrl = detected.saveUrl,
+                    scheduleUrl = detected.scheduleUrl,
+                    lastDetectedTime = detected.detectedAt,
+                    lastDetectedEpochMs = clock()
+                )
+                detectedDuringBatch = true
+            }
         }
 
         val workerStates = ConcurrentHashMap<String, AgentWorkerSnapshot>()
@@ -259,8 +305,13 @@ internal class ParallelAgentCoordinator(
                     accountName = st.name.ifBlank { st.userId.ifBlank { "작업 ${st.index + 1}" } },
                     court = st.requestedCourt,
                     timeSlot = slotSummary,
-                    status = "WAITING",
-                    message = if (w == 0) "즉시 발송 대기" else "+${w * config.staggerMs}ms 분산 대기",
+                    status = if (st.needsRecovery || st.blocked) "REJECTED" else "WAITING",
+                    message = when {
+                        st.needsRecovery -> st.recoveryReason
+                        st.blocked -> st.blockedReason
+                        w == 0 -> "즉시 발송 대기"
+                        else -> "+${w * config.staggerMs}ms 분산 대기"
+                    },
                     staggerMs = w * config.staggerMs
                 )
             }
@@ -396,17 +447,29 @@ internal class ParallelAgentCoordinator(
             val verify = verificationResults[st.index] ?: st.ambiguousVerifiedResult
             var finalStatus = if (st.completed) "COMPLETED" else "FAILED"
             var serverVerified = if (st.completed && !st.ambiguousRecovered) "POST_ONLY" else "FAILED"
+            var executionState = if (st.completed) "UNVERIFIED" else "FAILED"
             var matchedSummary = ""
             var responseMsg = when {
+                st.needsRecovery -> st.recoveryReason
+                st.blocked -> st.blockedReason
                 st.uncertainHalted && st.uncertainHaltedReason.isNotBlank() -> st.uncertainHaltedReason
                 cancelFlag.get() && !st.completed && lastRes == null -> "사용자에 의해 에이전트 중지됨"
                 else -> lastRes?.message ?: "대기 중"
             }
 
-            if (verify != null) {
+            if (st.needsRecovery) {
+                finalStatus = "RECOVERY_NEEDED"
+                serverVerified = "RECOVERY_NEEDED"
+                executionState = "RECOVERY_NEEDED"
+            } else if (st.blocked) {
+                finalStatus = "BLOCKED"
+                serverVerified = "BLOCKED"
+                executionState = "BLOCKED"
+            } else if (verify != null) {
                 when (verify.status) {
                     "CONFIRMED" -> {
                         serverVerified = if (st.completed && !st.ambiguousRecovered) "CONFIRMED" else "RECOVERED"
+                        executionState = "SUCCEEDED"
                         matchedSummary = verify.matchedSummary
                         if (!st.completed || st.ambiguousRecovered) {
                             recoveredCount++
@@ -430,33 +493,56 @@ internal class ParallelAgentCoordinator(
                         if (st.completed) {
                             finalStatus = "FAILED"
                             serverVerified = "UNCONFIRMED"
+                            executionState = "FAILED"
                             unconfirmedCount++
                             responseMsg = "⚠ ${lastRes?.message ?: "200 응답"} — 실서버 예약목록 미등재 (${verify.message})"
+                        } else if (cancelFlag.get()) {
+                            finalStatus = "CANCELLED"
+                            serverVerified = "CANCELLED"
+                            executionState = "CANCELLED"
+                            responseMsg = "사용자 취소 (실서버 미등재 확인)"
                         } else {
                             serverVerified = "FAILED"
+                            executionState = "FAILED"
                         }
                     }
                     else -> {
                         if (st.uncertainHalted || (!st.completed && lastRes?.isAmbiguousOutcome == true)) {
                             serverVerified = "UNVERIFIED"
+                            executionState = "UNVERIFIED"
                             if (st.uncertainHaltedReason.isNotBlank()) {
                                 responseMsg = st.uncertainHaltedReason
                             }
+                        } else if (cancelFlag.get() && !st.completed) {
+                            finalStatus = "CANCELLED"
+                            serverVerified = "CANCELLED"
+                            executionState = "CANCELLED"
+                            responseMsg = if (lastRes != null) "사용자 취소 (${lastRes.message})" else "사용자에 의해 에이전트 중지됨"
                         } else if (st.completed) {
                             serverVerified = "POST_ONLY"
+                            executionState = "UNVERIFIED"
+                        } else {
+                            executionState = "FAILED"
                         }
                     }
                 }
             } else if (st.uncertainHalted) {
                 serverVerified = "UNVERIFIED"
+                executionState = "UNVERIFIED"
                 if (st.uncertainHaltedReason.isNotBlank()) {
                     responseMsg = st.uncertainHaltedReason
                 }
+            } else if (cancelFlag.get() && !st.completed) {
+                finalStatus = "CANCELLED"
+                serverVerified = "CANCELLED"
+                executionState = "CANCELLED"
+                responseMsg = if (lastRes != null) "사용자 취소 (${lastRes.message})" else "사용자에 의해 에이전트 중지됨"
             }
 
             if (finalStatus == "COMPLETED") successCount++ else failCount++
 
             val rec = JSONObject().apply {
+                if (st.id.isNotBlank()) put("id", st.id)
                 put("accountId", st.accountId)
                 put("name", st.name)
                 put("userId", st.userId)
@@ -473,6 +559,7 @@ internal class ParallelAgentCoordinator(
                 put("folder", st.folder)
                 put("status", finalStatus)
                 put("serverVerified", serverVerified)
+                put("executionState", executionState)
                 put("matchedBooking", matchedSummary)
                 put("partialMatch", verify?.partialMatch ?: false)
                 put("responseCode", lastRes?.statusCode ?: -1)
@@ -673,7 +760,7 @@ internal class ParallelAgentCoordinator(
 
                                 st.lastResult = res
                                 st.ambiguousVerifiedResult = null
-                                st.lastExecutedAt = SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.KOREA).format(Date(clock()))
+                                st.lastExecutedAt = KstClock.formatTimestamp(clock())
 
                                 if (res.isSuccess) {
                                     roundWinnerGate.set(true)
@@ -816,7 +903,7 @@ internal class ParallelAgentCoordinator(
                                         if (!st.completed && !roundWinnerGate.get()) {
                                             st.lastResult = fbRes
                                             st.ambiguousVerifiedResult = null
-                                            st.lastExecutedAt = SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.KOREA).format(Date(clock()))
+                                            st.lastExecutedAt = KstClock.formatTimestamp(clock())
                                             if (fbRes.isSuccess) {
                                                 roundWinnerGate.set(true)
                                                 st.completed = true
@@ -1251,7 +1338,17 @@ internal class ParallelAgentCoordinator(
 
     private fun sleepInterruptibly(totalMs: Long, cancelFlag: AtomicBoolean) {
         if (totalMs <= 0L || cancelFlag.get()) return
-        runCatching { sleeper(totalMs) }
+        if (sleeper !== DEFAULT_BATCH_SLEEPER) {
+            runCatching { sleeper(totalMs) }
+            return
+        }
+        var remain = totalMs
+        while (remain > 0L) {
+            if (cancelFlag.get()) return
+            val step = minOf(remain, 20L)
+            runCatching { sleeper(step) }
+            remain -= step
+        }
     }
 
     private fun resolveAccountId(task: JSONObject, index: Int): String =

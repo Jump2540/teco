@@ -76,7 +76,7 @@ class DbgtaHttpClientAndBatchRunnerTest {
                 LocalTestHttpServer.TestResponse(
                     statusCode = 200,
                     headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
-                    body = "<html><table><tr><td>2026-12-01</td><td>2코트 18:00~20:00</td></tr></table></html>".toByteArray(euc)
+                    body = "<html><table><tr><td>2026-12-15</td><td>2코트 09:00~11:00</td></tr></table></html>".toByteArray(euc)
                 )
             }
             server.route("/m/sub01_07_02_save.php") { req ->
@@ -149,14 +149,15 @@ class DbgtaHttpClientAndBatchRunnerTest {
             val vault = CredentialVault(MemStore(), TestCipher())
             vault.saveCredentials("acc_1", "goodpw", okLogin.phpsessid, okLogin.uniqid)
             val scrubbedTasks = vault.scrubTasksJson(
-                """[{"accountId":"acc_1","name":"테스터","userId":"user1","court":"2코트","date":"2026-12-01","time1":"18","time2":"19"}]"""
+                """[{"accountId":"acc_1","name":"테스터","userId":"user1","court":"2코트","date":"2026-12-15","time1":"09","time2":"10"}]"""
             )
 
             val runner = ReservationBatchRunner(
                 httpClient = client,
                 endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
                 vault = vault,
-                sleeper = {}
+                sleeper = {},
+                clock = { KstClock.parseYmdToKstMidnightMs("2026-11-27")!! }
             )
             val output = runner.runBatch(scrubbedTasks, retryCount = 3, initialEndpoints = endpoints)
 
@@ -754,7 +755,8 @@ class DbgtaHttpClientAndBatchRunnerTest {
             val runner = ReservationBatchRunner(
                 httpClient = DbgtaHttpClient(allowLoopbackHttp = true),
                 endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
-                vault = vault
+                vault = vault,
+                clock = { KstClock.parseYmdToKstMidnightMs("2026-12-05")!! }
             )
             val tasksJson = """[{"accountId":"acc_live_test","name":"테스터","userId":"hong_user","court":"1코트","date":"2026-12-05","time1":"07 ~ 08","time2":"선택안함"}]"""
             val out = runner.runBatch(tasksJson, retryCount = 1, initialEndpoints = endpoints)

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
 const TOOL_HTML_PATH = path.resolve(__dirname, '../app/src/main/assets/tool.html');
 
 function relDate(daysOffset = 5) {
@@ -603,8 +604,8 @@ test('onServerPingResult renders real HTTP status and clock skew without HTML in
 test('executeBatch tracks real async onSendReservationResult failure vs success and syncs clearLastExecutionResultNative', async () => {
     const dBatch = relDate(5);
     const scheduledTasks = [
-        { accountId: 'acc_ok', name: '성공계정', userId: 'u1', court: '2코트', date: dBatch, time1: '06:00' },
-        { accountId: 'acc_fail', name: '실패계정', userId: 'u2', court: '3코트', date: dBatch, time1: '07:00' }
+        { accountId: 'acc_ok', name: '성공계정', userId: 'u1', court: '2코트', date: dBatch, time1: '09 ~ 10' },
+        { accountId: 'acc_fail', name: '실패계정', userId: 'u2', court: '3코트', date: dBatch, time1: '10 ~ 11' }
     ];
     let ctxRef;
     const { ctx, storageMap, bridgeCalls } = loadToolHtmlContext(
@@ -670,7 +671,7 @@ test('executeBatch normalizes matched accountId, passes separate court/displayNa
     const dStale = relDate(5);
     const staleTasks = [
         { name: '홍길동1팀', userId: 'hong1', court: '3코트', date: dStale, time1: '17 ~ 18', time2: '선택안함' },
-        { name: '김철수2팀', userId: 'kim2', court: '4코트', date: dStale, time1: '18 ~ 19', time2: '19 ~ 20' }
+        { name: '김철수2팀', userId: 'kim2', court: '4코트', date: dStale, time1: '15 ~ 16', time2: '16 ~ 17' }
     ];
     let ctxRef;
     let inFlight = 0;
@@ -2330,7 +2331,7 @@ test('Corrupted localStorage & legacy migration recovery repairs invalid JSON wi
         teco_run_history_v1: '{bad',
         teco_log_history_sessions: '{bad'
     });
-    assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_schema_ver'), 'v2');
+    assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_schema_ver'), 'v3');
     assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_accounts__corrupt_bak'), '{corrupt-json');
     assert.equal(corruptBoot.ctx.localStorage.getItem('aurora_registered_accounts__corrupt_bak'), '[{"id":"bad"');
     const recoveredFolders = JSON.parse(corruptBoot.ctx.localStorage.getItem('aurora_custom_folders') || '[]');
@@ -2590,10 +2591,13 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.9 (build 10)
+    // 2. Fallback version matches build.gradle.kts dynamically
+    const gradleText = fs.readFileSync(path.join(REPO_ROOT, 'app', 'build.gradle.kts'), 'utf8');
+    const expVerName = (gradleText.match(/\?:\s*"([0-9]+\.[0-9]+)"/) || [])[1] || '1.10';
+    const expVerCode = (gradleText.match(/\?:\s*([0-9]+)/) || [])[1] || '11';
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.9');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 10');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, `v${expVerName}`);
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, `build ${expVerCode}`);
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
@@ -3154,4 +3158,261 @@ test('Smart Reservation Wizard enforces DBGTA rules, prevents invalid/duplicate 
         ['acc_u1', '3코트', futureValidDate, '07 ~ 08', '08 ~ 09'],
         ['acc_u2', '3코트', futureValidDate, '09 ~ 10', '10 ~ 11']
     ]);
+});
+
+test('v1.10 State Machine: enforces all 12 canonical states, button capabilities, and rejects invalid transitions', () => {
+    const { ctx } = loadToolHtmlContext();
+    const sm = ctx.window.TecoTaskStateMachine;
+    assert.ok(sm);
+    assert.deepEqual(Array.from(sm.STATE_LIST), [
+        'REGISTERED', 'QUEUED', 'PREPARING', 'VALIDATING', 'RUNNING', 'VERIFYING_RESULT',
+        'SUCCEEDED', 'FAILED', 'UNVERIFIED', 'CANCELLED', 'BLOCKED', 'RECOVERY_NEEDED'
+    ]);
+    const expectedLabels = {
+        REGISTERED: '등록 완료',
+        QUEUED: '실행 대기',
+        PREPARING: '준비 중',
+        VALIDATING: '검증 중',
+        RUNNING: '실행 중',
+        VERIFYING_RESULT: '결과 확인 중',
+        SUCCEEDED: '예약 성공',
+        FAILED: '예약 실패',
+        UNVERIFIED: '결과 확인 불가',
+        CANCELLED: '사용자 취소',
+        BLOCKED: '실행 차단',
+        RECOVERY_NEEDED: '복구 필요'
+    };
+    for (const st of Array.from(sm.STATE_LIST)) {
+        assert.equal(sm.getMeta(st).label, expectedLabels[st]);
+    }
+
+    // Forbidden direct jumps must all be rejected cleanly without mutating state
+    const forbiddenPairs = [
+        ['REGISTERED', 'RUNNING'],
+        ['REGISTERED', 'SUCCEEDED'],
+        ['QUEUED', 'RUNNING'],
+        ['QUEUED', 'SUCCEEDED'],
+        ['BLOCKED', 'RUNNING'],
+        ['BLOCKED', 'QUEUED'],
+        ['BLOCKED', 'SUCCEEDED'],
+        ['UNVERIFIED', 'RUNNING'],
+        ['UNVERIFIED', 'QUEUED'],
+        ['RECOVERY_NEEDED', 'RUNNING'],
+        ['RECOVERY_NEEDED', 'QUEUED'],
+        ['SUCCEEDED', 'RUNNING'],
+        ['SUCCEEDED', 'QUEUED'],
+        ['SUCCEEDED', 'FAILED']
+    ];
+    for (const [fromSt, toSt] of forbiddenPairs) {
+        assert.equal(sm.canTransition(fromSt, toSt), false, `Must reject invalid transition ${fromSt} -> ${toSt}`);
+        const obj = { execState: fromSt };
+        const res = sm.transition(obj, toSt);
+        assert.equal(res.ok, false);
+        assert.equal(obj.execState, fromSt);
+    }
+
+    // Valid end-to-end happy lifecycle & capability flags
+    const task = { execState: 'REGISTERED' };
+    assert.equal(sm.getMeta(task.execState).canEdit, true);
+    assert.equal(sm.getMeta(task.execState).canExecute, true);
+    assert.equal(sm.transition(task, 'QUEUED').ok, true);
+    assert.equal(sm.getMeta(task.execState).canEdit, false);
+    assert.equal(sm.getMeta(task.execState).canDelete, false);
+    assert.equal(sm.transition(task, 'PREPARING').ok, true);
+    assert.equal(sm.transition(task, 'VALIDATING').ok, true);
+    assert.equal(sm.transition(task, 'RUNNING').ok, true);
+    assert.equal(sm.transition(task, 'VERIFYING_RESULT').ok, true);
+    assert.equal(sm.transition(task, 'SUCCEEDED').ok, true);
+    assert.equal(sm.getMeta(task.execState).canExecute, false);
+    assert.equal(sm.getMeta(task.execState).canEdit, true);
+
+    // Recovery capability flags for UNVERIFIED & RECOVERY_NEEDED
+    assert.equal(sm.getMeta('UNVERIFIED').canVerifyRecover, true);
+    assert.equal(sm.getMeta('UNVERIFIED').canExecute, false);
+    assert.equal(sm.getMeta('RECOVERY_NEEDED').canVerifyRecover, true);
+    assert.equal(sm.getMeta('RECOVERY_NEEDED').canExecute, false);
+});
+
+test('v1.10 KST midnight boundaries & rule guard: UTC+9 date flips cleanly and invalid/duplicate tasks are blocked', async () => {
+    const { ctx } = loadToolHtmlContext();
+    // 2026-12-06 14:59:59 UTC == 2026-12-06 23:59:59 KST
+    const beforeMidnight = Date.UTC(2026, 11, 6, 14, 59, 59);
+    // 2026-12-06 15:00:00 UTC == 2026-12-07 00:00:00 KST
+    const atMidnight = Date.UTC(2026, 11, 6, 15, 0, 0);
+
+    assert.equal(ctx.getKstNowParts(beforeMidnight).ymd, '2026-12-06');
+    assert.equal(ctx.getKstNowParts(atMidnight).ymd, '2026-12-07');
+    assert.equal(ctx.diffKstDays('2026-12-06', beforeMidnight), 0);
+    assert.equal(ctx.diffKstDays('2026-12-06', atMidnight), -1);
+    assert.equal(ctx.calculateTargetDate('tomorrow', beforeMidnight).dateStr, '2026-12-07');
+    assert.equal(ctx.calculateTargetDate('tomorrow', atMidnight).dateStr, '2026-12-08');
+    // 23:59:59 KST schedule stays on 2026-12-06 at 23:59:58 KST, then moves to 2026-12-07 at 00:00:00 KST;
+    // while past time 23:45:00 at 23:59:59 KST rolls forward to tomorrow (2026-12-07)
+    const schedBefore = ctx.computeRawAndAdjustedScheduleTimes('23:59:59', beforeMidnight - 1000);
+    const schedAfter = ctx.computeRawAndAdjustedScheduleTimes('23:59:59', atMidnight);
+    const schedRollover = ctx.computeRawAndAdjustedScheduleTimes('23:45:00', beforeMidnight);
+    assert.equal(ctx.getKstNowParts(schedBefore.rawTargetMs).ymd, '2026-12-06');
+    assert.equal(ctx.getKstNowParts(schedAfter.rawTargetMs).ymd, '2026-12-07');
+    assert.equal(ctx.getKstNowParts(schedRollover.rawTargetMs).ymd, '2026-12-07');
+});
+
+test('v1.10 Execution Integrity: separates POST_ONLY from CONFIRMED, blocks intra-batch duplicates/bad rules, and recovers safely', async () => {
+    const validDate = relDate(5);
+    const pastDate = relDate(-1);
+    let postCount = 0;
+    let verifyShouldConfirm = false;
+    let verifyCount = 0;
+    let ctxRef;
+
+    const reg = [
+        { id: 'acc_a', name: '테코A', userId: 'ua', hasSession: true },
+        { id: 'acc_b', name: '테코B', userId: 'ub', hasSession: true }
+    ];
+    const tasks = [
+        { id: 't_ok_post', accountId: 'acc_a', name: '테코A', userId: 'ua', court: '2코트', date: validDate, time1: '09 ~ 10', time2: '선택안함', hasSession: true },
+        // Duplicate (same accountId + date) must be BLOCKED before any HTTP send
+        { id: 't_dup', accountId: 'acc_a', name: '테코A중복', userId: 'ua', court: '3코트', date: validDate, time1: '10 ~ 11', time2: '선택안함', hasSession: true },
+        // Court 4 07~08 forbidden rule & past date must both be BLOCKED
+        { id: 't_c4', accountId: 'acc_b', name: '4코트차단', userId: 'ub', court: '4코트', date: validDate, time1: '07 ~ 08', time2: '선택안함', hasSession: true },
+        { id: 't_past', accountId: 'acc_b', name: '과거일차단', userId: 'ub', court: '1코트', date: pastDate, time1: '09 ~ 10', time2: '선택안함', hasSession: true }
+    ];
+
+    const { ctx, storageMap } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify(reg),
+            aurora_accounts: JSON.stringify(tasks),
+            aurora_retry_count: '1'
+        },
+        {
+            // No verifyBookingOnServerNative on POST run? Wait: simulate POST 200 succeed + verify endpoint network fail (ERROR)!
+            sendReservationNative: (reqId, accKey) => {
+                postCount += 1;
+                setImmediate(() => ctxRef.onSendReservationResult(reqId, true, 200, '예약 접수 응답', 1, 1, 20));
+            },
+            verifyBookingOnServerNative: (reqId) => {
+                verifyCount += 1;
+                setImmediate(() => {
+                    if (verifyShouldConfirm) {
+                        ctxRef.onBookingVerifyResult(reqId, JSON.stringify({
+                            status: 'CONFIRMED',
+                            confirmedOnServer: true,
+                            matchedSummary: `${validDate} 2코트 09~10`,
+                            message: '확인됨'
+                        }));
+                    } else {
+                        ctxRef.onBookingVerifyResult(reqId, JSON.stringify({
+                            status: 'ERROR',
+                            confirmedOnServer: false,
+                            message: '조회 응답 시간 초과'
+                        }));
+                    }
+                });
+            }
+        }
+    );
+    ctxRef = ctx;
+
+    const currentTasks = JSON.parse(storageMap.get('aurora_accounts'));
+    await ctx.executeBatch(currentTasks);
+
+    // Only t_ok_post sent POST; dup/c4/past were ALL blocked pre-dispatch!
+    assert.equal(postCount, 1);
+    assert.equal(verifyCount, 1);
+    const report = JSON.parse(storageMap.get('aurora_last_report_data'));
+    assert.equal(report.items[0].serverVerified, 'POST_ONLY');
+    assert.equal(report.items[0].executionState, 'UNVERIFIED');
+    assert.equal(report.items[1].executionState, 'BLOCKED');
+    assert.equal(report.items[2].executionState, 'BLOCKED');
+    assert.equal(report.items[3].executionState, 'BLOCKED');
+
+    const storedAfter = JSON.parse(storageMap.get('aurora_accounts'));
+    assert.equal(storedAfter[0].execState, 'UNVERIFIED');
+    assert.equal(storedAfter[1].execState, 'BLOCKED');
+
+    // Blind re-dispatch of UNVERIFIED task[0] MUST be blocked (0 additional POSTs)!
+    await ctx.executeBatch([storedAfter[0]]);
+    assert.equal(postCount, 1);
+
+    // Safe server-verify recovery checks /m/sub01_07_02.html WITHOUT sending any POST and promotes UNVERIFIED -> SUCCEEDED!
+    verifyShouldConfirm = true;
+    const recRes = await ctx.recoverTaskViaServerVerify(0);
+    assert.equal(postCount, 1);
+    assert.equal(verifyCount, 2);
+    assert.equal(recRes.outcome, 'SUCCEEDED');
+    const storedRecovered = JSON.parse(storageMap.get('aurora_accounts'));
+    assert.equal(storedRecovered[0].execState, 'SUCCEEDED');
+});
+
+test('v1.10 Crash journal recovery, v1.9 migration, Keystore decryptError recovery, account delete cascade, and cache staleness work cleanly', async () => {
+    const validDate = relDate(7);
+    const recoveredVaultCalls = [];
+    // Seed v1.9 schema + leftover active crash journal + Keystore decryptError on acc_corrupt + stale >45m reservation cache
+    const { ctx, storageMap, elementsById } = loadToolHtmlContext(
+        {
+            aurora_schema_ver: 'v2',
+            aurora_registered_accounts: JSON.stringify([
+                { id: 'acc_crash', name: '크래시유저', userId: 'ucrash', hasSession: true },
+                { id: 'acc_corrupt', name: '손상키유저', userId: 'ucorr', hasSession: true },
+                { id: 'acc_del', name: '삭제예정', userId: 'udel', hasSession: true }
+            ]),
+            aurora_accounts: JSON.stringify([
+                { id: 't_crash', accountId: 'acc_crash', name: '크래시작업', userId: 'ucrash', court: '1', date: validDate, time1: '09', time2: '선택안함', execState: 'RUNNING', hasSession: true },
+                { id: 't_del', accountId: 'acc_del', name: '삭제연결작업', userId: 'udel', court: '2코트', date: validDate, time1: '10 ~ 11', time2: '선택안함', hasSession: true }
+            ]),
+            teco_active_exec_journal_v1: JSON.stringify({
+                runId: 'crash_run_99',
+                startedAt: '2026.12.06 08:59:58',
+                taskKeys: [{ id: 't_crash', accountId: 'acc_crash', date: validDate }]
+            }),
+            aurora_realtime_reservations: JSON.stringify({ acc_crash: [] }),
+            aurora_realtime_resv_fetched_at: JSON.stringify({ acc_crash: Date.now() - 45 * 60 * 1000 })
+        },
+        {
+            getAllAccountCredentialStatusesNative: () => JSON.stringify({
+                acc_crash: { hasPassword: true, hasSession: true, maskedSession: 'php••11', decryptError: false },
+                acc_corrupt: { hasPassword: false, hasSession: false, maskedSession: '', decryptError: true, errorMessage: 'AEADBadTagException: key invalidated' },
+                acc_del: { hasPassword: false, hasSession: true, maskedSession: 'php••22', decryptError: false }
+            }),
+            getAccountCredentialStatusNative: (id) => JSON.stringify(
+                id === 'acc_corrupt'
+                    ? { hasPassword: false, hasSession: false, decryptError: true, errorMessage: 'AEADBadTagException' }
+                    : { hasPassword: true, hasSession: true, decryptError: false }
+            ),
+            recoverVaultAccountNative: (id) => { recoveredVaultCalls.push(id); return true; }
+        }
+    );
+
+    // 1. v1.9 -> v1.10 schema migrated & court/time normalized ('1' -> '1코트', '09' -> '09 ~ 10') & crash task isolated to RECOVERY_NEEDED
+    assert.equal(storageMap.get('aurora_schema_ver'), 'v3');
+    assert.equal(storageMap.get('teco_active_exec_journal_v1'), undefined);
+    const bootTasks = JSON.parse(storageMap.get('aurora_accounts'));
+    assert.equal(bootTasks[0].court, '1코트');
+    assert.equal(bootTasks[0].time1, '09 ~ 10');
+    assert.equal(bootTasks[0].execState, 'RECOVERY_NEEDED');
+    const bootRep = JSON.parse(storageMap.get('aurora_last_report_data'));
+    assert.equal(bootRep.recoveredFromCrash, true);
+    assert.equal(ctx.window.txInspect(bootTasks[0]).reason.includes('복구 필요'), true);
+
+    // 2. Keystore decryptError surfaced in Session Manager & resolved via recoverAccountVaultSecret
+    ctx.renderRegisteredAccounts(true);
+    assert.ok(elementsById.get('registeredAccountsList').innerHTML.includes('복구 필요'));
+    assert.equal(ctx.recoverAccountVaultSecret('acc_corrupt'), true);
+    assert.deepEqual(recoveredVaultCalls, ['acc_corrupt']);
+
+    // 3. Smart Allocator warns about stale (>30m) reservation cache & filters out Keystore decryptError
+    ctx.openSmartBookingModal();
+    elementsById.get('sa-date').value = relDate(6);
+    ctx.saNext(); // Step 0 -> Step 1
+    assert.equal(elementsById.get('sa-freshness-pill').hidden, false);
+    assert.ok(elementsById.get('sa-freshness-pill').textContent.includes('30분 이상'));
+    ctx.saClose();
+
+    // 4. Deleting account profile cascades BLOCKED state to linked tasks & clears its cached reservations
+    const delProm = ctx.deleteAccountProfile(2); // acc_del
+    await new Promise(r => setTimeout(r, 15));
+    ctx.resolveConfirmModal(true);
+    await delProm;
+    const afterDelTasks = JSON.parse(storageMap.get('aurora_accounts'));
+    assert.equal(afterDelTasks[1].execState, 'BLOCKED');
+    assert.equal(afterDelTasks[1].hasSession, false);
 });

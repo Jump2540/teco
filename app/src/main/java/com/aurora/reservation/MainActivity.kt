@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
         LinkedBlockingQueue(128)
     ).apply { allowCoreThreadTimeOut(true) }
     private val activeBatchCancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val inFlightSendRequests = ConcurrentHashMap.newKeySet<String>()
     private val updateCheckRunning = AtomicBoolean(false)
     private val updateDownloadRunning = AtomicBoolean(false)
     private val updateCancelFlag = AtomicBoolean(false)
@@ -800,6 +801,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun recoverVaultAccountNative(accountId: String): Boolean {
+            return runCatching {
+                vault.recoverCorruptedEntry(accountId)
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
         fun loginNative(accountId: String, idVal: String, pwVal: String) {
             ioExecutor.execute {
                 try {
@@ -908,71 +916,123 @@ class MainActivity : AppCompatActivity() {
             attempt: Int,
             totalAttempts: Int
         ) {
-            ioExecutor.execute {
-                try {
-                    val endpoints = endpointRepo.load()
-                    val effectiveTargetUrl = runCatching {
-                        endpoints.resolveSameHostPath(targetUrl.ifBlank { endpoints.saveUrl })
-                    }.getOrDefault(endpoints.saveUrl)
+            val cleanReqId = requestId.trim()
+            if (cleanReqId.isNotEmpty() && !inFlightSendRequests.add(cleanReqId)) {
+                return
+            }
+            val submitted = runCatching {
+                ioExecutor.execute {
+                    try {
+                        val ruleCheck = BookingRuleGuard.validateTaskForExecution(date, court, time1, time2)
+                        if (!ruleCheck.valid) {
+                            evalJs(
+                                "onSendReservationResult",
+                                requestId,
+                                false,
+                                -1,
+                                ruleCheck.blockReason,
+                                attempt,
+                                totalAttempts,
+                                0L,
+                                false,
+                                false,
+                                false,
+                                true,
+                                false
+                            )
+                            return@execute
+                        }
+                        val vaultKey = CredentialVault.normalizeAccountId(accountId)
+                        if (vaultKey.isNotBlank() && vault.getStatus(vaultKey).decryptError) {
+                            evalJs(
+                                "onSendReservationResult",
+                                requestId,
+                                false,
+                                -1,
+                                "Keystore 세션 복호화 실패 — 복구/재로그인 필요",
+                                attempt,
+                                totalAttempts,
+                                0L,
+                                false,
+                                false,
+                                true,
+                                true,
+                                false
+                            )
+                            return@execute
+                        }
 
-                    val origin = runCatching {
-                        val u = Uri.parse(effectiveTargetUrl)
-                        "${u.scheme}://${u.host}${if (u.port != -1) ":${u.port}" else ""}"
-                    }.getOrDefault(endpoints.baseUrl)
+                        val endpoints = endpointRepo.load()
+                        val effectiveTargetUrl = runCatching {
+                            endpoints.resolveSameHostPath(targetUrl.ifBlank { endpoints.saveUrl })
+                        }.getOrDefault(endpoints.saveUrl)
 
-                    val res = httpClient.sendReservationWithAutoRelogin(
-                        endpoints = endpoints,
-                        vault = vault,
-                        accountId = accountId,
-                        targetUrl = effectiveTargetUrl,
-                        originUrl = origin,
-                        courtNumber = court,
-                        dateStr = date,
-                        time1 = time1,
-                        time2 = time2,
-                        allowRelogin = true
-                    )
+                        val origin = runCatching {
+                            val u = Uri.parse(effectiveTargetUrl)
+                            "${u.scheme}://${u.host}${if (u.port != -1) ":${u.port}" else ""}"
+                        }.getOrDefault(endpoints.baseUrl)
 
-                    val label = displayName.ifBlank { court }
-                    val prefix = if (res.isSuccess) "[OK]" else "[FAIL]"
-                    val level = if (res.isSuccess) "success" else "error"
-                    evalJs(
-                        "appendLog",
-                        "$prefix ($attempt/$totalAttempts) $label ($court) — ${res.message} [${res.latencyMs}ms]",
-                        level
-                    )
-                    evalJs(
-                        "onSendReservationResult",
-                        requestId,
-                        res.isSuccess,
-                        res.statusCode,
-                        res.message,
-                        attempt,
-                        totalAttempts,
-                        res.latencyMs,
-                        res.isSlotUnavailable,
-                        res.isEarlyWindow,
-                        res.isSessionExpired,
-                        res.isPermanentReject,
-                        res.isAmbiguousOutcome
-                    )
-                } catch (t: Throwable) {
-                    evalJs(
-                        "onSendReservationResult",
-                        requestId,
-                        false,
-                        -1,
-                        t.message ?: "전송 스레드 예외",
-                        attempt,
-                        totalAttempts,
-                        0L,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false
-                    )
+                        val res = httpClient.sendReservationWithAutoRelogin(
+                            endpoints = endpoints,
+                            vault = vault,
+                            accountId = accountId,
+                            targetUrl = effectiveTargetUrl,
+                            originUrl = origin,
+                            courtNumber = ruleCheck.normalizedCourt,
+                            dateStr = ruleCheck.normalizedDate,
+                            time1 = ruleCheck.normalizedTime1,
+                            time2 = ruleCheck.normalizedTime2,
+                            allowRelogin = true
+                        )
+
+                        val label = displayName.ifBlank { ruleCheck.normalizedCourt }
+                        val prefix = if (res.isSuccess) "[OK]" else "[FAIL]"
+                        val level = if (res.isSuccess) "success" else "error"
+                        evalJs(
+                            "appendLog",
+                            "$prefix ($attempt/$totalAttempts) $label (${ruleCheck.normalizedCourt}) — ${res.message} [${res.latencyMs}ms]",
+                            level
+                        )
+                        evalJs(
+                            "onSendReservationResult",
+                            requestId,
+                            res.isSuccess,
+                            res.statusCode,
+                            res.message,
+                            attempt,
+                            totalAttempts,
+                            res.latencyMs,
+                            res.isSlotUnavailable,
+                            res.isEarlyWindow,
+                            res.isSessionExpired,
+                            res.isPermanentReject,
+                            res.isAmbiguousOutcome
+                        )
+                    } catch (t: Throwable) {
+                        evalJs(
+                            "onSendReservationResult",
+                            requestId,
+                            false,
+                            -1,
+                            t.message ?: "전송 스레드 예외",
+                            attempt,
+                            totalAttempts,
+                            0L,
+                            false,
+                            false,
+                            false,
+                            false,
+                            false
+                        )
+                    } finally {
+                        if (cleanReqId.isNotEmpty()) {
+                            inFlightSendRequests.remove(cleanReqId)
+                        }
+                    }
                 }
+            }.isSuccess
+            if (!submitted && cleanReqId.isNotEmpty()) {
+                inFlightSendRequests.remove(cleanReqId)
             }
         }
 
@@ -1200,7 +1260,9 @@ class MainActivity : AppCompatActivity() {
             configJson: String
         ) {
             val cancelFlag = AtomicBoolean(false)
-            if (!StellaReservationService.tryAcquireBatchExecution("FOREGROUND", cancelFlag)) {
+            if ((batchId.isNotBlank() && activeBatchCancelFlags.containsKey(batchId)) ||
+                !StellaReservationService.tryAcquireBatchExecution("FOREGROUND", cancelFlag)
+            ) {
                 val busyReport = JSONObject().apply {
                     put("totalTargets", 0)
                     put("successCount", 0)
@@ -1215,6 +1277,11 @@ class MainActivity : AppCompatActivity() {
             activeBatchCancelFlags[batchId] = cancelFlag
             val submitted = runCatching {
                 ioExecutor.execute {
+                    val journalStore = ExecutionJournal.PrefsJournalStore(
+                        StellaReservationService.getPrefs(this@MainActivity)
+                    )
+                    val execRunId = "fg_${batchId.ifBlank { System.currentTimeMillis().toString() }}"
+                    ExecutionJournal.beginRun(journalStore, execRunId, "FOREGROUND", tasksJson)
                     try {
                         val agentConfig = AgentSwarmConfig.fromJson(configJson)
                         val endpoints = endpointRepo.load()
@@ -1246,6 +1313,7 @@ class MainActivity : AppCompatActivity() {
                         }.toString()
                         evalJs("onMultiAgentBatchCompleted", batchId, errReport)
                     } finally {
+                        ExecutionJournal.finishRun(journalStore, execRunId)
                         activeBatchCancelFlags.remove(batchId)
                         StellaReservationService.releaseBatchExecution(cancelFlag)
                     }
@@ -1432,6 +1500,21 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
                 }
+                var lastReport = prefs.getString(StellaReservationService.KEY_LAST_REPORT_JSON, "") ?: ""
+                var lastExecutionTime = prefs.getString(StellaReservationService.KEY_LAST_EXECUTION_TIME, "") ?: ""
+                if (!StellaReservationService.isBatchRunning() && activeBatchCancelFlags.isEmpty()) {
+                    val recovered = ExecutionJournal.consumeInterruptedRecoveryReport(
+                        ExecutionJournal.PrefsJournalStore(prefs)
+                    )
+                    if (!recovered.isNullOrBlank()) {
+                        lastReport = recovered
+                        lastExecutionTime = KstClock.formatTimestamp()
+                        prefs.edit()
+                            .putString(StellaReservationService.KEY_LAST_REPORT_JSON, recovered)
+                            .putString(StellaReservationService.KEY_LAST_EXECUTION_TIME, lastExecutionTime)
+                            .commit()
+                    }
+                }
                 val policyJson = AndroidRuntimePolicy.inspect(this@MainActivity, prefs).toJson()
                 JSONObject().apply {
                     put("isScheduled", prefs.getBoolean(StellaReservationService.KEY_IS_SCHEDULED, false))
@@ -1441,8 +1524,8 @@ class MainActivity : AppCompatActivity() {
                     put("tasksJson", safeTasks)
                     put("retryCount", prefs.getInt(StellaReservationService.KEY_RETRY_COUNT, 3))
                     put("agentConfigJson", prefs.getString(StellaReservationService.KEY_AGENT_CONFIG_JSON, ""))
-                    put("lastReportJson", prefs.getString(StellaReservationService.KEY_LAST_REPORT_JSON, ""))
-                    put("lastExecutionTime", prefs.getString(StellaReservationService.KEY_LAST_EXECUTION_TIME, ""))
+                    put("lastReportJson", lastReport)
+                    put("lastExecutionTime", lastExecutionTime)
                     val keyIter = policyJson.keys()
                     while (keyIter.hasNext()) {
                         val key = keyIter.next()

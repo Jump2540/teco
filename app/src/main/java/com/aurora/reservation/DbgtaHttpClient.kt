@@ -1315,10 +1315,21 @@ class DbgtaHttpClient(
         private val TIME_RANGE_REGEX = Regex("(\\d{1,2})\\s*(?::\\d{2})?\\s*[~-]\\s*(\\d{1,2})(?::\\d{2})?")
 
         fun normalizeSlotRange(rawTime: String): String {
-            val m = TIME_RANGE_REGEX.find(rawTime) ?: return rawTime.trim()
-            val s = m.groupValues[1].padStart(2, '0')
-            val e = m.groupValues[2].padStart(2, '0')
-            return "$s ~ $e"
+            val trimmed = rawTime.trim()
+            val rangeMatch = TIME_RANGE_REGEX.find(trimmed)
+            if (rangeMatch != null) {
+                val s = rangeMatch.groupValues[1].padStart(2, '0')
+                val e = rangeMatch.groupValues[2].padStart(2, '0')
+                return "$s ~ $e"
+            }
+            val singleMatch = SINGLE_HOUR_REGEX.matchEntire(trimmed)
+            val startH = singleMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (startH != null && startH in 0..23) {
+                val s = startH.toString().padStart(2, '0')
+                val e = (startH + 1).toString().padStart(2, '0')
+                return "$s ~ $e"
+            }
+            return trimmed
         }
 
         fun normalizeDateYmd(rawDate: String): String {
@@ -1465,7 +1476,7 @@ class DbgtaHttpClient(
             return rows
         }
 
-        private val SINGLE_HOUR_REGEX = Regex("^(\\d{1,2})(?:시)?$")
+        private val SINGLE_HOUR_REGEX = Regex("^(\\d{1,2})(?::00|시)?$")
 
         fun parseStartEndHours(rawSlot: String): Pair<Int, Int>? {
             val rangeMatch = TIME_RANGE_REGEX.find(rawSlot)

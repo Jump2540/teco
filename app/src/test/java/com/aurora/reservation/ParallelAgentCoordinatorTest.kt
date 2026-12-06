@@ -174,7 +174,8 @@ class ParallelAgentCoordinatorTest {
             val runner = ReservationBatchRunner(
                 httpClient = DbgtaHttpClient(allowLoopbackHttp = true),
                 endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
-                vault = vault
+                vault = vault,
+                clock = { KstClock.parseYmdToKstMidnightMs("2026-12-04")!! }
             )
 
             val cancelFlag = AtomicBoolean(true)
@@ -259,7 +260,8 @@ class ParallelAgentCoordinatorTest {
             val runner = ReservationBatchRunner(
                 httpClient = DbgtaHttpClient(allowLoopbackHttp = true),
                 endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
-                vault = vault
+                vault = vault,
+                clock = { KstClock.parseYmdToKstMidnightMs("2026-12-04")!! }
             )
 
             val output = runner.runBatch(
@@ -491,7 +493,7 @@ class ParallelAgentCoordinatorTest {
                 LocalTestHttpServer.TestResponse(
                     statusCode = 200,
                     headers = mapOf("Content-Type" to listOf("text/html; charset=euc-kr")),
-                    body = "<html><table><tr><td>2026-12-11</td><td>2코트 18 ~ 19</td><td>신청완료</td></tr></table></html>".toByteArray(euc)
+                    body = "<html><table><tr><td>2026-12-11</td><td>2코트 15 ~ 16</td><td>신청완료</td></tr></table></html>".toByteArray(euc)
                 )
             }
             server.start()
@@ -506,8 +508,8 @@ class ParallelAgentCoordinatorTest {
                   "name":"부분확정",
                   "court":"2코트",
                   "date":"2026-12-11",
-                  "time1":"18 ~ 19",
-                  "time2":"19 ~ 20"
+                  "time1":"15 ~ 16",
+                  "time2":"16 ~ 17"
                 }]
             """.trimIndent()
             val endpoints = ServerEndpointConfig(
@@ -519,7 +521,8 @@ class ParallelAgentCoordinatorTest {
             val runner = ReservationBatchRunner(
                 httpClient = DbgtaHttpClient(allowLoopbackHttp = true),
                 endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
-                vault = vault
+                vault = vault,
+                clock = { KstClock.parseYmdToKstMidnightMs("2026-12-06")!! }
             )
 
             val output = runner.runBatch(
