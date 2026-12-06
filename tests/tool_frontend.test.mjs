@@ -2590,10 +2590,10 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.8 (build 9)
+    // 2. Fallback version displays v1.9 (build 10)
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.8');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 9');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.9');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 10');
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
@@ -2956,4 +2956,202 @@ test('Sync and batch refresh suppress stagger/opacity flicker, coalesce reservat
     }), 'utf8').toString('base64');
     ctx.onBackgroundExecutionCompleted(reportB64);
     assert.equal(elementsById.get('runCenterPage').classList.contains('open'), true);
+});
+
+test('Smart Reservation Wizard enforces DBGTA rules, prevents invalid/duplicate registration, and prepares clean batch execution targets', async () => {
+    const pastDate = relDate(-2);
+    const futureValidDate = relDate(5);
+    const dPlus9Date = relDate(9);
+    const sentBookings = [];
+
+    const reg = [
+        { id: 'acc_u1', name: '김민수', userId: 'minsu1', hasSession: true, sessionStatus: 'VALID' },
+        { id: 'acc_u2', name: '박서준', userId: 'seojun2', hasSession: true, sessionStatus: 'VALID' },
+        { id: 'acc_u3', name: '이도현', userId: 'dohyun3', hasSession: true, sessionStatus: 'VALID' },
+        { id: 'acc_partial_booked', name: '정수진', userId: 'sujin4', hasSession: true, sessionStatus: 'VALID' },
+        { id: 'acc_expired', name: '만료계정', userId: 'expired5', hasSession: true, sessionStatus: 'EXPIRED' }
+    ];
+    const existingTasks = [
+        {
+            id: 't_existing_same',
+            accountId: 'acc_u3',
+            name: '기존작업이도현',
+            userId: 'dohyun3',
+            court: '1코트',
+            date: futureValidDate,
+            time1: '11 ~ 12',
+            time2: '선택안함',
+            folder: '기존그룹',
+            hasSession: true,
+            enabled: true
+        }
+    ];
+
+    const { ctx } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify(reg),
+        aurora_accounts: JSON.stringify(existingTasks)
+    }, {
+        getServerEndpointsNative: () => JSON.stringify({
+            baseUrl: 'https://dbgta.or.kr',
+            saveUrl: 'https://dbgta.or.kr/m/sub01_07_01_save.php',
+            scheduleUrl: 'https://dbgta.or.kr/m/sub01_07_01.html',
+            autoDetect: true,
+            lastDetectedEpochMs: Date.now(),
+            clockSkewMs: 0,
+            clockSyncEnabled: true
+        }),
+        sendReservationNative: (...args) => {
+            sentBookings.push(args);
+            setImmediate(() => ctx.onSendReservationResult(args[0], true, 200, '예약 신청 완료', 1, 1, 35, false, false, false, false));
+        },
+        verifyBookingOnServerNative: (reqId, accKey, date, court, t1) => {
+            setImmediate(() => ctx.onBookingVerifyResult(reqId, JSON.stringify({
+                status: 'CONFIRMED',
+                confirmedOnServer: true,
+                fetchLatencyMs: 32,
+                matchedSummary: `${court} ${t1}`
+            })));
+        }
+    });
+
+    const $ = id => ctx.document.getElementById(id);
+    $('sa-page').querySelectorAll = () => [];
+
+    // Mark acc_partial_booked as holding 1h confirmed reservation on futureValidDate
+    const resvB64 = Buffer.from(
+        `<html><a href="logout.php">로그아웃</a><table><tr><td>${futureValidDate}</td><td>2코트(14 ~ 15)</td><td><a href="/m/sub01_07_02_del.php?idx=77">취소</a></td></tr></table></html>`,
+        'utf8'
+    ).toString('base64');
+    ctx.onReservationFetchResult('acc_partial_booked', true, resvB64);
+
+    // 1. Chronological & consecutive-priority check in calculateSmartAllocation:
+    // Non-consecutive [07~08] + consecutive [09~10, 10~11] passed unsorted -> keeps 07~08 1h & pairs 09~10/10~11 consecutively,
+    // while ignoring invalid out-of-hours slots (18~19).
+    const consecAlloc = ctx.calculateSmartAllocation(
+        futureValidDate,
+        ['2코트'],
+        ['10 ~ 11', '07 ~ 08', '09 ~ 10', '18 ~ 19'],
+        reg.slice(0, 3),
+        2
+    );
+    assert.equal(consecAlloc.skippedInvalidSlots, 1);
+    assert.equal(consecAlloc.assignments.length, 2);
+    assert.equal(consecAlloc.assignments[0].time1, '07 ~ 08');
+    assert.equal(consecAlloc.assignments[0].time2, '선택안함');
+    assert.equal(consecAlloc.assignments[1].time1, '09 ~ 10');
+    assert.equal(consecAlloc.assignments[1].time2, '10 ~ 11');
+
+    // 2. Open Smart Wizard & test Past Date guard (must disable #sa-next and block saJump/saNext)
+    ctx.saOpen();
+    $('sa-date').value = pastDate;
+    ctx.saDateChanged();
+    assert.equal($('sa-rule-warning').hidden, false);
+    assert.ok($('sa-rule-warning').textContent.includes('지난 날짜 선택됨'));
+    assert.equal($('sa-next').disabled, true);
+    ctx.saJump(1); // must NOT advance while Step 0 has past date
+    assert.equal($('sa-step0').hidden, false);
+    ctx.saNext();
+    assert.equal($('sa-step0').hidden, false);
+
+    // 3. Test 4코트 + ONLY 07~09 (zero valid slots) guard
+    $('sa-date').value = futureValidDate;
+    ctx.saDateChanged();
+    ctx.saCourt(3); // add 4코트
+    ctx.saCourt(1); // remove default 2코트 -> ONLY 4코트 selected
+    ctx.saTimes('none');
+    ctx.saTime(0); // 07 ~ 08
+    ctx.saTime(1); // 08 ~ 09
+    assert.ok($('sa-rule-warning').textContent.includes('예약 가능한 슬롯이 없습니다'));
+    assert.equal($('sa-slotcount').textContent, '0개 (제외 2)');
+    assert.equal($('sa-next').disabled, true);
+    ctx.saNext();
+    assert.equal($('sa-step0').hidden, false);
+
+    // 4. Test partial 4코트 07~09 auto-exclusion when 09~10 & 10~11 also selected + D+9 warning allowed
+    $('sa-date').value = dPlus9Date;
+    ctx.saDateChanged();
+    assert.ok($('sa-rule-warning').textContent.includes('D+9 준비중'));
+    $('sa-date').value = futureValidDate;
+    ctx.saDateChanged();
+    ctx.saTime(2); // 09 ~ 10
+    ctx.saTime(3); // 10 ~ 11
+    assert.ok($('sa-rule-warning').textContent.includes('4코트 07~09시'));
+    assert.equal($('sa-slotcount').textContent, '2개 (제외 2)');
+    assert.equal($('sa-next').disabled, false);
+
+    // Add 3코트 with 09~10, 10~11 so we test multi-court + manual same-date conflict handling
+    ctx.saCourt(2); // 4코트 + 3코트 -> 4코트 has [09~10, 10~11], 3코트 has [07~08, 08~09] & [09~10, 10~11] -> 3 jobs total
+    ctx.saNext(); // -> Step 1
+    assert.equal($('sa-step1').hidden, false);
+    assert.equal($('sd-auto-count').textContent, '2'); // acc_u1, acc_u2 only (acc_u3 same-date task, acc_partial_booked active resv, acc_expired excluded)
+
+    // 5. Manually check acc_u3 (which ALREADY has a task on futureValidDate) -> must block creation in Step 2!
+    const directBtnsHtml = ($('sd-manual').innerHTML.match(/<button\b[\s\S]*?<\/button>/g) || []);
+    const u3BtnHtml = directBtnsHtml.find(h => h.includes('dohyun3'));
+    const bookedBtnHtml = directBtnsHtml.find(h => h.includes('sujin4'));
+    assert.ok(u3BtnHtml && bookedBtnHtml);
+    const u3Idx = Number(u3BtnHtml.match(/data-sa-idx="(\d+)"/)[1]);
+    const bookedIdx = Number(bookedBtnHtml.match(/data-sa-idx="(\d+)"/)[1]);
+
+    ctx.saManual(u3Idx, true);
+    ctx.saNext(); // -> Step 2
+    assert.equal($('sa-step2').hidden, false);
+    assert.ok($('sa-plan').innerHTML.includes('동일일 중복 차단'), 'Expected same-date existing task conflict block');
+    assert.equal($('sa-next').disabled, true);
+    const beforeLen = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]').length;
+    ctx.saNext(); // must refuse creation
+    assert.equal(JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]').length, beforeLen);
+
+    // Also test direct acc_partial_booked: already has 1h booked on futureValidDate + 2h job = 3h -> blocked!
+    ctx.saBack(); // Step 1
+    ctx.saManual(u3Idx, false);
+    ctx.saManual(bookedIdx, true);
+    ctx.saNext(); // Step 2
+    assert.ok($('sa-plan').innerHTML.includes('2시간 초과'), 'Expected 2h/day real-booking limit violation when 1h existing + 2h planned');
+    assert.equal($('sa-next').disabled, true);
+
+    // Uncheck conflicting manual override so only clean auto-recommended acc_u1 & acc_u2 register
+    ctx.saBack();
+    ctx.saManual(bookedIdx, false);
+    ctx.saNext(); // Step 2 clean
+    assert.equal($('sa-next').disabled, false);
+    assert.equal($('sa-njobs').textContent, '2'); // acc_u1 on 3코트 07~09, acc_u2 on 3코트 09~11
+    assert.equal($('sa-leftcount').textContent, '2개'); // 4코트 07~08 and 08~09 listed in excluded
+
+    // 6. Register via saNext() & verify persistence + Tasks UI + Sched Preview + txInspect + executeBatch!
+    const customSaFolder = `[스마트배정] ${futureValidDate}`;
+    $('sa-folder').value = customSaFolder;
+    $('sa-gosched').checked = true;
+    ctx.saNext();
+    assert.equal($('sa-page').hidden, true);
+
+    const savedTasks = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(savedTasks.length, 3); // 1 existing + 2 created
+    const created = savedTasks.filter(t => t.folder === customSaFolder);
+    assert.equal(created.length, 2);
+    assert.deepEqual(created.map(t => t.accountId), ['acc_u1', 'acc_u2']);
+    assert.equal(created[0].court, '3코트');
+    assert.equal(created[0].time1, '07 ~ 08');
+    assert.equal(created[0].time2, '08 ~ 09');
+    assert.equal(created[1].court, '3코트');
+    assert.equal(created[1].time1, '09 ~ 10');
+    assert.equal(created[1].time2, '10 ~ 11');
+
+    // Every registered task passes preflight txInspect & validation cleanly
+    created.forEach(t => {
+        const errs = Array.from(ctx.getTaskValidationWarnings({ ...t, hasSession: true })).filter(w => w.level === 'error');
+        assert.equal(errs.length, 0, `Expected zero error warnings for ${t.name}, got ${JSON.stringify(errs)}`);
+        const inspected = ctx.window.txInspect(t);
+        assert.equal(inspected.reason, '', `Expected valid txInspect for ${t.name}, got ${inspected.reason}`);
+    });
+    assert.ok($('schedTargetPreviewList').innerHTML.includes('3코트') && $('schedTargetPreviewList').innerHTML.includes('09 ~ 10'));
+    assert.ok($('taskCardList').innerHTML.includes(customSaFolder));
+
+    // Dispatch created smart tasks cleanly against mocked native bridge
+    await ctx.executeBatch(created);
+    assert.equal(sentBookings.length, 2);
+    assert.deepEqual(sentBookings.map(a => [a[1], a[3], a[5], a[6], a[7]]), [
+        ['acc_u1', '3코트', futureValidDate, '07 ~ 08', '08 ~ 09'],
+        ['acc_u2', '3코트', futureValidDate, '09 ~ 10', '10 ~ 11']
+    ]);
 });

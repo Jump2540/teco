@@ -1302,6 +1302,8 @@ html:not(.motion-lite) #detailNotice[open]{animation:detailNoticeEnter 180ms var
 #sa-page #sa-courts,#sa-page #sa-days,#sa-page .sa-timegrid{gap:6px}
 #sa-page .sa-grid4 button,#sa-page .sa-timegrid button{min-height:44px;border-radius:7px;font-size:12px;font-weight:600;line-height:1.25;white-space:nowrap}
 #sa-page .sa-grid4 button:not(.on),#sa-page .sa-timegrid button:not(.on){background:var(--md-surface-container-low);color:var(--md-on-surface)}
+#sa-page .sa-timegrid button.restricted:not(.on){opacity:.5;border-style:dashed;text-decoration:line-through}
+#sa-page .sa-timegrid button.restricted.on{border-style:dashed}
 #sa-page .sa-grid4 button.on,#sa-page .sa-timegrid button.on{font-weight:750;box-shadow:inset 0 0 0 1px var(--md-on-surface)}
 #sa-page .sa-timegrid button{font-size:12px;letter-spacing:-.025em}
 #sa-page .sa-policy{gap:6px}#sa-page .sa-policy button{position:relative;padding:11px 9px 11px 30px!important;min-height:68px;border-radius:8px;background:var(--md-surface-container-low);text-align:left}

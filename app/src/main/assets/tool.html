@@ -1310,6 +1310,8 @@ html:not(.motion-lite) #detailNotice[open]{animation:detailNoticeEnter 180ms var
 #sa-page #sa-courts,#sa-page #sa-days,#sa-page .sa-timegrid{gap:6px}
 #sa-page .sa-grid4 button,#sa-page .sa-timegrid button{min-height:44px;border-radius:7px;font-size:12px;font-weight:600;line-height:1.25;white-space:nowrap}
 #sa-page .sa-grid4 button:not(.on),#sa-page .sa-timegrid button:not(.on){background:var(--md-surface-container-low);color:var(--md-on-surface)}
+#sa-page .sa-timegrid button.restricted:not(.on){opacity:.5;border-style:dashed;text-decoration:line-through}
+#sa-page .sa-timegrid button.restricted.on{border-style:dashed}
 #sa-page .sa-grid4 button.on,#sa-page .sa-timegrid button.on{font-weight:750;box-shadow:inset 0 0 0 1px var(--md-on-surface)}
 #sa-page .sa-timegrid button{font-size:12px;letter-spacing:-.025em}
 #sa-page .sa-policy{gap:6px}#sa-page .sa-policy button{position:relative;padding:11px 9px 11px 30px!important;min-height:68px;border-radius:8px;background:var(--md-surface-container-low);text-align:left}
@@ -2650,7 +2652,7 @@ html.motion-lite *::after {
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.8</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.9</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -3266,7 +3268,7 @@ html.motion-lite *::after {
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.8</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.9</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -3640,7 +3642,7 @@ html.motion-lite *::after {
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.8 (build 9)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.9 (build 10)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -4393,7 +4395,7 @@ html.motion-lite *::after {
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.8</b><span id="upd-cur-code">build 9</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.9</b><span id="upd-cur-code">build 10</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -7936,7 +7938,7 @@ html.motion-lite *::after {
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.8',
+            version: 'v1.9',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -7949,7 +7951,7 @@ html.motion-lite *::after {
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.8',
+            version: 'v1.9',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -7962,7 +7964,7 @@ html.motion-lite *::after {
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.8',
+            version: 'v1.9',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -8211,31 +8213,51 @@ html.motion-lite *::after {
             seenAccKeys.add(k);
             eligible.push(acc);
         }
-        const useCourts = Array.isArray(courtsOverride) && courtsOverride.length ? courtsOverride : smartCourts;
-        const useTimes = Array.isArray(timesOverride) && timesOverride.length ? timesOverride : smartTimes;
+        const rawUseCourts = Array.isArray(courtsOverride) && courtsOverride.length ? courtsOverride : smartCourts;
+        const validCourtSet = new Set(['1코트', '2코트', '3코트', '4코트']);
+        const useCourts = [];
+        const seenCourtSet = new Set();
+        rawUseCourts.forEach(c => {
+            if (validCourtSet.has(c) && !seenCourtSet.has(c)) {
+                seenCourtSet.add(c);
+                useCourts.push(c);
+            }
+        });
+        const rawUseTimes = Array.isArray(timesOverride) && timesOverride.length ? timesOverride : smartTimes;
+        const skippedInvalidSlots = rawUseTimes.filter(t => !ALL_TIME_SLOTS.includes(t)).length;
+        const useTimeSet = new Set(rawUseTimes.filter(t => ALL_TIME_SLOTS.includes(t)));
+        // Deduplicate and keep strictly chronological slot order matching live DBGTA 07~18 operating hours
+        const useTimes = ALL_TIME_SLOTS.filter(t => useTimeSet.has(t));
         const dateInput = document.getElementById('sa-date') || document.getElementById('sb_date');
-        const dateVal = dateOverride || (dateInput && dateInput.value ? dateInput.value : '2026-08-30');
+        const dateVal = dateOverride || (dateInput && dateInput.value ? dateInput.value : calculateTargetDate('next_week_sun').dateStr);
         const stepSize = maxSlotsPerTask === 1 ? 1 : 2;
 
         const allSlots = [];
         const slotPairs = [];
         let skippedCourt4Disabled = 0;
-        // Pair times within each court independently and skip 4코트 07~09 (disabled on live site)
+        // Pair times within each court independently, prioritizing truly consecutive 2-hour spans,
+        // and skip 4코트 07~09 (disabled on live site).
         useCourts.forEach(court => {
             const courtTimes = useTimes.filter(time => {
                 if (court === '4코트' && (time === '07 ~ 08' || time === '08 ~ 09')) {
                     skippedCourt4Disabled++;
                     return false;
                 }
-                return ALL_TIME_SLOTS.includes(time);
+                return true;
             });
             courtTimes.forEach(time => allSlots.push({ court, time }));
-            for (let i = 0; i < courtTimes.length; i += stepSize) {
-                slotPairs.push({
-                    court: court,
-                    time1: courtTimes[i],
-                    time2: stepSize === 2 && courtTimes[i + 1] ? courtTimes[i + 1] : '선택안함'
-                });
+            let i = 0;
+            while (i < courtTimes.length) {
+                const t1 = courtTimes[i];
+                const t2 = courtTimes[i + 1];
+                const isConsecutivePair = stepSize === 2 && t2 && (ALL_TIME_SLOTS.indexOf(t2) === ALL_TIME_SLOTS.indexOf(t1) + 1);
+                if (isConsecutivePair) {
+                    slotPairs.push({ court, time1: t1, time2: t2 });
+                    i += 2;
+                } else {
+                    slotPairs.push({ court, time1: t1, time2: '선택안함' });
+                    i += 1;
+                }
             }
         });
 
@@ -8269,6 +8291,7 @@ html.motion-lite *::after {
             assignedPairs: assignments.length,
             unassignedPairs: slotPairs.length - assignments.length,
             skippedCourt4Disabled: skippedCourt4Disabled,
+            skippedInvalidSlots: skippedInvalidSlots,
             assignments: assignments
         };
     }
@@ -15142,6 +15165,75 @@ html.motion-lite *::after {
             return entries;
         }
 
+        function countBookedHoursOnDate(acc, ymd) {
+            if (!acc || !ymd) return 0;
+            const hist = typeof getAccountRealtimeReservationHistory === 'function' ? getAccountRealtimeReservationHistory(acc) : [];
+            if (!Array.isArray(hist) || !hist.length) return 0;
+            let hours = 0;
+            hist.forEach(r => {
+                if (!r || isReservationCancelled(r) || !r.date) return;
+                const d = parseLocalYmd(String(r.date).replace(/\./g, '-').trim());
+                if (!d) return;
+                const rYmd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                if (rYmd !== ymd) return;
+                const src = `${r.courtStr || ''} ${r.time || ''} ${r.time1 || ''} ${r.time2 || ''}`;
+                const matches = src.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/g);
+                if (matches && matches.length) {
+                    matches.forEach(tok => {
+                        const m = tok.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/);
+                        if (m) {
+                            const s = Number(m[1]), e = Number(m[2]);
+                            hours += e > s ? (e - s) : 1;
+                        }
+                    });
+                } else {
+                    hours += 1;
+                }
+            });
+            return hours;
+        }
+
+        function evalCondState() {
+            const dVal = ($('sa-date')?.value || '').trim();
+            const dt = dVal ? parseLocalYmd(dVal) : null;
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const isPastDate = !!(dt && dt < today);
+            const dateWarns = getTaskValidationWarnings({ date: dVal, hasSession: true });
+            const selCourts = courts.filter(c => cs.has(c));
+            const selTimes = times.filter(t => ts.has(t));
+            let court4ExcludedCount = 0;
+            let invalidSlotCount = 0;
+            let validSlotCount = 0;
+            const validSlotSet = Array.isArray(DBGTA_OPERATING_SLOTS) ? DBGTA_OPERATING_SLOTS : times;
+            selCourts.forEach(c => {
+                selTimes.forEach(t => {
+                    if (!validSlotSet.includes(t)) {
+                        invalidSlotCount++;
+                    } else if (c === '4코트' && (t === '07 ~ 08' || t === '08 ~ 09')) {
+                        court4ExcludedCount++;
+                    } else {
+                        validSlotCount++;
+                    }
+                });
+            });
+            const warns = [];
+            if (!dVal) warns.push({ level: 'error', text: '예약 날짜를 선택하세요' });
+            else if (!dt) warns.push({ level: 'error', text: '올바른 날짜 형식(YYYY-MM-DD)이 아닙니다' });
+            dateWarns.forEach(w => {
+                if (w && w.text && !warns.some(x => x.text === w.text)) warns.push(w);
+            });
+            if (invalidSlotCount > 0) warns.push({ level: 'error', text: 'DBGTA 운영 시간(07~18시) 외 시간대가 포함되었습니다' });
+            if (selCourts.length > 0 && selTimes.length > 0 && validSlotCount <= 0) {
+                warns.push({ level: 'error', text: '선택한 코트·시간 조합(4코트 07~09시 등)에는 예약 가능한 슬롯이 없습니다' });
+            } else if (court4ExcludedCount > 0) {
+                warns.push({ level: 'warn', text: `4코트 07~09시는 운영 제한으로 자동 제외됩니다 (유효 ${validSlotCount}슬롯)` });
+            }
+            const hasHardError = !dVal || !dt || isPastDate || invalidSlotCount > 0 || (selCourts.length > 0 && selTimes.length > 0 && validSlotCount <= 0);
+            const canProceedStep0 = !hasHardError && selCourts.length > 0 && selTimes.length > 0 && validSlotCount > 0;
+            return { dVal, dt, isPastDate, selCourts, selTimes, court4ExcludedCount, invalidSlotCount, validSlotCount, warns, hasHardError, canProceedStep0 };
+        }
+
         function buildPlan() {
             const dateStr = $('sa-date')?.value || calculateTargetDate('next_week_sun').dateStr;
             const es = evals();
@@ -15189,6 +15281,9 @@ html.motion-lite *::after {
                     if (aUid && tUid) return aUid === tUid;
                     return false;
                 });
+                const jobSlots = (j.time2 && j.time2 !== '선택안함') ? 2 : 1;
+                const bookedSameDateHours = countBookedHoursOnDate(acc, dateStr);
+                const sameDateHourExceeded = (bookedSameDateHours + jobSlots) > 2;
                 return {
                     ...j,
                     a: acc,
@@ -15196,25 +15291,37 @@ html.motion-lite *::after {
                     meta,
                     manual: !!(meta ? meta.isManual : manual.has(k)),
                     sameDateConflict,
+                    bookedSameDateHours,
+                    sameDateHourExceeded,
                     date: dateStr
                 };
             });
             const slotsUsed = jobs.reduce((n, j) => n + (j.time2 && j.time2 !== '선택안함' ? 2 : 1), 0);
-            return { jobs, excluded, entries, total: cs.size * ts.size, slots: slotsUsed };
+            return { jobs, excluded, entries, total: selCourts.length * selTimes.length - excluded.length, slots: slotsUsed };
         }
         function renderCond() {
-            const dVal = $('sa-date')?.value || '';
-            const warns = getTaskValidationWarnings({ date: dVal, court: cs.has('4코트') ? '4코트' : '', time1: [...ts][0] || '', hasSession: true });
+            const cond = evalCondState();
             const wBox = $('sa-rule-warning');
             if (wBox) {
-                if (warns.length) { wBox.hidden = false; wBox.textContent = warns.map(w => w.text).join(' / '); wBox.className = 'tw-rule-box ' + (warns.some(w => w.level === 'error') ? 'err' : 'warn'); }
-                else wBox.hidden = true;
+                if (cond.warns.length) {
+                    wBox.hidden = false;
+                    wBox.textContent = cond.warns.map(w => w.text).join(' / ');
+                    wBox.className = 'tw-rule-box ' + (cond.warns.some(w => w.level === 'error') ? 'err' : 'warn');
+                } else {
+                    wBox.hidden = true;
+                }
             }
             const setHtml = window.setHtmlIfChanged || ((e, s) => { if (e) e.innerHTML = s; });
             setHtml($('sa-courts'), courts.map((c, i) => `<button type="button" class="${cs.has(c) ? 'on' : ''}" aria-pressed="${cs.has(c)}" onclick="saCourt(${i})">${c}</button>`).join(''));
-            setHtml($('sa-times'), times.map((t, i) => `<button type="button" class="${ts.has(t) ? 'on' : ''}" aria-pressed="${ts.has(t)}" onclick="saTime(${i})">${timeLbl(t)}</button>`).join(''));
+            const onlyCourt4 = cs.size === 1 && cs.has('4코트');
+            setHtml($('sa-times'), times.map((t, i) => {
+                const isRestricted = onlyCourt4 && (t === '07 ~ 08' || t === '08 ~ 09');
+                const cls = [ts.has(t) ? 'on' : '', isRestricted ? 'restricted' : ''].filter(Boolean).join(' ');
+                const titleAttr = isRestricted ? ' title="4코트 07~09시 운영 제한"' : '';
+                return `<button type="button" class="${cls}" aria-pressed="${ts.has(t)}"${titleAttr} onclick="saTime(${i})">${timeLbl(t)}</button>`;
+            }).join(''));
             if ($('sa-timecount')) $('sa-timecount').textContent = ts.size + '개 선택';
-            if ($('sa-slotcount')) $('sa-slotcount').textContent = (cs.size * ts.size) + '개';
+            if ($('sa-slotcount')) $('sa-slotcount').textContent = cond.court4ExcludedCount > 0 ? `${cond.validSlotCount}개 (제외 ${cond.court4ExcludedCount})` : `${cond.validSlotCount}개`;
             root.querySelectorAll('[data-sa-policy]').forEach(b => b.classList.toggle('on', +b.dataset.saPolicy === policy));
             window.syncUnifiedPickers?.();
         }
@@ -15263,16 +15370,31 @@ html.motion-lite *::after {
             $('sa-planmeta').textContent = p.jobs.length + '개'; $('sa-leftcount').textContent = p.excluded.length + '개';
             const manCnt = p.jobs.filter(j => j.manual).length;
             const dupCnt = p.jobs.filter(j => j.sameDateConflict).length;
+            const overBookedCnt = p.jobs.filter(j => !j.sameDateConflict && j.sameDateHourExceeded).length;
             if ($('sd-review-summary')) {
-                $('sd-review-summary').textContent = `자동 추천 ${p.jobs.length - manCnt}건 · 직접 지정 ${manCnt}건` +
-                    (dupCnt ? ` · ⚠ 동일 날짜 기존 작업 중복 ${dupCnt}건` : '');
+                const sumEl = $('sd-review-summary');
+                if (dupCnt > 0) {
+                    sumEl.textContent = `⚠ 동일 날짜(${rd}) 기존 작업 중복 ${dupCnt}건 · 세션을 변경하거나 해제해야 생성 가능`;
+                    sumEl.style.color = 'var(--md-error)';
+                    sumEl.style.fontWeight = '700';
+                } else if (overBookedCnt > 0) {
+                    sumEl.textContent = `⚠ 동일 날짜(${rd}) 실예약 포함 1일 2시간 초과 ${overBookedCnt}건 · 세션을 변경하거나 1시간 정책 사용`;
+                    sumEl.style.color = 'var(--md-error)';
+                    sumEl.style.fontWeight = '700';
+                } else {
+                    sumEl.textContent = `자동 추천 ${p.jobs.length - manCnt}건 · 직접 지정 ${manCnt}건`;
+                    sumEl.style.color = '';
+                    sumEl.style.fontWeight = '';
+                }
             }
             const canSwap = p.entries.length > 1;
             const setHtml = window.setHtmlIfChanged || ((e, s) => { if (e) e.innerHTML = s; });
             setHtml($('sa-plan'), p.jobs.map((j, i) => {
                 const subTag = j.manual ? '직접 지정' : (j.meta?.ago === Infinity ? '미예약 최우선' : `${j.meta?.ago}일 전 이용`);
                 const uidHint = j.a.userId ? ` (${j.a.userId})` : '';
-                const warnTxt = j.sameDateConflict ? ' · ⚠ 동일일 중복' : '';
+                const warnTxt = j.sameDateConflict
+                    ? ' · ⚠ 동일일 중복 차단'
+                    : (j.sameDateHourExceeded ? ` · ⚠ 기예약 ${j.bookedSameDateHours}h (2시간 초과)` : (j.bookedSameDateHours > 0 ? ` · 기예약 ${j.bookedSameDateHours}h` : ''));
                 const swapBtn = canSwap ? `<button type="button" class="sa-swap-btn" onclick="saSwapSlot(${i})">변경</button>` : '';
                 return `<div class="sa-row"><span>${String(i + 1).padStart(2, '0')}</span><div><b>${esc(j.court)} · ${esc(j.time1)}${j.time2 && j.time2 !== '선택안함' ? ' / ' + esc(j.time2) : ''}</b><small>${esc((j.a.name || '') + uidHint)} · ${esc(subTag)}${esc(warnTxt)}</small></div>${swapBtn}</div>`;
             }).join('') || '<div class="sa-empty">배정 가능한 작업이 없습니다.</div>');
@@ -15292,13 +15414,38 @@ html.motion-lite *::after {
         }
         window.saRefreshIfOpen = () => { if (!root.hidden && step === 1) { renderAccs(); updateFoot(); } else if (!root.hidden && step === 2) { renderRev(); updateFoot(); } };
         function updateFoot() {
+            const cond = evalCondState();
             const es = evals();
             const selectedCount = es.filter(x => !x.hard && (x.reason ? manual.has(x.key) : !deselected.has(x.key))).length;
             const p = step === 2 ? buildPlan() : null;
-            const ok = step === 0 ? (!!$('sa-date').value && cs.size && ts.size) : step === 1 ? selectedCount > 0 : p.jobs.length > 0;
-            $('sa-next').disabled = !ok; $('sa-next').textContent = step === 2 ? `작업 ${p.jobs.length}개 생성` : '다음 단계 ›';
+            const blockedRev = !!(p && p.jobs.some(j => j.sameDateConflict || j.sameDateHourExceeded));
+            const ok = !isExecutionBusy() && (
+                step === 0
+                    ? cond.canProceedStep0
+                    : step === 1
+                        ? (cond.canProceedStep0 && selectedCount > 0)
+                        : (cond.canProceedStep0 && !!p && p.jobs.length > 0 && !blockedRev)
+            );
+            $('sa-next').disabled = !ok;
+            $('sa-next').textContent = step === 2 ? `작업 ${p.jobs.length}개 생성` : '다음 단계 ›';
             $('sa-secondary').textContent = step ? '이전' : '취소';
-            $('sa-footnote').textContent = step === 0 ? `${cs.size}개 코트 · ${ts.size}타임 선택` : step === 1 ? `${selectedCount}개 세션 선택` : `${p.slots}타임 배정 예정`;
+            let footMsg = '';
+            if (step === 0) {
+                if (!cond.dVal) footMsg = '예약 날짜를 선택하세요';
+                else if (!cond.dt || cond.isPastDate) footMsg = '지난 날짜는 예약할 수 없습니다';
+                else if (cs.size && ts.size && cond.validSlotCount <= 0) footMsg = '유효한 예약 슬롯이 없습니다 (4코트 07~09시 제한)';
+                else footMsg = `${cs.size}개 코트 · ${ts.size}타임 선택` + (cond.court4ExcludedCount > 0 ? ` (유효 ${cond.validSlotCount})` : '');
+            } else if (step === 1) {
+                footMsg = `${selectedCount}개 세션 선택`;
+            } else {
+                footMsg = blockedRev ? '동일 날짜 중복·초과 세션을 변경하세요' : `${p.slots}타임 배정 예정`;
+            }
+            $('sa-footnote').textContent = footMsg;
+            root.querySelectorAll('[data-sa-step]').forEach(b => {
+                const idx = +b.dataset.saStep;
+                const lockFwd = (idx > 0 && !cond.canProceedStep0) || (idx > 1 && (!cond.canProceedStep0 || selectedCount <= 0));
+                b.disabled = idx > step && lockFwd;
+            });
         }
         function showStep(n, animateStep = true) {
             const prevStep = step;
@@ -15383,9 +15530,26 @@ html.motion-lite *::after {
                 if (!root.classList.contains('sa-open')) root.hidden = true;
             }, delay);
         };
-        window.saJump = n => showStep(n);
+        window.saJump = n => {
+            if (n < 0 || n > 2) return;
+            if (n > step) {
+                const cond = evalCondState();
+                if (!cond.canProceedStep0) { showStep(0); return; }
+                const selectedCount = evals().filter(x => !x.hard && (x.reason ? manual.has(x.key) : !deselected.has(x.key))).length;
+                if (n > 1 && selectedCount <= 0) { showStep(1); return; }
+            }
+            showStep(n);
+        };
         window.saBack = () => { if (step > 0) showStep(step - 1); else saClose(); };
-        window.saDateChanged = () => { slotOverrides.clear(); if (!folderDirty && $('sa-folder')) $('sa-folder').value = `[스마트배정] ${$('sa-date').value}`; renderCond(); updateFoot(); };
+        window.saDateChanged = () => {
+            slotOverrides.clear();
+            const v = $('sa-date')?.value || '';
+            const dt = parseLocalYmd(v);
+            const dn = dt ? ` (${'일월화수목금토'[dt.getDay()]})` : '';
+            if (!folderDirty && $('sa-folder')) $('sa-folder').value = v ? `[스마트배정] ${v}${dn}` : '[스마트배정]';
+            renderCond();
+            updateFoot();
+        };
         window.saDatePreset = p => { const info = calculateTargetDate(p); if ($('sa-date')) $('sa-date').value = info.dateStr; saDateChanged(); };
         window.saCourt = i => { slotOverrides.clear(); const c = courts[i]; if (cs.has(c) && cs.size > 1) cs.delete(c); else cs.add(c); renderCond(); updateFoot(); };
         window.saAllCourts = () => { slotOverrides.clear(); courts.forEach(c => cs.add(c)); renderCond(); updateFoot(); };
@@ -15408,12 +15572,36 @@ html.motion-lite *::after {
         window.saOrder = v => { slotOverrides.clear(); manualFirst = !!v; renderAccs(); };
         window.saFolderEdit = () => { folderDirty = true; };
         window.saNext = () => {
-            if (step < 2) { showStep(step + 1); return; }
+            if (isExecutionBusy()) {
+                window.tecoToast?.('실행 대기 또는 진행 중에는 작업을 생성할 수 없습니다.', 'err');
+                return;
+            }
+            const cond = evalCondState();
+            if (!cond.canProceedStep0) {
+                if (step !== 0) showStep(0);
+                else { renderCond(); updateFoot(); }
+                return;
+            }
+            if (step < 2) {
+                if (step === 1) {
+                    const selectedCount = evals().filter(x => !x.hard && (x.reason ? manual.has(x.key) : !deselected.has(x.key))).length;
+                    if (selectedCount <= 0) { updateFoot(); return; }
+                }
+                showStep(step + 1);
+                return;
+            }
             const p = buildPlan();
-            if (!p.jobs.length) return;
+            if (!p.jobs.length || p.jobs.some(j => j.sameDateConflict || j.sameDateHourExceeded)) {
+                renderRev();
+                updateFoot();
+                window.tecoToast?.('동일 날짜 중복 또는 1일 2시간 초과 항목이 있어 생성할 수 없습니다.', 'err');
+                return;
+            }
             const folder = ($('sa-folder')?.value || '').trim() || '[스마트배정]';
             if (!customFolders.includes(folder)) customFolders.push(folder);
             let regUpdated = false;
+            const seenBatchAccounts = new Set();
+            let createdCount = 0;
             p.jobs.forEach(j => {
                 let resolvedAccId = String(j.a.accountId || '').trim();
                 const regIdx = registeredAccounts.findIndex(r =>
@@ -15430,6 +15618,10 @@ html.motion-lite *::after {
                 } else {
                     resolvedAccId = String(j.a.accountId || j.a.id || '').trim() || nextUid('acc');
                 }
+                const batchDedupKey = resolvedAccId || String(j.a.userId || '').trim().toLowerCase() || j.key;
+                if (!batchDedupKey || seenBatchAccounts.has(batchDedupKey)) return;
+                seenBatchAccounts.add(batchDedupKey);
+
                 const taskObj = {
                     id: nextUid('task'),
                     accountId: resolvedAccId,
@@ -15454,12 +15646,19 @@ html.motion-lite *::after {
                 } else {
                     refreshNativeVaultStatus(resolvedAccId, taskObj);
                 }
+                const taskWarns = getTaskValidationWarnings({ ...taskObj, hasSession: true });
+                if (taskWarns.some(w => w.level === 'error')) return;
                 accountsData.push(scrubSecretFieldsForStorage(taskObj));
+                createdCount++;
             });
+            if (!createdCount) {
+                window.tecoToast?.('유효한 규칙을 만족하는 배정 작업이 없습니다.', 'err');
+                return;
+            }
             if (regUpdated) saveRegisteredAccounts();
-            autoSave(); bumpUiStateVersion?.(); renderCards(); renderWorkBoard(true); renderDashboard(); window.refreshHub?.(); syncFolioConsole();
+            autoSave(); bumpUiStateVersion?.(); renderCards(); renderWorkBoard(true); renderDashboard(); renderSchedTargetPreview?.(); window.refreshHub?.(); syncFolioConsole();
             window.tecoHaptic?.('confirm');
-            appendLog(`[SMART] 스마트 자동 배정으로 ${p.jobs.length}개 작업 생성 완료 (${folder})`, 'success');
+            appendLog(`[SMART] 스마트 자동 배정으로 ${createdCount}개 작업 생성 완료 (${folder})`, 'success');
             saClose();
             if ($('sa-gosched')?.checked) switchTab('sched'); else switchTab('tasks');
         };
@@ -15737,8 +15936,8 @@ html.motion-lite *::after {
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.8',
-            versionCode: 9,
+            versionName: '1.9',
+            versionCode: 10,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

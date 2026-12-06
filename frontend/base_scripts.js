@@ -3513,7 +3513,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.8',
+            version: 'v1.9',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -3526,7 +3526,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.8',
+            version: 'v1.9',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -3539,7 +3539,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.8',
+            version: 'v1.9',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -3788,31 +3788,51 @@
             seenAccKeys.add(k);
             eligible.push(acc);
         }
-        const useCourts = Array.isArray(courtsOverride) && courtsOverride.length ? courtsOverride : smartCourts;
-        const useTimes = Array.isArray(timesOverride) && timesOverride.length ? timesOverride : smartTimes;
+        const rawUseCourts = Array.isArray(courtsOverride) && courtsOverride.length ? courtsOverride : smartCourts;
+        const validCourtSet = new Set(['1코트', '2코트', '3코트', '4코트']);
+        const useCourts = [];
+        const seenCourtSet = new Set();
+        rawUseCourts.forEach(c => {
+            if (validCourtSet.has(c) && !seenCourtSet.has(c)) {
+                seenCourtSet.add(c);
+                useCourts.push(c);
+            }
+        });
+        const rawUseTimes = Array.isArray(timesOverride) && timesOverride.length ? timesOverride : smartTimes;
+        const skippedInvalidSlots = rawUseTimes.filter(t => !ALL_TIME_SLOTS.includes(t)).length;
+        const useTimeSet = new Set(rawUseTimes.filter(t => ALL_TIME_SLOTS.includes(t)));
+        // Deduplicate and keep strictly chronological slot order matching live DBGTA 07~18 operating hours
+        const useTimes = ALL_TIME_SLOTS.filter(t => useTimeSet.has(t));
         const dateInput = document.getElementById('sa-date') || document.getElementById('sb_date');
-        const dateVal = dateOverride || (dateInput && dateInput.value ? dateInput.value : '2026-08-30');
+        const dateVal = dateOverride || (dateInput && dateInput.value ? dateInput.value : calculateTargetDate('next_week_sun').dateStr);
         const stepSize = maxSlotsPerTask === 1 ? 1 : 2;
 
         const allSlots = [];
         const slotPairs = [];
         let skippedCourt4Disabled = 0;
-        // Pair times within each court independently and skip 4코트 07~09 (disabled on live site)
+        // Pair times within each court independently, prioritizing truly consecutive 2-hour spans,
+        // and skip 4코트 07~09 (disabled on live site).
         useCourts.forEach(court => {
             const courtTimes = useTimes.filter(time => {
                 if (court === '4코트' && (time === '07 ~ 08' || time === '08 ~ 09')) {
                     skippedCourt4Disabled++;
                     return false;
                 }
-                return ALL_TIME_SLOTS.includes(time);
+                return true;
             });
             courtTimes.forEach(time => allSlots.push({ court, time }));
-            for (let i = 0; i < courtTimes.length; i += stepSize) {
-                slotPairs.push({
-                    court: court,
-                    time1: courtTimes[i],
-                    time2: stepSize === 2 && courtTimes[i + 1] ? courtTimes[i + 1] : '선택안함'
-                });
+            let i = 0;
+            while (i < courtTimes.length) {
+                const t1 = courtTimes[i];
+                const t2 = courtTimes[i + 1];
+                const isConsecutivePair = stepSize === 2 && t2 && (ALL_TIME_SLOTS.indexOf(t2) === ALL_TIME_SLOTS.indexOf(t1) + 1);
+                if (isConsecutivePair) {
+                    slotPairs.push({ court, time1: t1, time2: t2 });
+                    i += 2;
+                } else {
+                    slotPairs.push({ court, time1: t1, time2: '선택안함' });
+                    i += 1;
+                }
             }
         });
 
@@ -3846,6 +3866,7 @@
             assignedPairs: assignments.length,
             unassignedPairs: slotPairs.length - assignments.length,
             skippedCourt4Disabled: skippedCourt4Disabled,
+            skippedInvalidSlots: skippedInvalidSlots,
             assignments: assignments
         };
     }
