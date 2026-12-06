@@ -400,6 +400,9 @@ class MainActivity : AppCompatActivity() {
             setAcceptThirdPartyCookies(webView, false)
         }
 
+        webView.setBackgroundColor(
+            Color.parseColor(if (isDarkThemeActive) "#0D0D0D" else "#F5F5F5")
+        )
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -626,6 +629,9 @@ class MainActivity : AppCompatActivity() {
         if (::navBarSpacer.isInitialized) {
             navBarSpacer.setBackgroundColor(if (lastImeVisible) statusColor else navColor)
         }
+        if (::webView.isInitialized) {
+            webView.setBackgroundColor(statusColor)
+        }
     }
 
     private fun updateSystemSpacerColors(isDark: Boolean) {
@@ -640,6 +646,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (::navBarSpacer.isInitialized) {
             navBarSpacer.setBackgroundColor(if (lastImeVisible) statusColor else navColor)
+        }
+        if (::webView.isInitialized) {
+            webView.setBackgroundColor(statusColor)
         }
     }
 

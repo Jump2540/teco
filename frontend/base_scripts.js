@@ -1632,22 +1632,29 @@
             splash.classList.remove('is-leaving');
             splash.classList.add('hide');
             splash.style.display = 'none';
-        }, 290);
+        }, 250);
     }
 
     function initSplash() {
         const bar = document.getElementById('splashBar');
         const txt = document.getElementById('splashText');
-        if (bar) bar.style.width = '100%';
-        if (txt) txt.textContent = '테코 준비 완료';
+        if (bar) {
+            bar.style.animation = 'none';
+            bar.style.width = '45%';
+        }
+        if (txt) txt.textContent = '실행 엔진 · 세션 저장소 확인 중...';
+        setTimeout(() => {
+            if (bar) bar.style.width = '100%';
+            if (txt) txt.textContent = '테코 준비 완료';
+        }, 120);
         setTimeout(() => {
             dismissSplash();
             try { restoreTargetTimeState(); } catch(e) {}
-        }, 320);
+        }, 360);
     }
 
     initSplash();
-    setTimeout(dismissSplash, 600);
+    setTimeout(dismissSplash, 720);
 
     /* === About Modal === */
     function openAboutModal() {
@@ -4042,7 +4049,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.11',
+            version: 'v1.12',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -4055,7 +4062,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.11',
+            version: 'v1.12',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -4068,7 +4075,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.11',
+            version: 'v1.12',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',

@@ -1,10 +1,26 @@
-<!-- SLEEK PROGRESS SPLASH SCREEN -->
-<div class="splash" id="splash">
-    <img alt="테코 로고" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:76px;height:76px;border-radius:20px;margin-bottom:12px;background:var(--md-surface);padding:4px;object-fit:contain;"/>
-    <div class="splash-logo">테코</div>
-    <div class="splash-sub">DBGTA Tennis Automation</div>
-    <div class="splash-progress-track"><div class="splash-progress-bar" id="splashBar"></div></div>
-    <div class="splash-status" id="splashText">Initializing...</div>
+<!-- MONOCHROME COMMAND BOOT SPLASH -->
+<div class="splash" id="splash" role="status" aria-live="polite" aria-label="테코 시작 화면">
+    <div class="splash-stage">
+        <div class="splash-emblem" aria-hidden="true">
+            <svg class="splash-emblem-svg" viewBox="0 0 64 64" focusable="false">
+                <rect width="64" height="64" fill="#000000"/>
+                <path fill="none" stroke="#FFFFFF" stroke-width="3.9" stroke-linecap="round" stroke-linejoin="round" d="M25.8,44.4 L25.8,19.6 A6.2,6.2 0 1,0 19.6,25.8 L44.4,25.8 A6.2,6.2 0 1,0 38.2,19.6 L38.2,44.4 A6.2,6.2 0 1,0 44.4,38.2 L19.6,38.2 A6.2,6.2 0 1,0 25.8,44.4 Z"/>
+            </svg>
+        </div>
+        <div class="splash-brand">
+            <div class="splash-logo">TECO</div>
+            <div class="splash-sub">DBGTA Tennis Automation</div>
+        </div>
+        <div class="splash-meter">
+            <div class="splash-progress-track"><div class="splash-progress-bar" id="splashBar"></div></div>
+            <div class="splash-status" id="splashText">시스템 초기화 중...</div>
+        </div>
+    </div>
+    <div class="splash-foot">
+        <span class="splash-ver-pill" id="splashVerPill">v1.12</span>
+        <span class="splash-foot-dot" aria-hidden="true">·</span>
+        <span>KST Precision Engine</span>
+    </div>
 </div>
 
 <!-- IN-MEMORY STATUS SINK (never overlaps viewport) -->
@@ -83,7 +99,7 @@
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.11</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.12</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -699,7 +715,7 @@
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.11</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.12</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -1073,7 +1089,7 @@
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.11 (build 12)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.12 (build 13)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -1829,7 +1845,7 @@
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.11</b><span id="upd-cur-code">build 12</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.12</b><span id="upd-cur-code">build 13</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>

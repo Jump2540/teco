@@ -3441,3 +3441,56 @@ test('v1.11 Checkbox, radio, card-badge non-overlap CSS rules and centered Comma
     assert.ok(svg.includes('M25.8,44.4 L25.8,19.6'));
     assert.ok(svg.includes('viewBox="0 0 64 64"'));
 });
+
+test('v1.12 Boot / Splash UI uses centered Command emblem across WebView and Android v31 resources', async () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+
+    // 1. Legacy "T." SVG lettermark and hardcoded English Initializing text must be absent
+    assert.ok(!html.includes('PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+'));
+    assert.ok(!html.includes('>Initializing...<'));
+
+    // 2. WebView #splash preserves required boot hooks + renders centered Command SVG + version pill
+    const splashIdx = html.indexOf('id="splash"');
+    const mainWrapIdx = html.indexOf('id="globalLoadingOverlay"');
+    assert.ok(splashIdx !== -1 && mainWrapIdx > splashIdx, '#splash section must precede #globalLoadingOverlay');
+    const splashSection = html.slice(splashIdx, mainWrapIdx);
+    assert.ok(splashSection.includes('class="splash-emblem-svg"'));
+    assert.ok(splashSection.includes('M25.8,44.4 L25.8,19.6'));
+    assert.ok(splashSection.includes('id="splashBar"'));
+    assert.ok(splashSection.includes('id="splashText"'));
+    assert.ok(splashSection.includes('id="splashVerPill">v1.12<'));
+    assert.ok(splashSection.includes('TECO'));
+
+    // 3. Boot lifecycle updates staged status and dismisses splash cleanly under normal and motion-lite modes
+    const { ctx: ctxNormal, elementsById: elsNormal } = loadToolHtmlContext();
+    assert.equal(elsNormal.get('splashBar').style.width, '45%');
+    assert.equal(elsNormal.get('splashText').textContent, '실행 엔진 · 세션 저장소 확인 중...');
+    await new Promise(r => setTimeout(r, 150));
+    assert.equal(elsNormal.get('splashBar').style.width, '100%');
+    assert.equal(elsNormal.get('splashText').textContent, '테코 준비 완료');
+    await new Promise(r => setTimeout(r, 560));
+    const splashEl = elsNormal.get('splash');
+    assert.ok(splashEl, '#splash element should have been accessed during dismissSplash');
+    assert.equal(splashEl.classList.contains('hide'), true);
+    assert.equal(splashEl.style.display, 'none');
+
+    const { ctx: ctxLite } = loadToolHtmlContext();
+    ctxLite.document.documentElement = ctxLite.document.body;
+    ctxLite.document.documentElement.classList.add('motion-lite');
+    const splashLiteEl = ctxLite.document.getElementById('splash');
+    splashLiteEl.classList.remove('hide', 'is-leaving');
+    splashLiteEl.style.display = 'flex';
+    ctxLite.dismissSplash();
+    assert.equal(splashLiteEl.classList.contains('hide'), true);
+    assert.equal(splashLiteEl.style.display, 'none');
+
+    // 4. Android API 31+ SplashScreen resources exist with centered ic_splash_command vector
+    const resRoot = path.resolve(TOOL_HTML_PATH, '..', '..', 'res');
+    const splashIconXml = fs.readFileSync(path.join(resRoot, 'drawable', 'ic_splash_command.xml'), 'utf8');
+    assert.ok(splashIconXml.includes('M48.6,64.8 L48.6,43.2'));
+    for (const dir of ['values-v31', 'values-night-v31']) {
+        const themeXml = fs.readFileSync(path.join(resRoot, dir, 'themes.xml'), 'utf8');
+        assert.ok(themeXml.includes('android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_command'));
+        assert.ok(themeXml.includes('android:windowSplashScreenBackground'));
+    }
+});
