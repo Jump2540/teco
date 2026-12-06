@@ -3687,3 +3687,166 @@ test('v1.15 UI polish: Run Center rounded tabs & stale live DOM cleanup, --rv fa
     assert.equal(rcTabs.hidden, false);
     assert.equal(rcContent.innerHTML, '', 'Switching to active live monitor must clear stale prior view HTML');
 });
+
+test('v1.16 regression: Smart Allocation surfaces capacity, shortage (8 slots / 3 accounts), excess, 0-session, and conflict alerts', () => {
+    const mkAcct = (id, name, uid, extra = {}) => ({
+        id,
+        name,
+        userId: uid,
+        hasPassword: true,
+        hasSession: true,
+        authStatus: 'VALID',
+        reservationsLoaded: true,
+        reservations: [],
+        ...extra
+    });
+
+    // Scenario A: 8 time slots (2 courts x 4 hours = 4 pairs needed) with only 3 accounts registered
+    const { ctx, elementsById } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            mkAcct('acc_a', '박준호', 'parkjh'),
+            mkAcct('acc_b', '최수진', 'choisj'),
+            mkAcct('acc_c', '한동훈', 'handh')
+        ])
+    });
+    const $ = id => elementsById.get(id);
+    const futureDate = ctx.calculateTargetDate(2).dateStr;
+
+    ctx.saOpen();
+    $('sa-date').value = futureDate;
+    ctx.saDateChanged();
+    // Default court is 2코트 (index 1); add 3코트 (index 2) and select 4 morning/mid hours -> 8 slots (4 pairs)
+    ctx.saCourt(2);
+    ctx.saTimes('none');
+    [2, 3, 4, 5].forEach(i => ctx.saTime(i)); // 09~10, 10~11, 11~12, 12~13 on 2코트 & 3코트
+
+    // Step 0 capacity alert + saPolicy foot update
+    assert.equal($('sa-slotcount').textContent, '8개');
+    assert.equal($('sa-cond-capacity-alert').hidden, false);
+    assert.match($('sa-cond-capacity-alert').textContent, /필요 세션 부족 예상/);
+    assert.match($('sa-cond-capacity-alert').textContent, /세션 4개가 필요.*3개뿐/);
+    assert.match($('sa-footnote').textContent, /필요 4세션/);
+
+    // Toggling policy 1h vs 2h must immediately update footer required account count
+    ctx.saPolicy(1);
+    assert.match($('sa-footnote').textContent, /필요 8세션/);
+    ctx.saPolicy(2);
+    assert.match($('sa-footnote').textContent, /필요 4세션/);
+
+    // Step 1: need 4, selected 3 -> need bar & shortage alert
+    const stripTags = s => String(s || '').replace(/<[^>]+>/g, '');
+    ctx.saNext();
+    assert.equal($('sd-need-bar').hidden, false);
+    assert.match(stripTags($('sd-need-bar').innerHTML), /필요 세션 4개 · 현재 3개 선택 \(8타임\)/);
+    assert.match(stripTags($('sd-need-bar').innerHTML), /1개 부족/);
+    assert.equal($('sa-step1-alert').hidden, false);
+    assert.match($('sa-step1-alert').textContent, /세션 부족 \(3\/4개 선택\)/);
+    assert.match($('sa-step1-alert').textContent, /6타임\(3건\)만 배정되고 2타임\(1건\)은 미배정/);
+
+    // Deselect all 3 -> 0 selected guard & modal alert on saNext / saJump
+    ctx.saPick(0, false);
+    ctx.saPick(1, false);
+    ctx.saPick(2, false);
+    assert.equal($('sa-next').disabled, true);
+    assert.match(stripTags($('sd-need-bar').innerHTML), /선택 필요 \(4개\)/);
+    assert.match($('sa-step1-alert').textContent, /최소 1개 이상의 세션/);
+    ctx.saNext();
+    assert.equal($('detailNoticeTitle').textContent, '선택된 세션 없음');
+    ctx.saJump(2);
+    assert.equal($('detailNoticeTitle').textContent, '선택된 세션 없음');
+
+    // Re-pick all 3 and advance to Step 2 Review
+    ctx.saPickAll();
+    ctx.saNext();
+    assert.equal($('sa-njobs').textContent, '3');
+    assert.equal($('sa-nslots').textContent, '6');
+    assert.equal($('sa-nleft').textContent, '2');
+    assert.equal($('sa-leftcount').textContent, '0개');
+    assert.equal($('sa-review-alert').hidden, false);
+    assert.match($('sa-review-alert').textContent, /세션 부족 부분 배정/);
+    assert.match($('sa-review-alert').textContent, /미배정 자리: 3코트 · 11 ~ 12 \/ 12 ~ 13/);
+    assert.equal($('sa-unassigned-wrap').hidden, false);
+    assert.equal($('sa-unassigned-count').textContent, '1건 · 2타임');
+    assert.match(stripTags($('sa-unassigned').innerHTML), /3코트 · 11 ~ 12 \/ 12 ~ 13/);
+
+    // Confirm creation -> closes wizard synchronously and pops non-blocking partial notice
+    ctx.saNext();
+    assert.equal($('sa-page').hidden, true);
+    assert.equal($('detailNoticeTitle').textContent, '부분 배정 완료 안내');
+    assert.match($('detailNoticeText').textContent, /3개 작업\(6타임\)이/);
+    assert.match($('detailNoticeText').textContent, /3코트 · 11 ~ 12 \/ 12 ~ 13/);
+
+    // Scenario B: Excess accounts (5 selected when 2 needed) + days filter empty saPickAll alert
+    const ctxBEnv = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            mkAcct('b1', '계정1', 'u1'),
+            mkAcct('b2', '계정2', 'u2'),
+            mkAcct('b3', '계정3', 'u3'),
+            mkAcct('b4', '계정4', 'u4'),
+            mkAcct('b5', '계정5', 'u5')
+        ])
+    });
+    const ctxB = ctxBEnv.ctx;
+    const $B = id => ctxBEnv.elementsById.get(id);
+    ctxB.saOpen();
+    $B('sa-date').value = ctxB.calculateTargetDate(3).dateStr;
+    ctxB.saDateChanged();
+    ctxB.saTimes('none');
+    [2, 3, 4, 5].forEach(i => ctxB.saTime(i)); // 1 court x 4 hours = 2 pairs needed
+    ctxB.saNext(); // Step 1 with 5 selected vs 2 needed
+    assert.match(stripTags($B('sd-need-bar').innerHTML), /3개 초과/);
+    assert.match($B('sa-step1-alert').textContent, /필요 수량 초과 \(5\/2개 선택\)/);
+    ctxB.saNext(); // Step 2
+    assert.match($B('sa-review-alert').textContent, /여유 세션 3개 미사용/);
+    ctxB.saNext(); // Create
+    assert.equal($B('sa-page').hidden, true);
+    assert.equal($B('detailNoticeTitle').textContent, '스마트 배정 안내');
+    assert.match($B('detailNoticeText').textContent, /여유 세션 미사용 · 3개/);
+
+    // Scenario C: All usable sessions in 'direct' only (existing same-date task) + expired hard-blocked + busy guard
+    const d4 = ctxB.calculateTargetDate(4).dateStr;
+    const ctxCEnv = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            mkAcct('c1', '최근이용', 'c1u'),
+            mkAcct('c2', '토큰만료', 'c2u', { sessionStatus: 'EXPIRED', hasPassword: false, hasSession: false })
+        ]),
+        aurora_accounts: JSON.stringify([
+            { id: 'old_t', accountId: 'c1', name: '최근이용', userId: 'c1u', date: d4, court: '2코트', time1: '07 ~ 08', time2: '08 ~ 09', folder: 'existing' }
+        ])
+    });
+    const ctxC = ctxCEnv.ctx;
+    const $C = id => ctxCEnv.elementsById.get(id);
+    ctxC.saOpen();
+    $C('sa-date').value = d4;
+    ctxC.saDateChanged();
+    ctxC.saNext(); // Step 1: 0 auto, 1 direct blocked by same-date, 1 hard-expired
+    assert.match($C('sa-step1-alert').textContent, /최소 1개 이상의 세션/);
+    ctxC.saPickAll();
+    assert.equal($C('detailNoticeTitle').textContent, '추천 가능 세션 없음');
+    ctxC.saManual(0, true);
+    assert.match($C('sa-step1-alert').textContent, /충돌 주의/);
+    ctxC.saNext(); // Step 2 review blocks creation button due to same-date duplicate
+    assert.equal($C('sa-next').disabled, true);
+    assert.match($C('sa-review-alert').textContent, /생성 차단/);
+    ctxC.saNext();
+    assert.equal($C('detailNoticeTitle').textContent, '작업 생성 불가');
+
+    // Scenario D: Zero usable sessions (expired only) surfaces empty/unusable alert & saNext busy guard
+    const ctxDEnv = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            mkAcct('d1', '만료만', 'd1u', { sessionStatus: 'EXPIRED', hasPassword: false, hasSession: false })
+        ])
+    });
+    const ctxD = ctxDEnv.ctx;
+    const $D = id => ctxDEnv.elementsById.get(id);
+    ctxD.saOpen();
+    assert.match($D('sa-cond-capacity-alert').textContent, /배정 가능한 정상 세션이 0개입니다/);
+    $D('sa-date').value = d4;
+    ctxD.saDateChanged();
+    ctxD.saNext();
+    assert.match($D('sa-step1-alert').textContent, /배정 가능한 정상 세션이 없습니다/);
+
+    ctxC.window._isExecutingBatch = true;
+    ctxC.saNext();
+    assert.equal($C('detailNoticeTitle').textContent, '실행 중 변경 불가');
+});

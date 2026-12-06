@@ -17,7 +17,7 @@
         </div>
     </div>
     <div class="splash-foot">
-        <span class="splash-ver-pill" id="splashVerPill">v1.15</span>
+        <span class="splash-ver-pill" id="splashVerPill">v1.16</span>
         <span class="splash-foot-dot" aria-hidden="true">·</span>
         <span>KST Precision Engine</span>
     </div>
@@ -99,7 +99,7 @@
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.15</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.16</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -715,7 +715,7 @@
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.15</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.16</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -1089,7 +1089,7 @@
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.15 (build 16)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.16 (build 17)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -1733,6 +1733,7 @@
         <section id="sa-step0">
             <div class="sa-intro"><small>01 / 예약 조건</small><h3>예약할 자리를 지정하세요.</h3><p>DBGTA 운영시간(07~18시)과 4코트 오전 마감(07~09시)을 반영해 자동 배정합니다.</p></div>
             <div class="tw-rule-box" id="sa-rule-warning" hidden></div>
+            <div class="tw-rule-box" id="sa-cond-capacity-alert" hidden role="status"></div>
             <label class="sa-label" for="sa-date">이용일</label>
             <input type="date" id="sa-date" aria-label="이용일" onchange="saDateChanged()"/>
             <div class="sa-chips">
@@ -1771,6 +1772,8 @@
                 <button type="button" data-sa-days="14" onclick="saDays(14)">14일</button>
             </div>
             <div class="sd-summary"><div><span>자동 추천</span><b id="sd-auto-count">0</b></div><div><span>직접 지정</span><b id="sd-manual-count">0</b></div><div><span>선택 합계</span><b id="sd-total">0</b></div></div>
+            <div class="sd-need-bar" id="sd-need-bar" hidden role="status"></div>
+            <div class="tw-rule-box" id="sa-step1-alert" hidden role="status"></div>
             <div id="sa-eligible" hidden></div>
             <div class="sd-section-head"><div><b>자동 추천 세션</b><small>선별 조건에 맞는 세션</small></div><button type="button" onclick="saPickAll()">추천 전체</button></div>
             <div id="sa-accounts"></div>
@@ -1793,8 +1796,10 @@
             <label class="sa-label" for="sa-folder">생성 폴더명</label>
             <input type="text" id="sa-folder" maxlength="80" oninput="saFolderEdit()" placeholder="자동 배정 폴더"/>
             <div class="sa-labelrow"><span>배정 예정 작업</span><span id="sa-planmeta"></span></div>
+            <div class="tw-rule-box" id="sa-review-alert" hidden role="status"></div>
             <div class="sd-review-summary" id="sd-review-summary"></div>
             <div id="sa-plan"></div>
+            <div class="sa-unassigned-wrap" id="sa-unassigned-wrap" hidden><div class="sa-labelrow"><span>미배정 시간대</span><span id="sa-unassigned-count">0건</span></div><div id="sa-unassigned"></div></div>
             <details class="sa-details"><summary>제외 및 미배정 시간대 <b id="sa-leftcount"></b></summary><div id="sa-left"></div></details>
             <label class="sa-check"><input type="checkbox" id="sa-gosched"/><span>생성 후 실행 화면으로 이동</span></label>
         </section>
@@ -1845,7 +1850,7 @@
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.15</b><span id="upd-cur-code">build 16</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.16</b><span id="upd-cur-code">build 17</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
