@@ -3642,3 +3642,48 @@ test('v1.13 Whole-app audit fixes, 4-dimension session integrity inspection, and
     assert.ok(txSessList.includes('acc_same_1'));
     assert.ok(!txSessList.includes('acc_same_2'));
 });
+
+test('v1.15 UI polish: Run Center rounded tabs & stale live DOM cleanup, --rv fallbacks, and monochrome SVG sl-icon', () => {
+    const css = fs.readFileSync(path.join(REPO_ROOT, 'frontend', 'styles.css'), 'utf8');
+    const bodyHtml = fs.readFileSync(path.join(REPO_ROOT, 'frontend', 'body.html'), 'utf8');
+    const ctrlJs = fs.readFileSync(path.join(REPO_ROOT, 'frontend', 'controllers.js'), 'utf8');
+
+    assert.ok(css.includes('#runCenterPage .rc-tabs[hidden]'), 'Hidden rc-tabs must explicitly suppress display:grid');
+    assert.ok(css.includes('border-radius: 10px !important;') && css.includes('border-radius: 14px !important;'),
+        'Run Center pill tabs and containers should have rounded geometry');
+    assert.ok(css.includes(':is(#tab-accounts, #tab-tasks)'), '--rv tokens should be scoped to accounts & tasks too');
+    assert.ok(css.includes('.page-preview-grid,.rc-detail-grid)>div:last-child:nth-child(odd)'),
+        'Odd-count .rc-detail-grid last cell must span full width');
+    assert.ok(!bodyHtml.includes('⚡') && !bodyHtml.includes('⚙'), 'Color/raw emojis replaced with vector icons');
+    assert.ok(bodyHtml.includes('<span class="material-symbols-outlined">bolt</span>'), 'Bolt icon uses vector glyph');
+    assert.ok(ctrlJs.includes("swap_horiz: '"), 'Offline SVG icon map registers swap_horiz');
+
+    const { ctx } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([{ id: 'acc_u1', name: '김민서', userId: 'm1', hasSession: true, hasPassword: true }]),
+        aurora_accounts: JSON.stringify([{ id: 'job_u1', accountId: 'acc_u1', name: '김민서', court: '3코트', date: relDate(4), time1: '09 ~ 10', time2: '10 ~ 11' }]),
+    });
+    const rcPage = ctx.document.getElementById('runCenterPage');
+    const rcContent = ctx.document.getElementById('rc-content');
+    const rcTabs = ctx.document.getElementById('rc-tabs');
+    rcPage.classList.add('open');
+    ctx.openRunCenter('check');
+    assert.equal(rcTabs.hidden, false);
+    assert.ok(rcContent.innerHTML.includes('실행 전 검토'));
+
+    // Opening item detail hides rc-tabs cleanly
+    ctx.rcItem('check', 0);
+    assert.equal(rcTabs.hidden, true);
+    assert.ok(rcContent.innerHTML.includes('rc-detail-grid'));
+
+    // Switching to live view while active execution is running must clear stale check/detail HTML
+    ctx.window._activeExecutionRun = {
+        id: 'live_test_1',
+        mode: '즉시 실행',
+        started: Date.now() - 1000,
+        phase: 'attempt',
+        items: [{ name: '김민서', status: 'running' }]
+    };
+    ctx.rcView('live');
+    assert.equal(rcTabs.hidden, false);
+    assert.equal(rcContent.innerHTML, '', 'Switching to active live monitor must clear stale prior view HTML');
+});

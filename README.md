@@ -1,8 +1,9 @@
-# TECO (테코) v1.14
+# TECO (테코) v1.15
 
 대구 북구 테니스협회(`dbgta.or.kr`) 모바일 예약·조회·취소 자동화를 위한 **Android 네이티브 + WebView 하이브리드 애플리케이션**입니다.
 
 ### 버전 히스토리
+- **v1.15 (build 16)**: 앱 전반 UI 완성도 및 시각 일관성 개선 — 실행 센터 상단 탭(`.rc-tabs`)·리스트(`.rc-list`)·지표 카드 라운드 통일 및 상세 그리드(`.rc-detail-grid`) 홀수 행 빈 칸 제거, `rcView('live')` 잔여 DOM 미정리 결함 수정, `.lf-stop` 명시적 컬러 스타일링, `#tab-tasks`/`#tab-accounts` 헤더 버튼 `--rv-*` 스코프 복원, 세부 설정 `.sl-icon` 모노크롬 SVG 벡터(`tune`/`bolt`/`swap_horiz`/`settings`) 통일 및 실행 로그·스마트 배정 단계 바 라운드 보완
 - **v1.14 (build 15)**: 세션 배경 게이지 모션 유체화 — 60fps `requestAnimationFrame` 연속 감쇠 이징 루프(딱딱한 단계 점프·완료 시 역행 제거), 선두 경계 광범위 페더링 그라데이션(\`145%\` 좌측 오프셋으로 스크롤 너비 증가 없는 자연스러운 물결 차오름) 및 720ms 부드러운 완료 페이드 적용
 - **v1.13 (build 14)**: 전체 안정성·데이터 정합성 점검 개선(동명이인 세션 교차 오염 차단, 실행 세션 `userId` 검색 우선순위 버그 수정, 활성 예약 카운트 `예약확정` 포함), 실서버+Keystore+토큰 형식+`uniq_id`+TTL 기반 4차원 세션 무결성 진단(`verifySessionIntegrityNative`·`NETWORK_ERROR` 분리), 일괄 갱신·동기화·진단 시 세션별 배경 게이지 모션 적용
 - **v1.12 (build 13)**: 부팅 UI(스플래시) 전면 개편 — Android 12–15 `values-v31` / `values-night-v31` 시스템 스플래시 `⌘` 벡터 메달리온(`ic_splash_command`), WebView 초기 배경색 동기화로 다크 모드 전환 플래시 제거, WebView 부팅 오버레이 `#splash` 모노크롬 `⌘` 엠블럼·진행 바·단계별 한국어 초기화 상태·버전 배지 적용

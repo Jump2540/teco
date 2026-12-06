@@ -69,7 +69,8 @@
             help_outline: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1-1.3 1.9"/><path d="M12 16.5h.01"/>',
             lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
             chevron_left: '<path d="m15 6-6 6 6 6"/>',
-        chevron_right: '<path d="m9 6 6 6-6 6"/>'
+        chevron_right: '<path d="m9 6 6 6-6 6"/>',
+            swap_horiz: '<path d="m16 7 4 4-4 4M20 11H8M8 17l-4-4 4-4M4 13h12"/>'
         };
         const aliases = {
             calendar_month: 'calendar_today', groups: 'group', manage_accounts: 'account_circle',
@@ -2140,7 +2141,7 @@
             }
         }
 
-        let view = 'check', filter = 'all', selectedRun = null, detail = null, extra = null, sig = '';
+        let view = 'check', filter = 'all', selectedRun = null, detail = null, extra = null, sig = '__unset__';
         let unreadResult = null, cardRun = null, prevPhase = '';
         const hist = loadPersistedRunHistory();
         if (hist.length > 0 && !hist[0].reservationSimulation) {
@@ -2506,7 +2507,7 @@
             if ($('rc-title')) $('rc-title').textContent = title;
             if ($('rc-tabs')) $('rc-tabs').hidden = !!(detail || selectedRun);
             document.querySelectorAll('[data-rc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rc === view)));
-            if ($('rc-content') && h !== sig) {
+            if ($('rc-content') && (h !== sig || (h === '' && $('rc-content').childElementCount > 0))) {
                 $('rc-content').innerHTML = h;
                 sig = h;
                 if (rcStageMotion) {
@@ -2520,12 +2521,12 @@
         }
         let rcStageMotion = '';
         window.rcRender = rcRender;
-        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; rcStageMotion = ''; window._safeModalOpen(page); sig = ''; rcRender(); };
+        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; rcStageMotion = ''; window._safeModalOpen(page); sig = '__unset__'; rcRender(); };
         window.closeRunCenter = () => { detail = null; selectedRun = null; rcStageMotion = ''; window._safeModalClose(page, 210); window._restoreExecOptionsChild?.('runCenterPage'); };
-        window.rcBack = () => { rcStageMotion = 'te-step-back'; if (detail) { detail = null; sig = ''; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = ''; rcRender(); return; } rcStageMotion = ''; closeRunCenter(); };
-        window.rcView = v => { const order = ['check', 'live', 'history', 'issues']; const pi = order.indexOf(view), ni = order.indexOf(v); rcStageMotion = (pi >= 0 && ni >= 0 && ni !== pi) ? (ni < pi ? 'te-step-back' : 'te-step-fwd') : 'te-panel-enter'; view = v; selectedRun = null; detail = null; sig = ''; rcRender(); };
-        window.rcRun = id => { rcStageMotion = 'te-step-fwd'; selectedRun = id; detail = null; sig = ''; rcRender(); };
-        window.rcItem = (id, i) => { rcStageMotion = 'te-step-fwd'; detail = { id, i }; sig = ''; rcRender(); };
+        window.rcBack = () => { rcStageMotion = 'te-step-back'; if (detail) { detail = null; sig = '__unset__'; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = '__unset__'; rcRender(); return; } rcStageMotion = ''; closeRunCenter(); };
+        window.rcView = v => { const order = ['check', 'live', 'history', 'issues']; const pi = order.indexOf(view), ni = order.indexOf(v); rcStageMotion = (pi >= 0 && ni >= 0 && ni !== pi) ? (ni < pi ? 'te-step-back' : 'te-step-fwd') : 'te-panel-enter'; view = v; selectedRun = null; detail = null; sig = '__unset__'; rcRender(); };
+        window.rcRun = id => { rcStageMotion = 'te-step-fwd'; selectedRun = id; detail = null; sig = '__unset__'; rcRender(); };
+        window.rcItem = (id, i) => { rcStageMotion = 'te-step-fwd'; detail = { id, i }; sig = '__unset__'; rcRender(); };
         window.rcRetryRunFailed = async function (runId) {
             if (isExecutionBusy()) {
                 showToast('실행 중', 'hourglass_top', '현재 예약 대기 또는 실행이 진행 중입니다.', 'warn');
@@ -4320,8 +4321,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.14',
-            versionCode: 15,
+            versionName: '1.15',
+            versionCode: 16,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

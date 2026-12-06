@@ -1763,10 +1763,10 @@ html.motion-lite *,html.motion-lite *::before,html.motion-lite *::after{animatio
 #sa-page .sa-header .sa-icon{background:var(--md-surface-container-high)!important;border:1px solid var(--md-outline-variant)!important;}
 
 /* 2. Odd-count 2-column detail grid spanning (eliminate empty trailing cell) */
-:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid)>div:nth-child(even){border-right:0!important;}
-:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid)>div:nth-last-child(2):nth-child(odd),
-:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid)>div:last-child:nth-child(even){border-bottom:0!important;}
-:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid)>div:last-child:nth-child(odd){grid-column:1 / -1!important;border-right:0!important;border-bottom:0!important;}
+:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid,.rc-detail-grid)>div:nth-child(even){border-right:0!important;}
+:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid,.rc-detail-grid)>div:nth-last-child(2):nth-child(odd),
+:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid,.rc-detail-grid)>div:last-child:nth-child(even){border-bottom:0!important;}
+:is(.work-details-grid,.rv-detail-grid,.mg-detail-grid,.hub-detail-grid,.page-preview-grid,.rc-detail-grid)>div:last-child:nth-child(odd){grid-column:1 / -1!important;border-right:0!important;border-bottom:0!important;}
 
 /* 3. #tab-tasks alignment: folder actions unified, folders-mode wl-control bar, court wireframe legibility, calendar nav */
 .folder-header{padding:11px 12px!important;gap:8px!important;}
@@ -3161,6 +3161,185 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
   max-width: 100%;
 }
 
+/* === LAYER CROSS-APP UI POLISH (v1.15): Run Center Pills & Cards, --rv Fallbacks, Monochrome Vectors, Logs & Wizard Radii === */
+:is(#tab-accounts, #tab-tasks) {
+  --rv-bg: var(--md-surface-container-low);
+  --rv-line: var(--md-outline-variant);
+  --rv-muted: var(--md-on-surface-variant);
+  --rv-fg: var(--md-on-surface);
+}
+.rv-icon {
+  border: 1px solid var(--rv-line, var(--md-outline-variant));
+  background: var(--rv-bg, var(--md-surface-container-low));
+  color: var(--rv-fg, var(--md-on-surface));
+}
+.rv-overline {
+  color: var(--rv-muted, var(--md-on-surface-variant));
+}
+
+/* Run Center (#runCenterPage): clean pill tabs, rounded metric cards & list containers, visible stop button */
+#runCenterPage .rc-tabs[hidden] {
+  display: none !important;
+}
+#runCenterPage .rc-tabs:not([hidden]) {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+  padding: 4px !important;
+  border: 1px solid var(--md-outline-variant) !important;
+  border-radius: 14px !important;
+  background: var(--md-surface-container) !important;
+  margin-bottom: 12px !important;
+  overflow: hidden !important;
+}
+#runCenterPage .rc-tabs button {
+  border: 0 !important;
+  border-radius: 10px !important;
+  min-height: 40px !important;
+  padding: 4px 6px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  color: var(--md-on-surface-variant) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transition: background-color 180ms var(--tm-ease, ease), color 180ms var(--tm-ease, ease);
+}
+#runCenterPage .rc-tabs button[aria-pressed=true],
+#runCenterPage .rc-tabs button.selected {
+  background: var(--md-primary) !important;
+  color: var(--md-on-primary) !important;
+  box-shadow: none !important;
+}
+@media (max-width: 350px) {
+  #runCenterPage .rc-tabs button {
+    font-size: 10.5px !important;
+    min-height: 38px !important;
+    padding: 4px 3px !important;
+  }
+}
+#runCenterPage .rc-hero {
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 6px 2px 10px !important;
+  margin-bottom: 6px !important;
+}
+#runCenterPage .rc-hero:not(:has(.rc-metrics)) {
+  border-bottom: 1px solid var(--md-outline-variant) !important;
+  margin-bottom: 12px !important;
+  padding-bottom: 12px !important;
+}
+#runCenterPage .rc-metrics {
+  gap: 7px !important;
+  margin: 12px 0 4px !important;
+  border-radius: 0 !important;
+}
+#runCenterPage .rc-metrics > div {
+  border: 1px solid var(--md-outline-variant) !important;
+  border-radius: 12px !important;
+  background: var(--md-surface-container-low) !important;
+  padding: 11px 10px !important;
+}
+#runCenterPage .rc-list {
+  border: 1px solid var(--md-outline-variant) !important;
+  border-radius: 14px !important;
+  background: var(--md-surface-container-low) !important;
+  overflow: hidden !important;
+}
+#runCenterPage .rc-list:empty {
+  display: none !important;
+}
+#runCenterPage .rc-empty {
+  border-radius: 14px !important;
+}
+#runCenterPage .rc-row {
+  padding: 12px !important;
+  min-height: 60px !important;
+  gap: 10px !important;
+}
+#runCenterPage .rc-symbol {
+  border-radius: 9px !important;
+  width: 30px !important;
+  height: 30px !important;
+  background: var(--md-surface) !important;
+}
+#runCenterPage .rc-detail-grid {
+  border-radius: 14px !important;
+  border: 1px solid var(--md-outline-variant) !important;
+  overflow: hidden !important;
+}
+#runCenterPage .rc-actions {
+  gap: 8px !important;
+  margin-top: 12px !important;
+}
+#runCenterPage .rc-actions button {
+  border-radius: 11px !important;
+  min-height: 46px !important;
+}
+#lf-monitor {
+  border-radius: 16px !important;
+}
+.lf-stop {
+  background: var(--md-surface-container-high) !important;
+  color: var(--md-on-surface) !important;
+  border: 1px solid var(--md-outline) !important;
+  border-radius: 11px !important;
+  min-height: 46px !important;
+  cursor: pointer;
+}
+#lf-stop:not(:disabled) {
+  border-color: color-mix(in srgb, var(--md-error) 50%, var(--md-outline)) !important;
+  color: var(--md-error) !important;
+  background: color-mix(in srgb, var(--md-error) 10%, var(--md-surface-container-high)) !important;
+}
+
+/* Execution Options monochrome SVG icons (.sl-icon) */
+#execOptionsPage .sl-icon {
+  border-radius: 10px !important;
+  background: var(--md-surface-container-low) !important;
+}
+#execOptionsPage .sl-icon .material-symbols-outlined {
+  font-size: 18px !important;
+  width: 18px !important;
+  height: 18px !important;
+  color: var(--md-on-surface) !important;
+  display: block !important;
+}
+
+/* Logs, Settings & Plugin surfaces: cohesive rounded containers and buttons */
+#tab-logs .ax-log-stats {
+  border: 1px solid var(--ax-line) !important;
+  border-radius: 14px !important;
+  background: var(--ax-panel) !important;
+  overflow: hidden !important;
+  margin: 9px 0 !important;
+}
+.ax-small,
+.ax-primary,
+.ax-log-session select,
+.ax-inline button,
+.ax-log-search input,
+.ax-log-search button,
+.ax-detail-actions button {
+  border-radius: 10px !important;
+}
+.ax-log-session,
+.ax-dashboard-status,
+.ax-empty {
+  border-radius: 14px !important;
+}
+
+/* Smart Allocation step bar breathing room & rounded active pill */
+#sa-page .sa-steps {
+  padding: 10px 12px 7px !important;
+}
+#sa-page .sa-steps #sa-progress {
+  top: 10px !important;
+  left: 12px !important;
+}
+#sa-page .sa-steps nav button {
+  border-radius: 9px !important;
+}
+
     </style>
 </head>
 <body>
@@ -3183,7 +3362,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
     </div>
     <div class="splash-foot">
-        <span class="splash-ver-pill" id="splashVerPill">v1.14</span>
+        <span class="splash-ver-pill" id="splashVerPill">v1.15</span>
         <span class="splash-foot-dot" aria-hidden="true">·</span>
         <span>KST Precision Engine</span>
     </div>
@@ -3265,7 +3444,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.14</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.15</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -3881,7 +4060,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.14</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.15</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -4255,7 +4434,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.14 (build 15)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.15 (build 16)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -4446,10 +4625,10 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                     <button type="button" onclick="slOpen('target')"><span>실행 범위</span><b id="sl-scope">—</b><small>전체 / 직접 지정 ›</small></button>
                 </div>
                 <div class="sl-list">
-                    <button type="button" onclick="slOpen('conditions')"><span class="sl-icon">≡</span><span><b>실행 조건</b><small id="sl-health">—</small></span><i>›</i></button>
-                    <button type="button" onclick="slOpen('policy')"><span class="sl-icon">⚡</span><span><b>멀티 에이전트 스웜 &amp; 재시도</b><small id="sl-policy">—</small></span><i>›</i></button>
-                    <button type="button" onclick="slOpen('fallback')"><span class="sl-icon">⇄</span><span><b>대체 예약 전략</b><small id="sl-fallback">—</small></span><i>›</i></button>
-                    <button type="button" onclick="slOpen('engine')"><span class="sl-icon">⚙</span><span><b>서버 · 시계 보정 · 알람</b><small id="sl-engine">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('conditions')"><span class="sl-icon"><span class="material-symbols-outlined">tune</span></span><span><b>실행 조건</b><small id="sl-health">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('policy')"><span class="sl-icon"><span class="material-symbols-outlined">bolt</span></span><span><b>멀티 에이전트 스웜 &amp; 재시도</b><small id="sl-policy">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('fallback')"><span class="sl-icon"><span class="material-symbols-outlined">swap_horiz</span></span><span><b>대체 예약 전략</b><small id="sl-fallback">—</small></span><i>›</i></button>
+                    <button type="button" onclick="slOpen('engine')"><span class="sl-icon"><span class="material-symbols-outlined">settings</span></span><span><b>서버 · 시계 보정 · 알람</b><small id="sl-engine">—</small></span><i>›</i></button>
                 </div>
                 <div class="sl-secondary">
                     <button type="button" onclick="eoNavigate('check')">사전 점검 결과 <span>›</span></button>
@@ -5011,7 +5190,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.14</b><span id="upd-cur-code">build 15</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.15</b><span id="upd-cur-code">build 16</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -9467,7 +9646,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.14',
+            version: 'v1.15',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -9480,7 +9659,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.14',
+            version: 'v1.15',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -9493,7 +9672,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.14',
+            version: 'v1.15',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -13932,7 +14111,8 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             help_outline: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1-1.3 1.9"/><path d="M12 16.5h.01"/>',
             lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
             chevron_left: '<path d="m15 6-6 6 6 6"/>',
-        chevron_right: '<path d="m9 6 6 6-6 6"/>'
+        chevron_right: '<path d="m9 6 6 6-6 6"/>',
+            swap_horiz: '<path d="m16 7 4 4-4 4M20 11H8M8 17l-4-4 4-4M4 13h12"/>'
         };
         const aliases = {
             calendar_month: 'calendar_today', groups: 'group', manage_accounts: 'account_circle',
@@ -16003,7 +16183,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             }
         }
 
-        let view = 'check', filter = 'all', selectedRun = null, detail = null, extra = null, sig = '';
+        let view = 'check', filter = 'all', selectedRun = null, detail = null, extra = null, sig = '__unset__';
         let unreadResult = null, cardRun = null, prevPhase = '';
         const hist = loadPersistedRunHistory();
         if (hist.length > 0 && !hist[0].reservationSimulation) {
@@ -16369,7 +16549,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             if ($('rc-title')) $('rc-title').textContent = title;
             if ($('rc-tabs')) $('rc-tabs').hidden = !!(detail || selectedRun);
             document.querySelectorAll('[data-rc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rc === view)));
-            if ($('rc-content') && h !== sig) {
+            if ($('rc-content') && (h !== sig || (h === '' && $('rc-content').childElementCount > 0))) {
                 $('rc-content').innerHTML = h;
                 sig = h;
                 if (rcStageMotion) {
@@ -16383,12 +16563,12 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
         let rcStageMotion = '';
         window.rcRender = rcRender;
-        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; rcStageMotion = ''; window._safeModalOpen(page); sig = ''; rcRender(); };
+        window.openRunCenter = function (v) { view = v === 'auto' ? (window._activeExecutionRun || isTimerWaiting ? 'live' : hist.length ? 'history' : 'check') : v; selectedRun = null; detail = null; extra = null; rcStageMotion = ''; window._safeModalOpen(page); sig = '__unset__'; rcRender(); };
         window.closeRunCenter = () => { detail = null; selectedRun = null; rcStageMotion = ''; window._safeModalClose(page, 210); window._restoreExecOptionsChild?.('runCenterPage'); };
-        window.rcBack = () => { rcStageMotion = 'te-step-back'; if (detail) { detail = null; sig = ''; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = ''; rcRender(); return; } rcStageMotion = ''; closeRunCenter(); };
-        window.rcView = v => { const order = ['check', 'live', 'history', 'issues']; const pi = order.indexOf(view), ni = order.indexOf(v); rcStageMotion = (pi >= 0 && ni >= 0 && ni !== pi) ? (ni < pi ? 'te-step-back' : 'te-step-fwd') : 'te-panel-enter'; view = v; selectedRun = null; detail = null; sig = ''; rcRender(); };
-        window.rcRun = id => { rcStageMotion = 'te-step-fwd'; selectedRun = id; detail = null; sig = ''; rcRender(); };
-        window.rcItem = (id, i) => { rcStageMotion = 'te-step-fwd'; detail = { id, i }; sig = ''; rcRender(); };
+        window.rcBack = () => { rcStageMotion = 'te-step-back'; if (detail) { detail = null; sig = '__unset__'; rcRender(); return; } if (selectedRun) { selectedRun = null; sig = '__unset__'; rcRender(); return; } rcStageMotion = ''; closeRunCenter(); };
+        window.rcView = v => { const order = ['check', 'live', 'history', 'issues']; const pi = order.indexOf(view), ni = order.indexOf(v); rcStageMotion = (pi >= 0 && ni >= 0 && ni !== pi) ? (ni < pi ? 'te-step-back' : 'te-step-fwd') : 'te-panel-enter'; view = v; selectedRun = null; detail = null; sig = '__unset__'; rcRender(); };
+        window.rcRun = id => { rcStageMotion = 'te-step-fwd'; selectedRun = id; detail = null; sig = '__unset__'; rcRender(); };
+        window.rcItem = (id, i) => { rcStageMotion = 'te-step-fwd'; detail = { id, i }; sig = '__unset__'; rcRender(); };
         window.rcRetryRunFailed = async function (runId) {
             if (isExecutionBusy()) {
                 showToast('실행 중', 'hourglass_top', '현재 예약 대기 또는 실행이 진행 중입니다.', 'warn');
@@ -18183,8 +18363,8 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.14',
-            versionCode: 15,
+            versionName: '1.15',
+            versionCode: 16,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
