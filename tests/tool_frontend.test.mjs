@@ -12,11 +12,11 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const TOOL_HTML_PATH = path.resolve(__dirname, '../app/src/main/assets/tool.html');
 
 function relDate(daysOffset = 5) {
-    const d = new Date(Date.now() + daysOffset * 86400000);
+    const kst = new Date(Date.now() + 9 * 3600000 + daysOffset * 86400000);
     return [
-        d.getFullYear(),
-        String(d.getMonth() + 1).padStart(2, '0'),
-        String(d.getDate()).padStart(2, '0')
+        kst.getUTCFullYear(),
+        String(kst.getUTCMonth() + 1).padStart(2, '0'),
+        String(kst.getUTCDate()).padStart(2, '0')
     ].join('-');
 }
 
@@ -747,20 +747,26 @@ test('scheduler applies server clock skew, pre-warms at T-35s, and aborts foregr
         }
     );
 
-    const futurePlus30s = new Date(Date.now() + 30000);
-    const hh = String(futurePlus30s.getHours()).padStart(2, '0');
-    const mm = String(futurePlus30s.getMinutes()).padStart(2, '0');
-    const ss = String(futurePlus30s.getSeconds()).padStart(2, '0');
+    const futurePlus30sKst = new Date(Date.now() + 30000 + 9 * 3600000);
+    const hh = String(futurePlus30sKst.getUTCHours()).padStart(2, '0');
+    const mm = String(futurePlus30sKst.getUTCMinutes()).padStart(2, '0');
+    const ss = String(futurePlus30sKst.getUTCSeconds()).padStart(2, '0');
     elementsById.get('targetTime').value = `${hh}:${mm}:${ss}`;
 
-    const rawExpected = new Date();
-    rawExpected.setHours(Number(hh), Number(mm), Number(ss), 0);
-    if (rawExpected.getTime() <= Date.now()) rawExpected.setDate(rawExpected.getDate() + 1);
+    const rawExpectedMs = Date.UTC(
+        futurePlus30sKst.getUTCFullYear(),
+        futurePlus30sKst.getUTCMonth(),
+        futurePlus30sKst.getUTCDate(),
+        Number(hh),
+        Number(mm),
+        Number(ss),
+        0
+    ) - 9 * 3600000;
 
     ctx.toggleTimerReservation();
     assert.equal(scheduledPayloads.length, 1);
     const scheduledTs = scheduledPayloads[0][0];
-    assert.ok(Math.abs((rawExpected.getTime() - 2500) - scheduledTs) <= 1000);
+    assert.ok(Math.abs((rawExpectedMs - 2500) - scheduledTs) <= 1000);
     assert.equal(bridgeCalls.filter(c => c[0] === 'preWarmSessionsAndNetworkNative').length, 1);
     assert.equal(timeoutCallbacks.at(-1).delay, 100);
 
