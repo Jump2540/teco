@@ -657,7 +657,11 @@
             }
             const targets = tasks.filter(x => schedTarget === 'all' || x.t.enabled !== false);
             const auth = String(liveSessionStatusStore[accKey] || (a.userId && liveSessionStatusStore[a.userId]) || a.sessionStatus || (hasAccountSession(a) ? 'VALID' : 'UNKNOWN')).toUpperCase();
-            const hasHistKey = realtimeReservationsStore[accKey] || (a.userId && realtimeReservationsStore[a.userId]) || realtimeReservationsStore[a.name];
+            const uidKey = a.userId ? 'uid_' + String(a.userId).trim().toLowerCase() : '';
+            const hasHistKey = Array.isArray(realtimeReservationsStore[accKey]) ? realtimeReservationsStore[accKey]
+                : (uidKey && Array.isArray(realtimeReservationsStore[uidKey]) ? realtimeReservationsStore[uidKey]
+                : (a.userId && Array.isArray(realtimeReservationsStore[a.userId]) ? realtimeReservationsStore[a.userId]
+                : (isAccountNameUniqueInList(a.name) && Array.isArray(realtimeReservationsStore[a.name]) ? realtimeReservationsStore[a.name] : null)));
             const history = Array.isArray(hasHistKey) ? hasHistKey : null;
             const booked = history !== null && hasActiveReservation(a);
             const resv = history === null ? '미조회' : booked ? '예약중' : getAccountReservationStatus(a) === 'recent' ? '최근 이력' : '확보 없음';
@@ -3080,8 +3084,37 @@
             });
         };
         let calAnimDir = 0;
+        let customHandler = null;
+        window.openCustomOptionPicker = function (title, note, items, currentVal, onApply) {
+            if (!Array.isArray(items) || !items.length || typeof onApply !== 'function') return;
+            clearTimeout(root._closeTid);
+            delete root.dataset.closing;
+            active = null; opener = document.activeElement; draft = String(currentVal ?? ''); calAnimDir = 0;
+            customHandler = { items, onApply };
+            root.classList.toggle('full', items.length > 5);
+            $('pk-title').textContent = title || '항목 선택';
+            $('pk-kicker').textContent = 'SELECT / ACCOUNT';
+            $('pk-note').textContent = note || '원하는 항목을 선택하세요.';
+            root.classList.remove('pk-open');
+            root.hidden = false; $('pk-apply').disabled = false; content.replaceChildren();
+            const list = mk('div', 'pk-list');
+            items.forEach(it => {
+                const b = mk('button', 'pk-row');
+                b.setAttribute('aria-checked', String(String(it.value) === draft));
+                b.disabled = !!it.disabled;
+                b.append(mk('span', 'pk-radio'), mk('span', '', String(it.label || it.value || '')));
+                if (it.sub) b.append(mk('small', '', String(it.sub)));
+                b.onclick = () => { draft = String(it.value); list.querySelectorAll('.pk-row').forEach(x => x.setAttribute('aria-checked', String(x === b))); };
+                list.append(b);
+            });
+            content.append(list);
+            window.tecoStaggerList?.(list, '.pk-row');
+            void root.offsetHeight;
+            root.classList.add('pk-open');
+        };
         function openPk(e, b) {
             if (!e || b?.disabled) return;
+            customHandler = null;
             clearTimeout(root._closeTid);
             delete root.dataset.closing;
             active = e; opener = b; draft = e.value; calAnimDir = 0;
@@ -3100,7 +3133,7 @@
             clearTimeout(root._closeTid);
             const delay = window._tecoAnimDelay?.(185) ?? 0;
             root.classList.remove('pk-open');
-            active = null; draft = '';
+            active = null; customHandler = null; draft = '';
             opener?.focus?.({ preventScroll: true });
             if (!delay) {
                 delete root.dataset.closing;
@@ -3114,6 +3147,13 @@
             }, delay);
         }
         function applyPk() {
+            if (customHandler) {
+                const cb = customHandler.onApply;
+                const val = draft;
+                closePk();
+                try { cb(val); } catch (_) {}
+                return;
+            }
             if (!active) return closePk();
             const e = active, k = kind(e);
             if (k === 'time') {
@@ -3300,32 +3340,59 @@
         const $ = id => document.getElementById(id), root = $('sa-page'), esc = escapeHtml;
         if (!root) return;
         const courts = ['1코트', '2코트', '3코트', '4코트'], times = ALL_TIME_SLOTS.slice();
-        let step = 0, cs = new Set(['2코트']), ts = new Set(['07 ~ 08', '08 ~ 09']), days = 7, policy = 2, picked = new Set(), manual = new Set(), manualFirst = false, folderDirty = false;
-        const slotHour = t => Number(String(t).split('~')[0]);
+        let step = 0, cs = new Set(['2코트']), ts = new Set(['07 ~ 08', '08 ~ 09']), days = 7, policy = 2;
+        let deselected = new Set(), manual = new Set(), slotOverrides = new Map();
+        let manualFirst = false, folderDirty = false;
         const timeLbl = t => String(t).replace(/(\d+)\s*~\s*(\d+)/, '$1:00–$2:00');
         const uid = a => getAccountStableKey(a);
-        const linked = (a, t) => !!((a.id && t.accountId === a.id) || (a.userId && t.userId === a.userId) || (!t.accountId && a.name === t.name));
+
+        function findExistingTaskForAccount(a) {
+            if (!a || !Array.isArray(accountsData) || !accountsData.length) return null;
+            const aAccId = String(a.accountId || a.id || '').trim();
+            const aUid = String(a.userId || '').trim().toLowerCase();
+            const aClean = cleanAccountName(a.name);
+            return accountsData.find(t => {
+                if (!t) return false;
+                const tAccId = String(t.accountId || '').trim();
+                const tUid = String(t.userId || '').trim().toLowerCase();
+                if (aAccId && tAccId) return aAccId === tAccId;
+                if (aUid && tUid) return aUid === tUid;
+                const tClean = cleanAccountName(t.name);
+                return !isGenericPlaceholderName(a.name) && !isGenericPlaceholderName(t.name) && !!aClean && aClean === tClean;
+            }) || null;
+        }
 
         function evals() {
             const baseList = getUniqueBaseAccounts();
             const now = new Date();
             now.setHours(0, 0, 0, 0);
-            return baseList.map(a => {
+            const items = baseList.map((a, origIdx) => {
                 const key = uid(a);
+                refreshNativeVaultStatus(a.accountId || a.id || key, a);
                 const auth = String(liveSessionStatusStore[key] || (a.userId && liveSessionStatusStore[a.userId]) || a.sessionStatus || (hasAccountSession(a) ? 'VALID' : 'UNKNOWN')).toUpperCase();
                 let hard = '';
-                if (!a.id && !a.userId && !a.name) hard = '식별 정보 없음';
+                if (!a.id && !a.accountId && !a.userId && !a.name) hard = '식별 정보 없음';
                 else if (auth === 'EXPIRED') hard = '세션 만료';
                 else if (!hasAccountSession(a) && !(a.userId && (a.hasPassword || a.userPw))) hard = '인증 토큰 없음';
 
                 const isAlready = isAccountAlreadyInTaskList(a);
+                const existingTask = isAlready ? findExistingTaskForAccount(a) : null;
                 const hasActive = hasActiveReservation(a);
                 let daysAgo = Infinity;
                 const hist = getAccountRealtimeReservationHistory(a);
+                const uidKey = a.userId ? 'uid_' + String(a.userId).trim().toLowerCase() : '';
+                const histLoaded = Array.isArray(realtimeReservationsStore[key]) ||
+                    (uidKey && Array.isArray(realtimeReservationsStore[uidKey])) ||
+                    (a.userId && Array.isArray(realtimeReservationsStore[a.userId])) ||
+                    (isAccountNameUniqueInList(a.name) && Array.isArray(realtimeReservationsStore[a.name]));
+                let nonCancelledCount = 0;
+
                 if (Array.isArray(hist) && hist.length) {
                     let latestTs = 0;
                     hist.forEach(r => {
-                        if (!r || !r.date) return;
+                        if (!r || isReservationCancelled(r)) return;
+                        nonCancelledCount++;
+                        if (!r.date) return;
                         const dt = parseLocalYmd(String(r.date).replace(/\./g, '-').trim());
                         const t = dt ? dt.getTime() : NaN;
                         if (!isNaN(t) && t > latestTs) latestTs = t;
@@ -3334,16 +3401,59 @@
                 }
 
                 const reasons = [];
-                if (isAlready) reasons.push('기존 작업 있음');
+                if (isAlready) {
+                    const existHint = existingTask && existingTask.date ? ` (${existingTask.date.slice(5)} ${existingTask.court || ''})` : '';
+                    reasons.push('기존 작업 있음' + existHint);
+                }
                 if (hasActive || daysAgo < 0) reasons.push('활성 예약 있음');
                 if (days > 0 && daysAgo >= 0 && daysAgo < days) reasons.push(`최근 ${daysAgo}일 전 예약`);
-                return { a, hard, reason: hard || reasons.join(' · '), ago: daysAgo };
+
+                let score = 0;
+                if (hard) score = -10000000;
+                else if (hasActive || daysAgo < 0) score = -1000000;
+                else {
+                    score = (daysAgo === Infinity || nonCancelledCount === 0) ? 1000000 : daysAgo * 100;
+                    if (histLoaded) score += 50;
+                    if (auth === 'VALID') score += 20;
+                    if (isAlready) score -= 500000;
+                }
+                return { a, key, origIdx, auth, histLoaded, hasActive, isAlready, existingTask, hard, reason: hard || reasons.join(' · '), ago: daysAgo, score };
             });
+
+            items.sort((x, y) => {
+                const gx = x.hard ? 2 : (x.reason ? 1 : 0);
+                const gy = y.hard ? 2 : (y.reason ? 1 : 0);
+                if (gx !== gy) return gx - gy;
+                if (y.score !== x.score) return y.score - x.score;
+                return x.origIdx - y.origIdx;
+            });
+            return items;
         }
+
+        function getSelectedPool(es = evals()) {
+            const seen = new Set();
+            const entries = [];
+            es.forEach((x, rankIdx) => {
+                if (x.hard || !x.key || seen.has(x.key)) return;
+                const isManual = !!x.reason;
+                const selected = isManual ? manual.has(x.key) : !deselected.has(x.key);
+                if (!selected) return;
+                seen.add(x.key);
+                entries.push({ ...x, isManual, rankIdx });
+            });
+            entries.sort((a, b) => {
+                if (a.isManual !== b.isManual) {
+                    return (a.isManual === manualFirst) ? -1 : 1;
+                }
+                return a.rankIdx - b.rankIdx;
+            });
+            return entries;
+        }
+
         function buildPlan() {
             const dateStr = $('sa-date')?.value || calculateTargetDate('next_week_sun').dateStr;
-            const entries = evals().filter(x => !x.hard && ((!x.reason && picked.has(uid(x.a))) || manual.has(uid(x.a))))
-                .sort((a, b) => (manual.has(uid(a.a)) === manual.has(uid(b.a)) ? 0 : (manual.has(uid(a.a)) === manualFirst ? -1 : 1)));
+            const es = evals();
+            const entries = getSelectedPool(es);
             const selCourts = courts.filter(c => cs.has(c));
             const selTimes = times.filter(t => ts.has(t));
             const alloc = calculateSmartAllocation(dateStr, selCourts, selTimes, entries.map(e => e.a), policy);
@@ -3351,11 +3461,54 @@
             if (cs.has('4코트')) {
                 ['07 ~ 08', '08 ~ 09'].forEach(t => { if (ts.has(t)) excluded.push({ c: '4코트', t, why: '4코트 07~09시 고정 마감' }); });
             }
-            const jobs = (alloc.assignments || []).map(j => ({
-                ...j, a: j.account, manual: manual.has(uid(j.account)), date: dateStr
-            }));
+            const rawAssignments = alloc.assignments || [];
+            const entryByKey = new Map(entries.map(e => [e.key, e]));
+            const usedKeys = new Set();
+            const resolvedAccounts = rawAssignments.map(j => uid(j.account));
+
+            // Apply explicit user per-slot reassignments cleanly without duplicating one account across slots
+            slotOverrides.forEach((targetKey, idx) => {
+                if (idx < 0 || idx >= rawAssignments.length || !entryByKey.has(targetKey)) return;
+                const prevKey = resolvedAccounts[idx];
+                if (prevKey === targetKey) return;
+                const otherIdx = resolvedAccounts.indexOf(targetKey);
+                if (otherIdx >= 0) {
+                    resolvedAccounts[otherIdx] = prevKey;
+                }
+                resolvedAccounts[idx] = targetKey;
+            });
+
+            const jobs = rawAssignments.map((j, idx) => {
+                let k = resolvedAccounts[idx];
+                if (usedKeys.has(k) || !entryByKey.has(k)) {
+                    const fallbackEntry = entries.find(e => !usedKeys.has(e.key));
+                    if (fallbackEntry) k = fallbackEntry.key;
+                }
+                usedKeys.add(k);
+                const meta = entryByKey.get(k);
+                const acc = meta ? meta.a : j.account;
+                const sameDateConflict = accountsData.some(t => {
+                    if (!t || t.date !== dateStr) return false;
+                    const accId = String(acc.accountId || acc.id || '').trim();
+                    const tId = String(t.accountId || '').trim();
+                    if (accId && tId) return accId === tId;
+                    const aUid = String(acc.userId || '').trim().toLowerCase();
+                    const tUid = String(t.userId || '').trim().toLowerCase();
+                    if (aUid && tUid) return aUid === tUid;
+                    return false;
+                });
+                return {
+                    ...j,
+                    a: acc,
+                    key: k,
+                    meta,
+                    manual: !!(meta ? meta.isManual : manual.has(k)),
+                    sameDateConflict,
+                    date: dateStr
+                };
+            });
             const slotsUsed = jobs.reduce((n, j) => n + (j.time2 && j.time2 !== '선택안함' ? 2 : 1), 0);
-            return { jobs, excluded, total: cs.size * ts.size, slots: slotsUsed };
+            return { jobs, excluded, entries, total: cs.size * ts.size, slots: slotsUsed };
         }
         function renderCond() {
             const dVal = $('sa-date')?.value || '';
@@ -3374,18 +3527,34 @@
         }
         function renderAccs() {
             const es = evals(), good = es.filter(x => !x.reason), direct = es.filter(x => !x.hard && x.reason), bad = es.filter(x => x.hard);
-            picked = new Set(good.filter(x => picked.has(uid(x.a))).map(x => uid(x.a)));
-            manual = new Set(direct.filter(x => manual.has(uid(x.a))).map(x => uid(x.a)));
-            $('sd-auto-count').textContent = String(picked.size); $('sd-manual-count').textContent = String(manual.size);
-            $('sd-total').textContent = String(picked.size + manual.size); $('sd-direct-count').textContent = manual.size + '개 선택';
+            const goodKeys = new Set(good.map(x => x.key));
+            const directKeys = new Set(direct.map(x => x.key));
+            manual.forEach(k => { if (!directKeys.has(k)) manual.delete(k); });
+            const autoPickedCount = good.filter(x => !deselected.has(x.key)).length;
+            const manualPickedCount = direct.filter(x => manual.has(x.key)).length;
+            if (goodKeys.size === 0 && manualPickedCount === 0 && direct.length > 0 && $('sd-direct')) {
+                $('sd-direct').open = true;
+            }
+
+            $('sd-auto-count').textContent = String(autoPickedCount);
+            $('sd-manual-count').textContent = String(manualPickedCount);
+            $('sd-total').textContent = String(autoPickedCount + manualPickedCount);
+            $('sd-direct-count').textContent = manualPickedCount + '개 선택';
             $('sa-excludedcount').textContent = bad.length + '개';
+
             const mkRow = (x, i, isMan) => {
-                const on = (isMan ? manual : picked).has(uid(x.a));
-                return `<button type="button" class="sd-session ${on ? 'sd-selected' : ''}" aria-pressed="${on}" onclick="${isMan ? 'saManual' : 'saPick'}(${i},${!on})"><span class="sd-tick">${on ? '✓' : ''}</span><span class="sd-session-copy"><b>${esc(x.a.name || x.a.userId || '이름 없음')}</b><small>${esc(isMan ? x.reason : (x.ago === Infinity ? '예약 이력 없음' : `${x.ago}일 전 이용`))}</small></span><span class="sd-tag">${isMan ? '직접' : '추천'}</span></button>`;
+                const on = isMan ? manual.has(x.key) : !deselected.has(x.key);
+                const subTxt = isMan
+                    ? x.reason
+                    : (x.ago === Infinity
+                        ? (x.histLoaded ? '예약 이력 없음 · 최우선' : '이력 미조회 · 자동 대상')
+                        : `${x.ago}일 전 이용 · ${x.auth === 'VALID' ? '인증 정상' : '확인 필요'}`);
+                const idHint = x.a.userId ? ` (${x.a.userId})` : '';
+                return `<button type="button" class="sd-session ${on ? 'sd-selected' : ''}" aria-pressed="${on}" data-sa-role="${isMan ? 'manual' : 'auto'}" data-sa-key="${esc(x.key)}" data-sa-idx="${i}"><span class="sd-tick">${on ? '✓' : ''}</span><span class="sd-session-copy"><b>${esc((x.a.name || x.a.userId || '이름 없음') + idHint)}</b><small>${esc(subTxt)}</small></span><span class="sd-tag">${isMan ? '직접' : '추천'}</span></button>`;
             };
             $('sa-accounts').innerHTML = good.map((x, i) => mkRow(x, i, false)).join('') || '<div class="sa-empty">추천 조건에 맞는 세션이 없습니다.</div>';
             const q = ($('sd-search')?.value || '').trim().toLowerCase();
-            $('sd-manual').innerHTML = direct.map((x, i) => ({ x, i })).filter(({ x }) => !q || (x.a.name || '').toLowerCase().includes(q)).map(({ x, i }) => mkRow(x, i, true)).join('') || '<div class="sa-empty">대상 없음</div>';
+            $('sd-manual').innerHTML = direct.map((x, i) => ({ x, i })).filter(({ x }) => !q || ((x.a.name || '') + ' ' + (x.a.userId || '')).toLowerCase().includes(q)).map(({ x, i }) => mkRow(x, i, true)).join('') || '<div class="sa-empty">대상 없음</div>';
             if ($('sd-direct') && good.length === 0 && direct.length > 0) $('sd-direct').open = true;
             $('sa-excluded').innerHTML = bad.map(x => `<div class="sa-row"><div><b>${esc(x.a.name || '이름 없음')}</b><small>${esc(x.hard)}</small></div><span>제외</span></div>`).join('') || '<div class="sa-empty">없음</div>';
             if ($('sd-auto-first')) $('sd-auto-first').classList.toggle('selected', !manualFirst);
@@ -3399,17 +3568,42 @@
             $('sa-fill').style.width = (p.total ? p.slots / p.total * 100 : 0) + '%';
             $('sa-planmeta').textContent = p.jobs.length + '개'; $('sa-leftcount').textContent = p.excluded.length + '개';
             const manCnt = p.jobs.filter(j => j.manual).length;
-            if ($('sd-review-summary')) $('sd-review-summary').textContent = `자동 추천 ${p.jobs.length - manCnt}건 · 직접 지정 ${manCnt}건`;
-            $('sa-plan').innerHTML = p.jobs.map((j, i) => `<div class="sa-row"><span>${String(i + 1).padStart(2, '0')}</span><div><b>${esc(j.court)} · ${esc(j.time1)}${j.time2 && j.time2 !== '선택안함' ? ' / ' + esc(j.time2) : ''}</b><small>${esc(j.a.name || '')} · ${j.manual ? '직접 지정' : '자동 추천'}</small></div></div>`).join('') || '<div class="sa-empty">배정 가능한 작업이 없습니다.</div>';
+            const dupCnt = p.jobs.filter(j => j.sameDateConflict).length;
+            if ($('sd-review-summary')) {
+                $('sd-review-summary').textContent = `자동 추천 ${p.jobs.length - manCnt}건 · 직접 지정 ${manCnt}건` +
+                    (dupCnt ? ` · ⚠ 동일 날짜 기존 작업 중복 ${dupCnt}건` : '');
+            }
+            const canSwap = p.entries.length > 1;
+            $('sa-plan').innerHTML = p.jobs.map((j, i) => {
+                const subTag = j.manual ? '직접 지정' : (j.meta?.ago === Infinity ? '미예약 최우선' : `${j.meta?.ago}일 전 이용`);
+                const uidHint = j.a.userId ? ` (${j.a.userId})` : '';
+                const warnTxt = j.sameDateConflict ? ' · ⚠ 동일일 중복' : '';
+                const swapBtn = canSwap ? `<button type="button" class="sa-swap-btn" onclick="saSwapSlot(${i})">변경</button>` : '';
+                return `<div class="sa-row"><span>${String(i + 1).padStart(2, '0')}</span><div><b>${esc(j.court)} · ${esc(j.time1)}${j.time2 && j.time2 !== '선택안함' ? ' / ' + esc(j.time2) : ''}</b><small>${esc((j.a.name || '') + uidHint)} · ${esc(subTag)}${esc(warnTxt)}</small></div>${swapBtn}</div>`;
+            }).join('') || '<div class="sa-empty">배정 가능한 작업이 없습니다.</div>';
             $('sa-left').innerHTML = p.excluded.map(x => `<div class="sa-row"><div><b>${esc(x.c)} · ${esc(x.t)}</b><small>${esc(x.why)}</small></div></div>`).join('') || '<div class="sa-empty">제외된 시간대 없음</div>';
         }
-        window.saRefreshIfOpen = () => { if (!root.hidden && step === 1) { renderAccs(); updateFoot(); } };
+        if (!root.dataset.saDelegatedBound) {
+            root.dataset.saDelegatedBound = '1';
+            root.addEventListener('click', ev => {
+                const btn = ev.target?.closest?.('[data-sa-role]');
+                if (!btn) return;
+                const role = btn.dataset.saRole;
+                const key = btn.dataset.saKey || '';
+                const on = btn.getAttribute('aria-pressed') !== 'true';
+                if (role === 'manual') saManualByKey(key, on);
+                else saPickByKey(key, on);
+            });
+        }
+        window.saRefreshIfOpen = () => { if (!root.hidden && step === 1) { renderAccs(); updateFoot(); } else if (!root.hidden && step === 2) { renderRev(); updateFoot(); } };
         function updateFoot() {
+            const es = evals();
+            const selectedCount = es.filter(x => !x.hard && (x.reason ? manual.has(x.key) : !deselected.has(x.key))).length;
             const p = step === 2 ? buildPlan() : null;
-            const ok = step === 0 ? (!!$('sa-date').value && cs.size && ts.size) : step === 1 ? (picked.size + manual.size) > 0 : p.jobs.length > 0;
+            const ok = step === 0 ? (!!$('sa-date').value && cs.size && ts.size) : step === 1 ? selectedCount > 0 : p.jobs.length > 0;
             $('sa-next').disabled = !ok; $('sa-next').textContent = step === 2 ? `작업 ${p.jobs.length}개 생성` : '다음 단계 ›';
             $('sa-secondary').textContent = step ? '이전' : '취소';
-            $('sa-footnote').textContent = step === 0 ? `${cs.size}개 코트 · ${ts.size}타임 선택` : step === 1 ? `${picked.size + manual.size}개 세션 선택` : `${p.slots}타임 배정 예정`;
+            $('sa-footnote').textContent = step === 0 ? `${cs.size}개 코트 · ${ts.size}타임 선택` : step === 1 ? `${selectedCount}개 세션 선택` : `${p.slots}타임 배정 예정`;
         }
         function showStep(n, animateStep = true) {
             const prevStep = step;
@@ -3425,13 +3619,55 @@
             updateFoot();
         }
 
+        function saPickByKey(key, on) {
+            if (!key) return;
+            slotOverrides.clear();
+            if (on) deselected.delete(key); else deselected.add(key);
+            renderAccs(); updateFoot();
+        }
+        function saManualByKey(key, on) {
+            if (!key) return;
+            slotOverrides.clear();
+            if (on) manual.add(key); else manual.delete(key);
+            renderAccs(); updateFoot();
+        }
+
+        window.saSwapSlot = (slotIdx) => {
+            const p = buildPlan();
+            const curJob = p.jobs[slotIdx];
+            if (!curJob || p.entries.length < 2 || typeof window.openCustomOptionPicker !== 'function') return;
+            const assignedIdxByKey = new Map(p.jobs.map((j, idx) => [j.key, idx]));
+            const items = p.entries.map(e => {
+                const slotOwner = assignedIdxByKey.get(e.key);
+                const roleTag = slotOwner === slotIdx ? '현재 배정' : (slotOwner !== undefined ? `${p.jobs[slotOwner].court} · ${p.jobs[slotOwner].time1}와 맞교환` : '여유 세션');
+                const ageTag = e.reason ? '직접 지정' : (e.ago === Infinity ? '미예약' : `${e.ago}일 전`);
+                return {
+                    value: e.key,
+                    label: `${e.a.name || e.a.userId || '이름 없음'}${e.a.userId ? ' (' + e.a.userId + ')' : ''}`,
+                    sub: `${ageTag} · ${roleTag}`
+                };
+            });
+            window.openCustomOptionPicker(
+                `${curJob.court} · ${curJob.time1} 계정 배정`,
+                '이 작업에 배정할 세션을 선택하세요. 이미 다른 슬롯에 배정된 세션을 고르면 서로 맞교환됩니다.',
+                items,
+                curJob.key,
+                (chosenKey) => {
+                    if (!chosenKey) return;
+                    slotOverrides.set(slotIdx, chosenKey);
+                    renderRev();
+                    updateFoot();
+                }
+            );
+        };
+
         window.openSmartBookingModal = window.saOpen = () => {
             clearTimeout(root._closeTid);
             delete root.dataset.closing;
             const info = calculateTargetDate('next_week_sun');
             if ($('sa-date')) $('sa-date').value = info.dateStr;
             if ($('sa-folder')) $('sa-folder').value = `[스마트배정] ${info.dateStr} (${info.dayName})`;
-            folderDirty = false; picked = new Set(evals().filter(x => !x.reason).map(x => uid(x.a))); manual.clear();
+            folderDirty = false; deselected.clear(); manual.clear(); slotOverrides.clear();
             root.classList.remove('sa-open');
             root.hidden = false; showStep(0, false); window.syncUnifiedPickers?.();
             void root.offsetHeight;
@@ -3454,12 +3690,13 @@
         };
         window.saJump = n => showStep(n);
         window.saBack = () => { if (step > 0) showStep(step - 1); else saClose(); };
-        window.saDateChanged = () => { if (!folderDirty && $('sa-folder')) $('sa-folder').value = `[스마트배정] ${$('sa-date').value}`; renderCond(); updateFoot(); };
+        window.saDateChanged = () => { slotOverrides.clear(); if (!folderDirty && $('sa-folder')) $('sa-folder').value = `[스마트배정] ${$('sa-date').value}`; renderCond(); updateFoot(); };
         window.saDatePreset = p => { const info = calculateTargetDate(p); if ($('sa-date')) $('sa-date').value = info.dateStr; saDateChanged(); };
-        window.saCourt = i => { const c = courts[i]; if (cs.has(c) && cs.size > 1) cs.delete(c); else cs.add(c); renderCond(); updateFoot(); };
-        window.saAllCourts = () => { courts.forEach(c => cs.add(c)); renderCond(); updateFoot(); };
-        window.saTime = i => { const t = times[i]; if (ts.has(t) && ts.size > 1) ts.delete(t); else ts.add(t); renderCond(); updateFoot(); };
+        window.saCourt = i => { slotOverrides.clear(); const c = courts[i]; if (cs.has(c) && cs.size > 1) cs.delete(c); else cs.add(c); renderCond(); updateFoot(); };
+        window.saAllCourts = () => { slotOverrides.clear(); courts.forEach(c => cs.add(c)); renderCond(); updateFoot(); };
+        window.saTime = i => { slotOverrides.clear(); const t = times[i]; if (ts.has(t) && ts.size > 1) ts.delete(t); else ts.add(t); renderCond(); updateFoot(); };
         window.saTimes = r => {
+            slotOverrides.clear();
             if (r === 'none') ts.clear();
             else if (r === 'all') times.forEach(t => ts.add(t));
             else if (r === 'morning') ts = new Set(['07 ~ 08', '08 ~ 09', '09 ~ 10', '10 ~ 11', '11 ~ 12']);
@@ -3467,13 +3704,13 @@
             else ts = new Set(['15 ~ 16', '16 ~ 17', '17 ~ 18']);
             renderCond(); updateFoot();
         };
-        window.saPolicy = p => { policy = p; renderCond(); };
-        window.saDays = d => { days = d; renderAccs(); updateFoot(); };
-        window.saPick = (i, on) => { const x = evals().filter(e => !e.reason)[i]; if (!x) return; on ? picked.add(uid(x.a)) : picked.delete(uid(x.a)); renderAccs(); updateFoot(); };
-        window.saPickAll = () => { evals().filter(x => !x.reason).forEach(x => picked.add(uid(x.a))); renderAccs(); updateFoot(); };
-        window.saManual = (i, on) => { const x = evals().filter(e => !e.hard && e.reason)[i]; if (!x) return; on ? manual.add(uid(x.a)) : manual.delete(uid(x.a)); renderAccs(); updateFoot(); };
+        window.saPolicy = p => { slotOverrides.clear(); policy = p; renderCond(); };
+        window.saDays = d => { slotOverrides.clear(); days = d; renderAccs(); updateFoot(); };
+        window.saPick = (i, on) => { const x = evals().filter(e => !e.reason)[i]; if (x) saPickByKey(x.key, on); };
+        window.saPickAll = () => { slotOverrides.clear(); deselected.clear(); renderAccs(); updateFoot(); };
+        window.saManual = (i, on) => { const x = evals().filter(e => !e.hard && e.reason)[i]; if (x) saManualByKey(x.key, on); };
         window.saSearch = () => renderAccs();
-        window.saOrder = v => { manualFirst = !!v; renderAccs(); };
+        window.saOrder = v => { slotOverrides.clear(); manualFirst = !!v; renderAccs(); };
         window.saFolderEdit = () => { folderDirty = true; };
         window.saNext = () => {
             if (step < 2) { showStep(step + 1); return; }
@@ -3481,15 +3718,52 @@
             if (!p.jobs.length) return;
             const folder = ($('sa-folder')?.value || '').trim() || '[스마트배정]';
             if (!customFolders.includes(folder)) customFolders.push(folder);
+            let regUpdated = false;
             p.jobs.forEach(j => {
-                accountsData.push(scrubSecretFieldsForStorage({
-                    id: nextUid('task'), accountId: j.a.id || '', name: j.a.name || j.a.userId || '자동배정',
-                    userId: j.a.userId || '', hasPassword: !!j.a.hasPassword, hasSession: hasAccountSession(j.a),
-                    maskedSession: j.a.maskedSession || '', date: j.date, court: j.court, time1: j.time1, time2: j.time2 || '선택안함',
-                    fallbackPolicy: 'SAME_TIME_OTHER_COURT', fallbacks: [], folder, enabled: true
-                }));
+                let resolvedAccId = String(j.a.accountId || '').trim();
+                const regIdx = registeredAccounts.findIndex(r =>
+                    r && ((resolvedAccId && r.id === resolvedAccId) ||
+                    (j.a.id && r.id === j.a.id) ||
+                    (j.a.userId && r.userId && String(r.userId).trim().toLowerCase() === String(j.a.userId).trim().toLowerCase()))
+                );
+                if (regIdx >= 0) {
+                    if (!registeredAccounts[regIdx].id) {
+                        registeredAccounts[regIdx].id = nextUid('acc');
+                        regUpdated = true;
+                    }
+                    resolvedAccId = registeredAccounts[regIdx].id;
+                } else {
+                    resolvedAccId = String(j.a.accountId || j.a.id || '').trim() || nextUid('acc');
+                }
+                const taskObj = {
+                    id: nextUid('task'),
+                    accountId: resolvedAccId,
+                    name: j.a.name || j.a.userId || '자동배정',
+                    userId: j.a.userId || '',
+                    hasPassword: !!j.a.hasPassword || !!j.a.userPw,
+                    hasSession: hasAccountSession(j.a),
+                    maskedSession: j.a.maskedSession || '',
+                    date: j.date,
+                    court: j.court,
+                    time1: j.time1,
+                    time2: j.time2 || '선택안함',
+                    fallbackPolicy: 'SAME_TIME_OTHER_COURT',
+                    fallbacks: [],
+                    folder,
+                    enabled: true
+                };
+                if (!(window.AndroidBridge && window.AndroidBridge.saveAccountCredentialsNative)) {
+                    if (j.a.userPw) taskObj.userPw = j.a.userPw;
+                    if (j.a.phpsessid) taskObj.phpsessid = j.a.phpsessid;
+                    if (j.a.uniqid) taskObj.uniqid = j.a.uniqid;
+                } else {
+                    refreshNativeVaultStatus(resolvedAccId, taskObj);
+                }
+                accountsData.push(scrubSecretFieldsForStorage(taskObj));
             });
-            autoSave(); renderCards(); renderWorkBoard(true); renderDashboard(); syncFolioConsole();
+            if (regUpdated) saveRegisteredAccounts();
+            autoSave(); bumpUiStateVersion?.(); renderCards(); renderWorkBoard(true); renderDashboard(); window.refreshHub?.(); syncFolioConsole();
+            window.tecoHaptic?.('confirm');
             appendLog(`[SMART] 스마트 자동 배정으로 ${p.jobs.length}개 작업 생성 완료 (${folder})`, 'success');
             saClose();
             if ($('sa-gosched')?.checked) switchTab('sched'); else switchTab('tasks');
@@ -3766,8 +4040,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.6',
-            versionCode: 7,
+            versionName: '1.7',
+            versionCode: 8,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

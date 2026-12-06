@@ -83,7 +83,7 @@
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMxNzE3MTciLz48cGF0aCBkPSJNMTUgMTloMzR2OEgzNnYyM2gtOFYyN0gxNXoiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjQ2IiByPSI1IiBmaWxsPSIjZmZmZmZmIi8+PC9zdmc+" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.6</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.7</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -399,6 +399,13 @@
                 <small id="folio-option-summary">에이전트 ×1 · 재시도 3회</small>
                 <span aria-hidden="true">›</span>
             </button>
+            <button type="button" class="nx-config nx-smart-entry" id="nx-smart-entry" onclick="openSmartBookingModal()">
+                <span class="nx-smart-copy">
+                    <b><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>스마트 자동 배정</b>
+                    <small>미예약 계정 우선 균등 배정 · 코트·시간 자동 분배</small>
+                </span>
+                <span class="nx-smart-cta">배정 ›</span>
+            </button>
         </div>
 
         <div class="nx-now">
@@ -450,7 +457,6 @@
         </div>
         <details class="mg-tools" id="mg-work-tools">
             <summary>작업 도구</summary>
-            <button type="button" class="btn btn-tonal" onclick="openSmartBookingModal()" style="width:100%;margin:6px 0;min-height:40px">스마트 간편 자동 배정 ›</button>
             <div class="action-toolbar">
                 <div style="display:flex;gap:4px;">
                     <button type="button" aria-label="모든 폴더 접기/펼치기" class="icon-btn" onclick="toggleAllFoldersCollapse()" title="모든 폴더 접기/펼치기"><span class="material-symbols-outlined" id="toggleAllFoldersIcon" style="font-size:20px;">unfold_less</span></button>
@@ -468,6 +474,14 @@
                 </div>
             </details>
         </details>
+
+        <button type="button" class="mg-smart-entry" id="tasks-smart-entry" onclick="openSmartBookingModal()">
+            <span class="mg-smart-copy">
+                <b><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>스마트 자동 배정</b>
+                <small>미예약 세션 선별 후 코트·시간대별 일괄 등록</small>
+            </span>
+            <span class="mg-smart-pill">실행 ›</span>
+        </button>
 
         <div class="work-board">
             <div class="work-summary mg-work-summary">
@@ -1063,7 +1077,7 @@
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.6 (build 7)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.7 (build 8)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -1850,7 +1864,7 @@
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.6</b><span id="upd-cur-code">build 7</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.7</b><span id="upd-cur-code">build 8</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>

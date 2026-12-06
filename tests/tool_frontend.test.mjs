@@ -2600,10 +2600,10 @@ test('Performance optimization: bulk vault IPC batching, background timer thrott
     ctx.renderRegisteredAccounts(true);
     assert.equal(singleVaultCalls, 0);
 
-    // 2. Fallback version displays v1.6 (build 7)
+    // 2. Fallback version displays v1.7 (build 8)
     ctx.window.syncAppUpdateUI();
-    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.6');
-    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 7');
+    assert.equal(ctx.document.getElementById('upd-cur-ver').textContent, 'v1.7');
+    assert.equal(ctx.document.getElementById('upd-cur-code').textContent, 'build 8');
 
     // 3. Linear getExecutionSessionRows preserves exact 1:1 task-to-session linkage
     const rows = ctx.window.getExecutionSessionRows();
@@ -2796,4 +2796,110 @@ test('Global v1.6 tactile button feedback, native haptic bridge, flash alerts, a
     assert.equal(mutedItem.classList.contains('te-stagger-item'), false);
 
     await new Promise(r => setTimeout(r, 390));
+});
+
+test('Smart Allocation promotes main entry points and fixes priority, cancelled history, saDays state, same-name isolation, and executeBatch linking', async () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    assert.ok(html.includes('id="nx-smart-entry"'), 'Home/Exec tab must expose Smart Allocation directly');
+    assert.ok(html.includes('id="tasks-smart-entry"'), 'Tasks tab must expose Smart Allocation directly');
+
+    const dispatchedArgs = [];
+    let ctxRef;
+    const { ctx } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([
+            { id: 'acc_recent', name: '김민서 (대표)', userId: 'minseo_1', hasSession: true, sessionStatus: 'VALID' },
+            { id: 'acc_old', name: '최유나', userId: 'yuna_old', hasSession: true, sessionStatus: 'VALID' },
+            { id: 'acc_clone', name: '김민서 (부계)', userId: 'minseo_2', hasSession: true, sessionStatus: 'VALID' },
+            { id: 'acc_cancel', name: '이서연', userId: 'seoyeon_c', hasSession: true, sessionStatus: 'VALID' },
+            { id: 'acc_unused', name: '박지훈', userId: 'jihoon_u', hasSession: true, sessionStatus: 'VALID' }
+        ]),
+        aurora_accounts: JSON.stringify([
+            { id: 't_existing', accountId: 'acc_recent', name: '김민서 (대표)', userId: 'minseo_1', court: '1코트', date: relDate(6), time1: '09 ~ 10', time2: '선택안함', hasSession: true }
+        ]),
+        aurora_retry_count: '1'
+    }, {
+        getServerEndpointsNative: () => JSON.stringify({
+            baseUrl: 'https://dbgta.or.kr',
+            saveUrl: 'https://dbgta.or.kr/m/sub01_07_01_save.php',
+            scheduleUrl: 'https://dbgta.or.kr/m/sub01_07_01.html',
+            autoDetect: true,
+            lastDetectedEpochMs: Date.now(),
+            clockSkewMs: 0,
+            clockSyncEnabled: true
+        }),
+        fetchReservationsNative: () => {},
+        sendReservationNative: (...args) => {
+            dispatchedArgs.push(args);
+            setTimeout(() => {
+                ctxRef.onSendReservationResult(args[0], true, 200, '예약 완료');
+            }, 10);
+        }
+    });
+    ctxRef = ctx;
+    const $ = id => ctx.document.getElementById(id);
+
+    // 1. Distinct registered accountId with same cleanAccountName ('김민서 (부계)') must NOT falsely collide as existing task
+    assert.equal(ctx.isAccountAlreadyInTaskList({ id: 'acc_clone', name: '김민서 (부계)', userId: 'minseo_2' }), false);
+    assert.equal(ctx.isAccountAlreadyInTaskList({ id: 'acc_recent', name: '김민서 (대표)', userId: 'minseo_1' }), true);
+    // Distinct prefix names without colliding IDs ('홍길' vs '홍길동') must not collide either
+    assert.equal(ctx.isAccountAlreadyInTaskList({ id: 'acc_other', name: '김민', userId: 'min_short' }), false);
+
+    // 2. Cancelled reservation ('취소') for future date must NOT mark account active or block allocation, and never bleeds to same-name accounts
+    const b64Cancel = Buffer.from('<table><tr><td>2099-12-28</td><td>2코트(09 ~ 10)</td><td>취소</td></tr></table>', 'utf8').toString('base64');
+    ctx.onReservationFetchResult('acc_cancel', true, b64Cancel);
+    const b64Old = Buffer.from(`<table><tr><td>${relDate(-10)}</td><td>3코트(11 ~ 12)</td><td>이용완료</td></tr></table>`, 'utf8').toString('base64');
+    ctx.onReservationFetchResult('acc_old', true, b64Old);
+    const b64Recent = Buffer.from(`<table><tr><td>${relDate(-2)}</td><td>1코트(10 ~ 11)</td><td>이용완료</td></tr></table>`, 'utf8').toString('base64');
+    ctx.onReservationFetchResult('acc_clone', true, b64Recent);
+    const b64Unused = Buffer.from('<div>등록된 예약이 없습니다.</div>', 'utf8').toString('base64');
+    ctx.onReservationFetchResult('acc_unused', true, b64Unused);
+
+    const eligible7 = ctx.getEligibleAccounts(7);
+    // Zero-booking accounts (acc_cancel & acc_unused) MUST beat acc_old (10d ago, registered earlier at idx 1), while 2d ago acc_clone & existing acc_recent stay excluded
+    assert.deepEqual(eligible7.map(a => a.id), ['acc_cancel', 'acc_unused', 'acc_old']);
+
+    // 3. Smart Wizard saOpen, saDays switching preserves & auto-includes newly qualifying accounts, and assigns strictly unused -> oldest -> recent
+    $('sa-page').querySelectorAll = () => [];
+    ctx.saOpen();
+    ctx.saCourt(0); // 1코트 + 2코트
+    ctx.saTimes('morning'); // ample slots
+    ctx.saNext(); // Step 1 (Session selection)
+    assert.equal($('sd-auto-count').textContent, '3'); // acc_cancel + acc_unused + acc_old
+    ctx.saDays(0); // include acc_clone (2 days ago) too -> newly eligible account auto-selected!
+    assert.equal($('sd-auto-count').textContent, '4');
+
+    ctx.saNext(); // Step 2 (Review)
+    const planHtml = $('sa-plan').innerHTML;
+    const posUnused = planHtml.indexOf('박지훈');
+    const posCancel = planHtml.indexOf('이서연');
+    const posOld = planHtml.indexOf('최유나');
+    const posClone = planHtml.indexOf('김민서 (부계)');
+    assert.ok(posCancel >= 0 && posUnused >= 0 && posOld > Math.max(posCancel, posUnused) && posClone > posOld, `Expected unused/cancelled -> 10d old -> 2d recent order, got: ${planHtml}`);
+
+    // 3b. Step 3 slot account reassignment picker swaps assigned accounts cleanly without duplicating across slots
+    ctx.saSwapSlot(0);
+    assert.equal($('pk-overlay').hidden, false);
+    const pkRows = $('pk-content').children[0]?.children || [];
+    assert.equal(pkRows.length, 4);
+    const cloneOpt = pkRows.find(b => (b.children || []).some(ch => String(ch.textContent || '').includes('김민서 (부계)')));
+    assert.ok(cloneOpt);
+    cloneOpt.onclick();
+    $('pk-apply').onclick();
+    const swappedHtml = $('sa-plan').innerHTML;
+    assert.ok(swappedHtml.indexOf('김민서 (부계)') < swappedHtml.indexOf('최유나'), 'Swapped account should move to slot 0 while preserving unique assignments');
+    assert.equal(swappedHtml.split('박지훈').length - 1, 1);
+    assert.equal(swappedHtml.split('김민서 (부계)').length - 1, 1);
+
+    // 4. Create tasks via saNext -> verify resolved accountId matches exact profile IDs (never swapped or empty)
+    ctx.saNext();
+    const tasksAfter = JSON.parse(ctx.localStorage.getItem('aurora_accounts') || '[]');
+    assert.equal(tasksAfter.length, 5); // 1 existing + 4 generated
+    const cloneTask = tasksAfter.find(t => t.userId === 'minseo_2');
+    assert.ok(cloneTask);
+    assert.equal(cloneTask.accountId, 'acc_clone');
+
+    // 5. executeBatch must strictly preserve 'acc_clone' even though 'acc_recent' shares cleanAccountName and sits earlier in registeredAccounts
+    await ctx.executeBatch([cloneTask]);
+    assert.equal(cloneTask.accountId, 'acc_clone');
+    assert.ok(dispatchedArgs.length >= 1 && dispatchedArgs[0][1] === 'acc_clone', `Expected native dispatch with acc_clone, got: ${JSON.stringify(dispatchedArgs)}`);
 });

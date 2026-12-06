@@ -863,41 +863,71 @@
         return null;
     }
 
-    function getUniqueBaseAccounts() {
-        if (registeredAccounts && registeredAccounts.length > 0) {
-            return registeredAccounts.map(a => ({ ...a }));
-        }
-        const map = new Map();
-        accountsData.forEach(a => {
-            const key = a.phpsessid ? `${a.phpsessid}_${a.uniqid}` : (a.userId || a.name);
-            if (!map.has(key)) {
-                map.set(key, { ...a });
-            }
-        });
-        return Array.from(map.values());
-    }
-
     function isGenericPlaceholderName(str) {
         if (!str) return true;
         const s = str.trim().toLowerCase();
-        return s === '새 예약 작업' || s === '새 예약' || s === '새 작업' || s === '새 계정' || s === '기본 계정' || s === '스마트 배정 작업' || s === '스마트배정작업' || s === '스마트 배정';
+        return s === '새 예약 작업' || s === '새 예약' || s === '새 작업' || s === '새 계정' || s === '기본 계정' || s === '스마트 배정 작업' || s === '스마트배정작업' || s === '스마트 배정' || s === '자동배정';
     }
 
     function cleanAccountName(str) {
         return (str || '').replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '').replace(/[\s_\-]/g, '').toLowerCase();
     }
 
+    function isAccountNameUniqueInList(name) {
+        const clean = String(name || '').trim().toLowerCase();
+        if (!clean || isGenericPlaceholderName(clean)) return false;
+        const source = (registeredAccounts && registeredAccounts.length > 0) ? registeredAccounts : accountsData;
+        let matches = 0;
+        for (let i = 0; i < source.length; i++) {
+            if (String(source[i]?.name || '').trim().toLowerCase() === clean) {
+                matches++;
+                if (matches > 1) return false;
+            }
+        }
+        return true;
+    }
+
+    function isReservationCancelled(r) {
+        if (!r) return true;
+        const st = String(r.status || '').trim();
+        return !r.deleteUrl && st.includes('취소');
+    }
+
+    function getUniqueBaseAccounts() {
+        const source = (registeredAccounts && registeredAccounts.length > 0) ? registeredAccounts : accountsData;
+        const usingRegistered = !!(registeredAccounts && registeredAccounts.length > 0);
+        const map = new Map();
+        source.forEach((a, idx) => {
+            if (!a || typeof a !== 'object') return;
+            const resolvedAccId = usingRegistered ? String(a.id || a.accountId || '').trim() : String(a.accountId || '').trim();
+            const uid = String(a.userId || '').trim().toLowerCase();
+            const php = String(a.phpsessid || '').trim();
+            const uniq = String(a.uniqid || '').trim();
+            const key = resolvedAccId
+                ? `id_${resolvedAccId}`
+                : (uid ? `uid_${uid}` : (php ? `php_${php}_${uniq}` : `row_${idx}_${String(a.name || '').trim().toLowerCase()}`));
+            if (!map.has(key)) {
+                const copy = { ...a };
+                if (resolvedAccId && !copy.accountId) copy.accountId = resolvedAccId;
+                refreshNativeVaultStatus(resolvedAccId || getAccountStableKey(copy), copy);
+                map.set(key, copy);
+            }
+        });
+        return Array.from(map.values());
+    }
+
     function isAccountAlreadyInTaskList(acc, excludeFolder = null, excludeTaskIdx = -1) {
-        if (!accountsData || accountsData.length === 0) return false;
+        if (!accountsData || accountsData.length === 0 || !acc) return false;
         const accUserId = (acc.userId || '').trim().toLowerCase();
         const accName = (acc.name || '').trim().toLowerCase();
         const accCleanName = cleanAccountName(acc.name);
         const accPhp = (acc.phpsessid || '').trim();
         const accUniq = (acc.uniqid || '').trim();
-        const accId = (acc.id || acc.accountId || '').trim();
+        const accAccountId = (acc.accountId || acc.id || '').trim();
         const isAccGeneric = isGenericPlaceholderName(acc.name);
 
         return accountsData.some((t, tIdx) => {
+            if (!t) return false;
             if (excludeTaskIdx >= 0 && tIdx === excludeTaskIdx) return false;
             if (excludeFolder && t.folder && t.folder === excludeFolder) return false;
 
@@ -906,36 +936,33 @@
             const tCleanName = cleanAccountName(t.name);
             const tPhp = (t.phpsessid || '').trim();
             const tUniq = (t.uniqid || '').trim();
-            const tAccountId = (t.id || t.accountId || '').trim();
+            const tAccountId = (t.accountId || '').trim();
             const isTGeneric = isGenericPlaceholderName(t.name);
 
             // 1. 고유 계정 ID (accountId / vault id) 일치 여부
-            if (accId && tAccountId && accId === tAccountId) return true;
-            if (acc.accountId && t.accountId && String(acc.accountId).trim() && String(acc.accountId).trim() === String(t.accountId).trim()) return true;
+            if (accAccountId && tAccountId && accAccountId === tAccountId) return true;
+            if (!tAccountId && accAccountId && t.id && accAccountId === String(t.id).trim()) return true;
 
             // 2. 아이디(userId) 일치 여부
             if (accUserId && tUserId && accUserId === tUserId) return true;
 
-            // 4. 세션 쿠키 쌍 일치 여부
+            // 3. 세션 쿠키 쌍 또는 PHPSESSID 토큰 일치 여부
             if (accPhp && accUniq && tPhp && tUniq && accPhp === tPhp && accUniq === tUniq) return true;
-
-            // 5. PHPSESSID 고유 세션 토큰 일치 여부 (10자리 이상 유효 토큰)
             if (accPhp && tPhp && accPhp.length >= 10 && accPhp === tPhp) return true;
 
-            // 명시적으로 서로 다른 userId(또는 서로 다른 세션 토큰)가 확인된 경우 이름 유사도/복사본 이름으로 중복 오탐 방지
+            // 서로 다른 등록 accountId / userId / 세션 토큰이 확인된 경우 이름 유사도 오탐 차단
+            const distinctAccountIds = Boolean(accAccountId && tAccountId && accAccountId !== tAccountId);
             const distinctUserIds = Boolean(accUserId && tUserId && accUserId !== tUserId);
             const distinctCookies = Boolean(!accUserId && !tUserId && accPhp && tPhp && accPhp.length >= 10 && tPhp.length >= 10 && accPhp !== tPhp);
-            if (distinctUserIds || distinctCookies) return false;
+            if (distinctAccountIds || distinctUserIds || distinctCookies) return false;
 
-            // 3. 아이디가 상대방 이름 또는 메모에 포함된 경우
-            if (accUserId && accUserId.length >= 4 && (tName.includes(accUserId) || tCleanName.includes(accUserId))) return true;
-            if (tUserId && tUserId.length >= 4 && (accName.includes(tUserId) || accCleanName.includes(tUserId))) return true;
+            // 4. 레거시(계정 ID 미연결) 항목에 한해 아이디/정확한 이름 비교 허용
+            if (accUserId && accUserId.length >= 4 && !tUserId && (tName === accUserId || tCleanName === accUserId)) return true;
+            if (tUserId && tUserId.length >= 4 && !accUserId && (accName === tUserId || accCleanName === tUserId)) return true;
 
-            // 6. 계정 이름 일치 여부 (제네릭 플레이스홀더 제외)
             if (!isAccGeneric && !isTGeneric) {
                 if (accName && tName && accName === tName) return true;
                 if (accCleanName && tCleanName && accCleanName.length >= 2 && accCleanName === tCleanName) return true;
-                if (accCleanName && tCleanName && accCleanName.length >= 2 && (tCleanName.startsWith(accCleanName) || accCleanName.startsWith(tCleanName))) return true;
             }
 
             return false;
@@ -1940,7 +1967,7 @@
                 }
 
                 // Dynamic Version Tag
-                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.6').trim();
+                const reportVer = (document.querySelector('.app-badge')?.textContent || 'v1.7').trim();
                 safeDrawRoundRect(ctx, 926, 72, 80, 36, 18, 'rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.18)', 1);
                 ctx.fillStyle = '#d4d4d8';
                 ctx.font = '700 13px "Roboto Mono", sans-serif';
@@ -2158,7 +2185,7 @@
 
                 ctx.fillStyle = '#a1a1aa';
                 ctx.font = '600 13.5px "Noto Sans KR", sans-serif';
-                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.6'}`, 74, footerY + 18);
+                ctx.fillText(`개발 총괄: 민서 (minseo)  ·  기여: 신철우  ·  TECO Core ${reportVer || 'v1.7'}`, 74, footerY + 18);
 
                 const hashStr = sha256HexSync(JSON.stringify(items || []) + '|' + timeStr).substring(0, 12).toUpperCase();
                 ctx.fillStyle = '#71717a';
@@ -4093,7 +4120,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.6',
+            version: 'v1.7',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -4106,7 +4133,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.6',
+            version: 'v1.7',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -4119,7 +4146,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.6',
+            version: 'v1.7',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -4203,11 +4230,26 @@
 
     // 실시간 실제 서버 예약 내역 가져오기
     function getAccountRealtimeReservationHistory(acc) {
+        if (!acc) return [];
         const key = getAccountStableKey(acc);
-        let list = realtimeReservationsStore[key] || realtimeReservationsStore[acc.name] || (acc.userId ? realtimeReservationsStore[acc.userId] : null);
+        const uidKey = acc.userId ? 'uid_' + String(acc.userId).trim().toLowerCase() : '';
+        let list = Array.isArray(realtimeReservationsStore[key]) ? realtimeReservationsStore[key]
+            : (uidKey && Array.isArray(realtimeReservationsStore[uidKey]) ? realtimeReservationsStore[uidKey]
+            : (acc.userId && Array.isArray(realtimeReservationsStore[acc.userId]) ? realtimeReservationsStore[acc.userId] : null));
+        if (!list && isAccountNameUniqueInList(acc.name) && Array.isArray(realtimeReservationsStore[acc.name])) {
+            list = realtimeReservationsStore[acc.name];
+        }
         if (!list) {
             const resvAccs = getResvAccounts();
-            const idx = resvAccs.findIndex(a => (a.id && acc.id && a.id === acc.id) || (a.userId && acc.userId && a.userId === acc.userId) || a.name === acc.name);
+            const accId = (acc.accountId || acc.id || '').trim();
+            const accUid = (acc.userId || '').trim().toLowerCase();
+            let idx = resvAccs.findIndex(a =>
+                (accId && (a.id === accId || a.accountId === accId)) ||
+                (accUid && a.userId && a.userId.trim().toLowerCase() === accUid)
+            );
+            if (idx < 0 && isAccountNameUniqueInList(acc.name)) {
+                idx = resvAccs.findIndex(a => a.name === acc.name);
+            }
             if (idx >= 0 && allReservationsCache[idx] && Array.isArray(allReservationsCache[idx])) {
                 list = allReservationsCache[idx];
             }
@@ -4221,18 +4263,21 @@
         const now = new Date();
         now.setHours(0, 0, 0, 0);
 
-        const evaluatedAccounts = baseAccounts.map(acc => {
-            // 이미 예약 작업 목록에 포함된 계정은 어떠한 폴더 예외 없이 100% 원천 제외
+        const evaluatedAccounts = baseAccounts.map((acc, origIdx) => {
+            const key = getAccountStableKey(acc);
+            const auth = String(liveSessionStatusStore[key] || (acc.userId && liveSessionStatusStore[acc.userId]) || acc.sessionStatus || (hasAccountSession(acc) ? 'VALID' : 'UNKNOWN')).toUpperCase();
+            const isExpired = auth === 'EXPIRED';
             const isAlreadyInTasks = isAccountAlreadyInTaskList(acc);
             const history = getAccountRealtimeReservationHistory(acc);
-            
+            const hasQueriedHistory = Array.isArray(realtimeReservationsStore[key]) || (acc.userId && Array.isArray(realtimeReservationsStore[acc.userId]));
+
             let latestRealDate = null;
             let latestRealTimestamp = 0;
             let hasActiveBooked = false;
 
             if (history && history.length > 0) {
                 history.forEach(r => {
-                    if (!r) return;
+                    if (!r || isReservationCancelled(r)) return;
                     let rTime = 0;
                     if (r.date) {
                         const cleanDateStr = r.date.replace(/\./g, '-').trim();
@@ -4244,7 +4289,7 @@
                         }
                     }
                     const isUpcomingOrToday = rTime >= now.getTime();
-                    if (isUpcomingOrToday && (r.status === '예약중' || r.status === '예약완료' || !!r.deleteUrl) && r.status !== '취소' && r.status !== '취소완료' && r.status !== '이용완료') {
+                    if (isUpcomingOrToday && (r.status === '예약중' || r.status === '예약완료' || r.status === '예약확정' || !!r.deleteUrl) && r.status !== '이용완료') {
                         hasActiveBooked = true;
                     }
                 });
@@ -4257,6 +4302,10 @@
 
             if (isAlreadyInTasks) {
                 realStatusDesc = '📋 이미 예약 작업 리스트에 등록됨 (배정 제외)';
+                statusBadgeClass = 'badge-danger';
+                isRecentlyReserved = true;
+            } else if (isExpired) {
+                realStatusDesc = '⛔ 세션 만료 (재인증 필요)';
                 statusBadgeClass = 'badge-danger';
                 isRecentlyReserved = true;
             } else if (hasActiveBooked) {
@@ -4290,34 +4339,37 @@
 
             return {
                 account: acc,
-                isAlreadyInTasks: isAlreadyInTasks,
+                origIdx,
+                auth,
+                hasQueriedHistory,
+                isAlreadyInTasks,
+                isExpired,
                 historyCount: history.length,
-                latestRealDate: latestRealDate,
-                daysAgo: daysAgo,
-                hasActiveBooked: hasActiveBooked,
-                realStatusDesc: realStatusDesc,
-                statusBadgeClass: statusBadgeClass,
-                isRecentlyReserved: isRecentlyReserved
+                latestRealDate,
+                daysAgo,
+                hasActiveBooked,
+                realStatusDesc,
+                statusBadgeClass,
+                isRecentlyReserved
             };
         });
 
-        // 1. 이미 예약 작업 리스트에 등록된 계정은 스마트 자동 배정에서 원천 제외
-        let eligibleList = evaluatedAccounts.filter(item => !item.isAlreadyInTasks);
+        let eligibleList = evaluatedAccounts.filter(item => !item.isAlreadyInTasks && !item.isExpired);
 
-        // 2. N일 이상 미예약된 계정만 선별 (0일은 미예약 필터 건너뜀)
         if (inactivityDays > 0) {
             eligibleList = eligibleList.filter(item => !item.isRecentlyReserved && !item.hasActiveBooked);
         }
 
-        // 우선순위 정렬:
         function getAccountScore(item) {
-            if (item.isAlreadyInTasks) return -9999999;
+            if (item.isAlreadyInTasks || item.isExpired) return -9999999;
             if (item.hasActiveBooked || item.daysAgo < 0) return -999999;
-            if (item.daysAgo === Infinity || item.historyCount === 0) return 1000000;
-            return item.daysAgo;
+            let score = (item.daysAgo === Infinity || item.historyCount === 0) ? 1000000 : item.daysAgo * 10;
+            if (item.auth === 'VALID') score += 5;
+            if (item.hasQueriedHistory) score += 2;
+            return score;
         }
 
-        eligibleList.sort((a, b) => getAccountScore(b) - getAccountScore(a));
+        eligibleList.sort((a, b) => (getAccountScore(b) - getAccountScore(a)) || (a.origIdx - b.origIdx));
 
         return eligibleList.map(item => ({
             ...item.account,
@@ -4332,7 +4384,17 @@
     }
 
     function calculateSmartAllocation(dateOverride = null, courtsOverride = null, timesOverride = null, eligibleOverride = null, maxSlotsPerTask = 2) {
-        const eligible = Array.isArray(eligibleOverride) ? eligibleOverride : getEligibleAccounts(smartInactivityDays);
+        const rawEligible = Array.isArray(eligibleOverride) ? eligibleOverride : getEligibleAccounts(smartInactivityDays);
+        const seenAccKeys = new Set();
+        const eligible = [];
+        for (let i = 0; i < rawEligible.length; i++) {
+            const acc = rawEligible[i];
+            if (!acc) continue;
+            const k = getAccountStableKey(acc) || `idx_${i}`;
+            if (seenAccKeys.has(k)) continue;
+            seenAccKeys.add(k);
+            eligible.push(acc);
+        }
         const useCourts = Array.isArray(courtsOverride) && courtsOverride.length ? courtsOverride : smartCourts;
         const useTimes = Array.isArray(timesOverride) && timesOverride.length ? timesOverride : smartTimes;
         const dateInput = document.getElementById('sa-date') || document.getElementById('sb_date');
@@ -4946,6 +5008,7 @@
         let latestTimestamp = 0;
         if (history && history.length > 0) {
             history.forEach(r => {
+                if (!r || isReservationCancelled(r)) return;
                 if (r.date) {
                     const d = parseLocalYmd(r.date);
                     const t = d ? d.getTime() : NaN;
@@ -5332,7 +5395,10 @@
             safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
 
             realtimeReservationsStore[accKey] = reservations;
-            realtimeReservationsStore[acc.name] = reservations;
+            if (acc.userId) realtimeReservationsStore['uid_' + String(acc.userId).trim().toLowerCase()] = reservations;
+            if (isAccountNameUniqueInList(acc.name)) {
+                realtimeReservationsStore[acc.name] = reservations;
+            }
             if (idx >= 0) realtimeReservationsStore[idx] = reservations;
             safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
             if (idx >= 0) allReservationsCache[idx] = reservations;
@@ -6268,15 +6334,25 @@
             } catch (e) {}
         }
 
-        // Normalize stable accountId against registeredAccounts so CredentialVault lookup succeeds
+        // Normalize stable accountId against registeredAccounts so CredentialVault lookup succeeds cleanly without cross-account collisions
         targets.forEach(t => {
-            const matched = registeredAccounts.find(r =>
-                (t.accountId && r.id && t.accountId === r.id) ||
-                (t.userId && r.userId && t.userId.toLowerCase() === r.userId.toLowerCase()) ||
-                (t.name && r.name && !isGenericPlaceholderName(t.name) && cleanAccountName(t.name) === cleanAccountName(r.name))
-            );
+            const tAccId = String(t.accountId || '').trim();
+            const tUid = String(t.userId || '').trim().toLowerCase();
+            const tClean = !isGenericPlaceholderName(t.name) ? cleanAccountName(t.name) : '';
+            let matched = tAccId ? registeredAccounts.find(r => r && r.id === tAccId) : null;
+            if (!matched && tUid) {
+                matched = registeredAccounts.find(r =>
+                    r && r.userId && r.userId.trim().toLowerCase() === tUid && (!tAccId || !r.id || r.id === tAccId)
+                );
+            }
+            if (!matched && tClean && !tAccId && !tUid) {
+                const nameMatches = registeredAccounts.filter(r =>
+                    r && r.name && !isGenericPlaceholderName(r.name) && cleanAccountName(r.name) === tClean
+                );
+                if (nameMatches.length === 1) matched = nameMatches[0];
+            }
             if (matched) {
-                t.accountId = matched.id;
+                if (matched.id) t.accountId = matched.id;
                 if (!t.userId && matched.userId) t.userId = matched.userId;
             }
         });
