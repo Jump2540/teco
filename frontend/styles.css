@@ -1437,7 +1437,7 @@ html.motion-lite .nx-exec *{animation:none!important;transition:none!important}@
 /* Selection, wizard, bulk, smart allocation and technical info */
 #execWorkPage .tx3-tools-wrap{margin-bottom:5px!important}#execWorkPage .tx3-tools-toggle{min-height:44px!important;padding:5px 8px!important}#execWorkPage .tx2-meta{margin-bottom:5px!important}#execWorkPage .tx2-group{margin-top:3px!important}#execWorkPage #tx3-tools{padding:6px!important}.tx2-row{padding-block:5px!important}.tx2-toolbar{gap:4px!important}
 #modal .tw-body{padding:9px 12px 12px!important}#modal .tw-intro{padding:10px 0 9px!important}#modal .tw-intro h2{font-size:23px!important;margin-bottom:4px!important}#modal .tw-intro h2 br{display:none}#modal .tw-intro p{line-height:1.45!important}#modal .tw-track{margin:5px 0 6px!important}#modal .tw-field{margin-bottom:9px!important}#modal .tw-field label{margin-bottom:4px!important}#modal .tw-status{padding:7px 9px!important}#modal .tw-details{margin-block:6px!important}#modal .fb-panel{margin-top:8px!important}#modal .tw-footer{padding-block:6px!important}
-#sa-page .sa-header{padding:calc(4px + env(safe-area-inset-top,0px)) 12px 4px!important;min-height:49px!important;gap:6px!important}#sa-page .sa-header h2{font-size:17px!important;margin-top:2px!important}#sa-page .sa-steps{padding:5px 12px 3px!important}#sa-page .sa-steps #sa-progress{top:5px!important;left:12px!important}#sa-page .sa-steps nav{margin-top:4px!important}#sa-page #sa-body{padding:5px 12px 10px!important}#sa-page .sa-intro{margin:4px 0 8px!important}#sa-page .sa-intro h3{font-size:20px!important;margin:3px 0!important}#sa-page .sa-labelrow{margin-top:8px!important;margin-bottom:4px!important}#sa-page .sa-chips{margin:4px 0!important;gap:4px!important}#sa-page .sa-grid4,#sa-page .sa-timegrid{gap:4px!important}#sa-page .sa-policy button{padding:6px 8px!important}#sa-page .sa-footer{padding:6px 12px calc(6px + env(safe-area-inset-bottom,0px))!important}#sa-page .sa-mini{padding:5px 0!important}#sa-page .sa-metrics>div{padding:5px 8px!important}
+#sa-page .sa-header{padding:calc(4px + env(safe-area-inset-top,0px)) 12px 4px!important;min-height:49px!important;gap:6px!important}#sa-page .sa-header h2{font-size:17px!important;margin-top:2px!important}#sa-page .sa-steps{padding:5px 12px 3px!important}#sa-page .sa-steps #sa-progress{top:5px!important;left:12px!important}#sa-page .sa-steps nav{margin-top:4px!important}#sa-page #sa-body{padding:5px 12px 10px!important}#sa-page .sa-intro{margin:4px 0 8px!important}#sa-page .sa-intro h3{font-size:20px!important;margin:3px 0!important}#sa-page .sa-labelrow{margin-top:8px!important;margin-bottom:4px!important}#sa-page .sa-chips{margin:4px 0!important;gap:4px!important}#sa-page .sa-grid4,#sa-page .sa-timegrid{gap:4px!important}#sa-page .sa-policy button{padding:10px 10px 10px 32px!important}#sa-page .sa-footer{padding:6px 12px calc(6px + env(safe-area-inset-bottom,0px))!important}#sa-page .sa-mini{padding:5px 0!important}#sa-page .sa-metrics>div{padding:5px 8px!important}
 .bd-header{padding:calc(5px + env(safe-area-inset-top,0px)) 12px 5px!important;gap:7px!important}.bd-header h2{font-size:18px!important}.bd-content{padding:7px 12px 10px!important}.bd-metrics{padding:5px 0!important}.bd-footer{padding-block:6px!important}.bd-row{padding-block:6px!important;min-height:44px!important}
 #aboutModal.page-full .modal-sheet>.modal-hdr{min-height:48px!important;padding:5px 12px!important}#aboutModal .modal-body{padding:8px 12px 12px!important}#aboutModal .about-section{margin-block:8px!important}
 /* Preserve 44px primary controls and the existing white execution panel. */
@@ -2607,4 +2607,144 @@ html.motion-lite *::after {
 :root.dark .sa-freshness-pill {
   color: #fcd34d;
   background: rgba(245, 158, 11, 0.12);
+}
+
+/* === Global Checkbox, Radio & Layout Overlap Hardening === */
+input[type="checkbox"],
+input[type="radio"] {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.work-check,
+.wl-row .work-check {
+  flex: 0 0 28px !important;
+  min-width: 28px !important;
+  width: 28px !important;
+}
+.work-check input,
+.bd-cascade input[type="checkbox"],
+#sa-page .sa-check input[type="checkbox"],
+.sched-target-row input[type="checkbox"] {
+  width: 19px !important;
+  height: 19px !important;
+  min-width: 19px !important;
+  min-height: 19px !important;
+  flex: 0 0 19px !important;
+  margin: 0 !important;
+  position: static !important;
+}
+.work-card-top {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+}
+.work-card-top .work-check {
+  flex: 0 0 24px !important;
+  min-width: 24px !important;
+  width: 24px !important;
+}
+.work-card-top .work-tag,
+.work-cardgrid .work-tag {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: calc(100% - 30px) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+#taskCardList .task-card .task-info {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  flex: 1 1 180px !important;
+}
+#taskCardList .task-card .task-cb {
+  flex: 0 0 20px !important;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  min-height: 20px !important;
+  margin: 4px !important;
+  position: static !important;
+}
+#taskCardList .task-card .task-info-btn {
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
+}
+.tx-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+.tx-item input[type="checkbox"] {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  box-sizing: border-box !important;
+  flex: 0 0 22px !important;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1 !important;
+  display: grid !important;
+  place-items: center !important;
+  position: static !important;
+}
+.tx-item input[type="checkbox"]:checked::after {
+  content: '✓';
+  display: block;
+  line-height: 1;
+  font-size: 14px;
+  font-weight: 800;
+}
+.tx-item label {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  position: static !important;
+}
+.bd-cascade,
+#sa-page .sa-check {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  min-width: 0 !important;
+}
+.bd-cascade > span,
+#sa-page .sa-check > span {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  overflow-wrap: anywhere;
+}
+#sa-page .sa-policy button {
+  position: relative !important;
+  padding: 10px 10px 10px 32px !important;
+}
+#sa-page .sa-policy button::before {
+  top: 12px !important;
+  left: 10px !important;
+  width: 14px !important;
+  height: 14px !important;
+}
+@media (max-width: 350px) {
+  .wl-row .work-check {
+    flex: 0 0 25px !important;
+    min-width: 25px !important;
+    width: 25px !important;
+  }
+  #sa-page .sa-policy button {
+    padding: 9px 8px 9px 29px !important;
+  }
+  #sa-page .sa-policy button::before {
+    top: 11px !important;
+    left: 9px !important;
+    width: 13px !important;
+    height: 13px !important;
+  }
 }

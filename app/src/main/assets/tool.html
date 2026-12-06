@@ -1445,7 +1445,7 @@ html.motion-lite .nx-exec *{animation:none!important;transition:none!important}@
 /* Selection, wizard, bulk, smart allocation and technical info */
 #execWorkPage .tx3-tools-wrap{margin-bottom:5px!important}#execWorkPage .tx3-tools-toggle{min-height:44px!important;padding:5px 8px!important}#execWorkPage .tx2-meta{margin-bottom:5px!important}#execWorkPage .tx2-group{margin-top:3px!important}#execWorkPage #tx3-tools{padding:6px!important}.tx2-row{padding-block:5px!important}.tx2-toolbar{gap:4px!important}
 #modal .tw-body{padding:9px 12px 12px!important}#modal .tw-intro{padding:10px 0 9px!important}#modal .tw-intro h2{font-size:23px!important;margin-bottom:4px!important}#modal .tw-intro h2 br{display:none}#modal .tw-intro p{line-height:1.45!important}#modal .tw-track{margin:5px 0 6px!important}#modal .tw-field{margin-bottom:9px!important}#modal .tw-field label{margin-bottom:4px!important}#modal .tw-status{padding:7px 9px!important}#modal .tw-details{margin-block:6px!important}#modal .fb-panel{margin-top:8px!important}#modal .tw-footer{padding-block:6px!important}
-#sa-page .sa-header{padding:calc(4px + env(safe-area-inset-top,0px)) 12px 4px!important;min-height:49px!important;gap:6px!important}#sa-page .sa-header h2{font-size:17px!important;margin-top:2px!important}#sa-page .sa-steps{padding:5px 12px 3px!important}#sa-page .sa-steps #sa-progress{top:5px!important;left:12px!important}#sa-page .sa-steps nav{margin-top:4px!important}#sa-page #sa-body{padding:5px 12px 10px!important}#sa-page .sa-intro{margin:4px 0 8px!important}#sa-page .sa-intro h3{font-size:20px!important;margin:3px 0!important}#sa-page .sa-labelrow{margin-top:8px!important;margin-bottom:4px!important}#sa-page .sa-chips{margin:4px 0!important;gap:4px!important}#sa-page .sa-grid4,#sa-page .sa-timegrid{gap:4px!important}#sa-page .sa-policy button{padding:6px 8px!important}#sa-page .sa-footer{padding:6px 12px calc(6px + env(safe-area-inset-bottom,0px))!important}#sa-page .sa-mini{padding:5px 0!important}#sa-page .sa-metrics>div{padding:5px 8px!important}
+#sa-page .sa-header{padding:calc(4px + env(safe-area-inset-top,0px)) 12px 4px!important;min-height:49px!important;gap:6px!important}#sa-page .sa-header h2{font-size:17px!important;margin-top:2px!important}#sa-page .sa-steps{padding:5px 12px 3px!important}#sa-page .sa-steps #sa-progress{top:5px!important;left:12px!important}#sa-page .sa-steps nav{margin-top:4px!important}#sa-page #sa-body{padding:5px 12px 10px!important}#sa-page .sa-intro{margin:4px 0 8px!important}#sa-page .sa-intro h3{font-size:20px!important;margin:3px 0!important}#sa-page .sa-labelrow{margin-top:8px!important;margin-bottom:4px!important}#sa-page .sa-chips{margin:4px 0!important;gap:4px!important}#sa-page .sa-grid4,#sa-page .sa-timegrid{gap:4px!important}#sa-page .sa-policy button{padding:10px 10px 10px 32px!important}#sa-page .sa-footer{padding:6px 12px calc(6px + env(safe-area-inset-bottom,0px))!important}#sa-page .sa-mini{padding:5px 0!important}#sa-page .sa-metrics>div{padding:5px 8px!important}
 .bd-header{padding:calc(5px + env(safe-area-inset-top,0px)) 12px 5px!important;gap:7px!important}.bd-header h2{font-size:18px!important}.bd-content{padding:7px 12px 10px!important}.bd-metrics{padding:5px 0!important}.bd-footer{padding-block:6px!important}.bd-row{padding-block:6px!important;min-height:44px!important}
 #aboutModal.page-full .modal-sheet>.modal-hdr{min-height:48px!important;padding:5px 12px!important}#aboutModal .modal-body{padding:8px 12px 12px!important}#aboutModal .about-section{margin-block:8px!important}
 /* Preserve 44px primary controls and the existing white execution panel. */
@@ -2617,6 +2617,146 @@ html.motion-lite *::after {
   background: rgba(245, 158, 11, 0.12);
 }
 
+/* === Global Checkbox, Radio & Layout Overlap Hardening === */
+input[type="checkbox"],
+input[type="radio"] {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.work-check,
+.wl-row .work-check {
+  flex: 0 0 28px !important;
+  min-width: 28px !important;
+  width: 28px !important;
+}
+.work-check input,
+.bd-cascade input[type="checkbox"],
+#sa-page .sa-check input[type="checkbox"],
+.sched-target-row input[type="checkbox"] {
+  width: 19px !important;
+  height: 19px !important;
+  min-width: 19px !important;
+  min-height: 19px !important;
+  flex: 0 0 19px !important;
+  margin: 0 !important;
+  position: static !important;
+}
+.work-card-top {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+}
+.work-card-top .work-check {
+  flex: 0 0 24px !important;
+  min-width: 24px !important;
+  width: 24px !important;
+}
+.work-card-top .work-tag,
+.work-cardgrid .work-tag {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: calc(100% - 30px) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+#taskCardList .task-card .task-info {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+  flex: 1 1 180px !important;
+}
+#taskCardList .task-card .task-cb {
+  flex: 0 0 20px !important;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  min-height: 20px !important;
+  margin: 4px !important;
+  position: static !important;
+}
+#taskCardList .task-card .task-info-btn {
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
+}
+.tx-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+.tx-item input[type="checkbox"] {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  box-sizing: border-box !important;
+  flex: 0 0 22px !important;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1 !important;
+  display: grid !important;
+  place-items: center !important;
+  position: static !important;
+}
+.tx-item input[type="checkbox"]:checked::after {
+  content: '✓';
+  display: block;
+  line-height: 1;
+  font-size: 14px;
+  font-weight: 800;
+}
+.tx-item label {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  position: static !important;
+}
+.bd-cascade,
+#sa-page .sa-check {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  min-width: 0 !important;
+}
+.bd-cascade > span,
+#sa-page .sa-check > span {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  overflow-wrap: anywhere;
+}
+#sa-page .sa-policy button {
+  position: relative !important;
+  padding: 10px 10px 10px 32px !important;
+}
+#sa-page .sa-policy button::before {
+  top: 12px !important;
+  left: 10px !important;
+  width: 14px !important;
+  height: 14px !important;
+}
+@media (max-width: 350px) {
+  .wl-row .work-check {
+    flex: 0 0 25px !important;
+    min-width: 25px !important;
+    width: 25px !important;
+  }
+  #sa-page .sa-policy button {
+    padding: 9px 8px 9px 29px !important;
+  }
+  #sa-page .sa-policy button::before {
+    top: 11px !important;
+    left: 9px !important;
+    width: 13px !important;
+    height: 13px !important;
+  }
+}
+
     </style>
 </head>
 <body>
@@ -2703,9 +2843,9 @@ html.motion-lite *::after {
             <button class="icon-btn" id="hdrBackBtn" onclick="appGoBack()" aria-label="뒤로가기" title="뒤로가기" style="display:none;width:34px;height:34px;">
                 <span class="material-symbols-outlined">arrow_back</span>
             </button>
-            <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiMxRTFGMjMiLz48c3RvcCBvZmZzZXQ9IjU1JSIgc3RvcC1jb2xvcj0iIzE0MTUxNyIvPjxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzA3MDcwOSIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE3IiBmaWxsPSJ1cmwoI2JnKSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utb3BhY2l0eT0iLjE0IiBzdHJva2Utd2lkdGg9IjEiLz48cGF0aCBmaWxsPSIjRkZGRkZGIiBkPSJNMTQuOSwyMi4zIEwyNC4xLDIyLjMgQzI1LjQsMjIuMyAyNS41LDIxLjQgMjQuOCwyMC4zIEMyMy4zLDE4LjAgMjQuNywxMy40IDI4LjgsMTMuNCBDMzMuMCwxMy40IDM0LjQsMTguMCAzMi45LDIwLjMgQzMyLjEsMjEuNCAzMi4zLDIyLjMgMzMuNiwyMi4zIEw0MS4xLDIyLjMgQzQyLjcsMjIuMyA0My40LDIyLjkgNDMuNCwyNC42IEw0My40LDMxLjcgQzQzLjQsMzMuMCA0NC4yLDMzLjIgNDUuMywzMi40IEM0Ny40LDMwLjkgNTEuNCwzMi4yIDUxLjQsMzYuMiBDNTEuNCw0MC4xIDQ3LjQsNDEuNCA0NS4zLDQwLjAgQzQ0LjIsMzkuMiA0My40LDM5LjMgNDMuNCw0MC42IEw0My40LDQ4LjIgQzQzLjQsNDkuOSA0Mi43LDUwLjUgNDEuMSw1MC41IEwzMy4yLDUwLjUgQzMyLjAsNTAuNSAzMS45LDQ5LjYgMzIuNiw0OC42IEMzMy45LDQ2LjUgMzIuNiw0Mi45IDI4LjYsNDIuOSBDMjQuNyw0Mi45IDIzLjQsNDYuNSAyNC43LDQ4LjYgQzI1LjMsNDkuNiAyNS4yLDUwLjUgMjQuMSw1MC41IEwxNC45LDUwLjUgQzEzLjMsNTAuNSAxMi42LDQ5LjkgMTIuNiw0OC4yIEwxMi42LDQwLjYgQzEyLjYsMzkuNCAxMy41LDM5LjMgMTQuNSw0MC4wIEMxNi43LDQxLjMgMTkuOSw0MC4xIDE5LjksMzYuMiBDMTkuOSwzMi4zIDE2LjcsMzEuMSAxNC41LDMyLjQgQzEzLjUsMzMuMCAxMi42LDMyLjkgMTIuNiwzMS43IEwxMi42LDI0LjYgQzEyLjYsMjIuOSAxMy4zLDIyLjMgMTQuOSwyMi4zIFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
+            <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.10</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.11</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -3321,7 +3461,7 @@ html.motion-lite *::after {
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.10</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.11</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -3695,7 +3835,7 @@ html.motion-lite *::after {
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.10 (build 11)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.11 (build 12)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -4402,7 +4542,7 @@ html.motion-lite *::after {
             <div class="sd-review-summary" id="sd-review-summary"></div>
             <div id="sa-plan"></div>
             <details class="sa-details"><summary>제외 및 미배정 시간대 <b id="sa-leftcount"></b></summary><div id="sa-left"></div></details>
-            <label class="sa-check"><input type="checkbox" id="sa-gosched"/>생성 후 실행 화면으로 이동</label>
+            <label class="sa-check"><input type="checkbox" id="sa-gosched"/><span>생성 후 실행 화면으로 이동</span></label>
         </section>
     </main>
     <footer class="sa-footer">
@@ -4451,7 +4591,7 @@ html.motion-lite *::after {
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.10</b><span id="upd-cur-code">build 11</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.11</b><span id="upd-cur-code">build 12</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -8523,7 +8663,7 @@ html.motion-lite *::after {
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.10',
+            version: 'v1.11',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -8536,7 +8676,7 @@ html.motion-lite *::after {
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.10',
+            version: 'v1.11',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -8549,7 +8689,7 @@ html.motion-lite *::after {
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.10',
+            version: 'v1.11',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -16984,8 +17124,8 @@ html.motion-lite *::after {
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.10',
-            versionCode: 11,
+            versionName: '1.11',
+            versionCode: 12,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

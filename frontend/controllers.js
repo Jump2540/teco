@@ -4315,8 +4315,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.10',
-            versionCode: 11,
+            versionName: '1.11',
+            versionCode: 12,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

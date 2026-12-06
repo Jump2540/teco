@@ -3422,3 +3422,22 @@ test('v1.10 Crash journal recovery, v1.9 migration, Keystore decryptError recove
     assert.equal(afterDelTasks[1].execState, 'BLOCKED');
     assert.equal(afterDelTasks[1].hasSession, false);
 });
+
+test('v1.11 Checkbox, radio, card-badge non-overlap CSS rules and centered Command logo SVG stay enforced', () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    // 1. Smart Allocator policy radio padding preserves clearance for ::before radio circle
+    assert.ok(!html.includes('#sa-page .sa-policy button{padding:6px 8px!important}'));
+    assert.match(html, /#sa-page \.sa-policy button\s*\{\s*position:\s*relative\s*!important;\s*padding:\s*10px 10px 10px 32px\s*!important;/);
+    // 2. Work card checkbox + badge non-overlap guards
+    assert.match(html, /\.work-card-top \.work-check\s*\{[^}]*flex:\s*0 0 24px\s*!important;/);
+    assert.match(html, /\.work-card-top \.work-tag,\s*\.work-cardgrid \.work-tag\s*\{[^}]*max-width:\s*calc\(100% - 30px\)\s*!important;/);
+    // 3. Target selector custom checkbox, bulk delete cascade, and #sa-gosched span wrap
+    assert.match(html, /\.tx-item input\[type="checkbox"\]\s*\{[^}]*flex:\s*0 0 22px\s*!important;/);
+    assert.ok(html.includes('<label class="sa-check"><input type="checkbox" id="sa-gosched"/><span>생성 후 실행 화면으로 이동</span></label>'));
+    // 4. Centered Command icon data-URI in #hdrLogoImg (symmetric coordinates around 32,32)
+    const m = html.match(/id="hdrLogoImg"[^>]*src="data:image\/svg\+xml;base64,([^"]+)"/);
+    assert.ok(m, 'hdrLogoImg SVG base64 should exist');
+    const svg = Buffer.from(m[1], 'base64').toString('utf8');
+    assert.ok(svg.includes('M25.8,44.4 L25.8,19.6'));
+    assert.ok(svg.includes('viewBox="0 0 64 64"'));
+});
