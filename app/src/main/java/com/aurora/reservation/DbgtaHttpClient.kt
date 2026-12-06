@@ -132,6 +132,55 @@ data class ParsedReservationRow(
     val isCancelled: Boolean = false
 )
 
+data class SessionProbeOutcome(
+    val status: String, // VALID | EXPIRED | MISSING | MALFORMED | NETWORK_ERROR
+    val latencyMs: Long = 0L,
+    val statusCode: Int = -1,
+    val updatedPhp: String = "",
+    val updatedUniq: String = "",
+    val message: String = ""
+)
+
+data class SessionIntegrityReport(
+    val accountId: String,
+    val status: String, // VALID | EXPIRED | DECRYPT_ERROR | MALFORMED | MISSING | NETWORK_ERROR
+    val vaultIntact: Boolean,
+    val decryptError: Boolean,
+    val tokenFormatValid: Boolean,
+    val hasSession: Boolean,
+    val hasUniqid: Boolean,
+    val hasPassword: Boolean,
+    val autoReloginReady: Boolean,
+    val serverVerified: Boolean,
+    val staleByAge: Boolean,
+    val cookieRotated: Boolean,
+    val updatedAtMs: Long,
+    val latencyMs: Long,
+    val maskedSession: String,
+    val score: Int,
+    val message: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("accountId", accountId)
+        put("status", status)
+        put("vaultIntact", vaultIntact)
+        put("decryptError", decryptError)
+        put("tokenFormatValid", tokenFormatValid)
+        put("hasSession", hasSession)
+        put("hasUniqid", hasUniqid)
+        put("hasPassword", hasPassword)
+        put("autoReloginReady", autoReloginReady)
+        put("serverVerified", serverVerified)
+        put("staleByAge", staleByAge)
+        put("cookieRotated", cookieRotated)
+        put("updatedAtMs", updatedAtMs)
+        put("latencyMs", latencyMs)
+        put("maskedSession", maskedSession)
+        put("score", score)
+        put("message", message)
+    }
+}
+
 /**
  * Shared HTTP client unifying all reservation network operations under the active
  * ServerEndpointConfig and HttpCharsetDecoder instead of hardcoded URLs/charsets.
@@ -142,7 +191,12 @@ class DbgtaHttpClient(
     private val readTimeoutMs: Int = 8000
 ) {
 
-    fun login(endpoints: ServerEndpointConfig, userId: String, userPw: String): LoginResult {
+    fun login(
+        endpoints: ServerEndpointConfig,
+        userId: String,
+        userPw: String,
+        onStage: ((String, Int) -> Unit)? = null
+    ): LoginResult {
         val cleanId = userId.trim()
         if (cleanId.isBlank() || userPw.isBlank()) {
             return LoginResult(false, message = "아이디와 비밀번호가 필요합니다.")
@@ -151,6 +205,7 @@ class DbgtaHttpClient(
             var php = ""
             var uniq = ""
 
+            onStage?.invoke("CONNECTING", 25)
             withOneStaleSocketRetry { forceClose ->
                 val initConn = openConnection(endpoints.loginPageUrl(), "GET", forceClose)
                 initConn.instanceFollowRedirects = true
@@ -165,6 +220,7 @@ class DbgtaHttpClient(
                 }
             }
 
+            onStage?.invoke("AUTHENTICATING", 60)
             val postConn = openConnection(endpoints.loginCheckUrl(), "POST").apply {
                 instanceFollowRedirects = false
                 doOutput = true
@@ -207,6 +263,7 @@ class DbgtaHttpClient(
                 )
             }
 
+            onStage?.invoke("VERIFYING", 85)
             val loggedIn = php.isNotEmpty() && checkSessionActive(endpoints, php, uniq) { extraPhp, extraUniq ->
                 if (extraPhp.isNotEmpty()) php = extraPhp
                 if (extraUniq.isNotEmpty()) uniq = extraUniq
@@ -737,6 +794,31 @@ class DbgtaHttpClient(
         uniqid: String,
         onCookiesUpdated: ((String, String) -> Unit)? = null
     ): Boolean {
+        val probe = probeSessionDetailed(endpoints, phpsessid, uniqid)
+        if (probe.updatedPhp.isNotEmpty() || probe.updatedUniq.isNotEmpty()) {
+            onCookiesUpdated?.invoke(probe.updatedPhp.ifBlank { phpsessid }, probe.updatedUniq.ifBlank { uniqid })
+        }
+        return probe.status == "VALID"
+    }
+
+    /**
+     * Performs a read-only, non-mutating multi-step authentication check against the target server,
+     * distinguishing server-confirmed session expiration from malformed cookies and transport errors.
+     */
+    fun probeSessionDetailed(
+        endpoints: ServerEndpointConfig,
+        phpsessid: String,
+        uniqid: String
+    ): SessionProbeOutcome {
+        val cleanPhp = phpsessid.trim()
+        val cleanUniq = uniqid.trim()
+        if (cleanPhp.isEmpty()) {
+            return SessionProbeOutcome("MISSING", message = "저장된 PHPSESSID 토큰이 없습니다.")
+        }
+        if (!isValidCookieToken(cleanPhp, minLen = 6) || (cleanUniq.isNotEmpty() && !isValidCookieToken(cleanUniq, minLen = 1))) {
+            return SessionProbeOutcome("MALFORMED", message = "세션 토큰 형식이 손상되었거나 유효하지 않은 문자가 포함되었습니다.")
+        }
+        val started = System.currentTimeMillis()
         return try {
             val safeUrl = ServerEndpointConfig.normalizeAndValidateUrl(endpoints.indexPageUrl(), allowLoopbackHttp)
             val conn = openConnection(safeUrl, "GET").apply {
@@ -744,20 +826,17 @@ class DbgtaHttpClient(
                 connectTimeout = 4500
                 readTimeout = 4500
                 setRequestProperty("Referer", endpoints.mobileRootUrl())
-                setRequestProperty("Cookie", buildCookieHeader(phpsessid, uniqid))
+                setRequestProperty("Cookie", buildCookieHeader(cleanPhp, cleanUniq))
             }
             val code = conn.responseCode
-            val (nextPhp, nextUniq) = extractCookies(conn.headerFields, phpsessid, uniqid)
+            val (nextPhp, nextUniq) = extractCookies(conn.headerFields, cleanPhp, cleanUniq)
             val body = readResponseBody(conn, code)
             conn.disconnect()
-            onCookiesUpdated?.invoke(nextPhp, nextUniq)
 
-            if (code in 200..299 &&
-                (body.contains("logout.php", ignoreCase = true) ||
-                    body.contains("로그아웃") ||
-                    body.contains("uniq_id="))
-            ) {
-                return true
+            val hasLogoutMarker = body.contains("logout.php", ignoreCase = true) || body.contains("로그아웃")
+            if (code in 200..299 && hasLogoutMarker && !isLoginRequiredHtml(body)) {
+                val lat = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+                return SessionProbeOutcome("VALID", lat, code, nextPhp, nextUniq, "실서버 로그인 세션 활성 확인")
             }
 
             // Fallback probe against member-only reservation list (/m/sub01_07_02.html)
@@ -771,17 +850,219 @@ class DbgtaHttpClient(
             }
             val resvCode = resvConn.responseCode
             val resvLoc = resvConn.getHeaderField("Location") ?: ""
+            val (finalPhp, finalUniq) = extractCookies(resvConn.headerFields, nextPhp, nextUniq)
             val resvBody = readResponseBody(resvConn, resvCode)
             resvConn.disconnect()
+            val lat = (System.currentTimeMillis() - started).coerceAtLeast(0L)
 
-            if (resvCode in 300..399 && resvLoc.contains("login", ignoreCase = true)) {
-                return false
+            if (resvCode == 401 || resvCode == 403 || (resvCode in 300..399 && resvLoc.contains("login", ignoreCase = true))) {
+                return SessionProbeOutcome("EXPIRED", lat, resvCode, finalPhp, finalUniq, "실서버 세션 만료됨 (재로그인 필요)")
             }
-            resvCode in 200..299 &&
-                !isLoginRequiredHtml(resvBody) &&
-                !resvBody.contains("history.back", ignoreCase = true)
-        } catch (_: Exception) {
-            false
+            if (resvCode in 500..599) {
+                return SessionProbeOutcome("NETWORK_ERROR", lat, resvCode, finalPhp, finalUniq, classifyHttpStatusMessage(resvCode))
+            }
+            if (resvCode in 200..299 && !isLoginRequiredHtml(resvBody) && !resvBody.contains("history.back", ignoreCase = true)) {
+                return SessionProbeOutcome("VALID", lat, resvCode, finalPhp, finalUniq, "실서버 회원 전용 예약 조회 접근 확인")
+            }
+            SessionProbeOutcome("EXPIRED", lat, resvCode, finalPhp, finalUniq, extractJsAlert(resvBody) ?: "실서버 인증 세션이 만료되었습니다.")
+        } catch (e: Exception) {
+            val lat = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+            SessionProbeOutcome("NETWORK_ERROR", lat, -1, message = classifyNetworkException(e, afterBodySent = false))
+        }
+    }
+
+    /**
+     * Audits Vault Keystore encryption health, cookie format/pairing/TTL, auto-relogin readiness,
+     * and live server authentication for a registered account without losing credentials on network errors.
+     */
+    fun inspectAccountSessionIntegrity(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String,
+        fallbackPhp: String = "",
+        fallbackUniq: String = "",
+        probeServer: Boolean = true,
+        nowMs: Long = System.currentTimeMillis(),
+        staleThresholdMs: Long = 12 * 3600_000L
+    ): SessionIntegrityReport {
+        val canonical = CredentialVault.normalizeAccountId(accountId).ifBlank { accountId.trim() }
+        val status = vault.getStatus(canonical)
+        val secrets = if (!status.decryptError) vault.getCredentials(canonical) else null
+        val effectivePhp = secrets?.phpsessid?.trim().orEmpty().ifBlank { fallbackPhp.trim() }
+        val effectiveUniq = secrets?.uniqid?.trim().orEmpty().ifBlank { fallbackUniq.trim() }
+        val hasPassword = status.hasPassword || secrets?.userPw?.isNotBlank() == true
+        val autoReloginReady = hasPassword && (secrets?.userId?.isNotBlank() == true)
+        val updatedAtMs = secrets?.updatedAt ?: status.updatedAtMs
+        val staleByAge = updatedAtMs > 0L && (nowMs - updatedAtMs) >= staleThresholdMs
+        val hasSession = effectivePhp.isNotEmpty()
+        val hasUniqid = effectiveUniq.isNotEmpty()
+        val masked = CredentialVault.maskToken(effectivePhp).ifBlank { status.maskedSession }
+
+        if (status.decryptError) {
+            return SessionIntegrityReport(
+                accountId = accountId,
+                status = "DECRYPT_ERROR",
+                vaultIntact = false,
+                decryptError = true,
+                tokenFormatValid = false,
+                hasSession = false,
+                hasUniqid = false,
+                hasPassword = false,
+                autoReloginReady = false,
+                serverVerified = false,
+                staleByAge = false,
+                cookieRotated = false,
+                updatedAtMs = 0L,
+                latencyMs = 0L,
+                maskedSession = "",
+                score = 0,
+                message = status.decryptErrorDetail.ifBlank { "Android Keystore 복호화 오류 — 보안 볼트 복구 필요" }
+            )
+        }
+
+        if (!hasSession) {
+            return SessionIntegrityReport(
+                accountId = accountId,
+                status = "MISSING",
+                vaultIntact = true,
+                decryptError = false,
+                tokenFormatValid = false,
+                hasSession = false,
+                hasUniqid = hasUniqid,
+                hasPassword = hasPassword,
+                autoReloginReady = autoReloginReady,
+                serverVerified = false,
+                staleByAge = false,
+                cookieRotated = false,
+                updatedAtMs = updatedAtMs,
+                latencyMs = 0L,
+                maskedSession = "",
+                score = if (hasPassword) 30 else 0,
+                message = if (hasPassword) "세션 쿠키 없음 (자동 로그인 발급 가능)" else "세션 쿠키 및 로그인 정보 미등록"
+            )
+        }
+
+        val tokenFormatValid = isValidCookieToken(effectivePhp, minLen = 6) &&
+            (!hasUniqid || isValidCookieToken(effectiveUniq, minLen = 1))
+        if (!tokenFormatValid) {
+            return SessionIntegrityReport(
+                accountId = accountId,
+                status = "MALFORMED",
+                vaultIntact = true,
+                decryptError = false,
+                tokenFormatValid = false,
+                hasSession = true,
+                hasUniqid = hasUniqid,
+                hasPassword = hasPassword,
+                autoReloginReady = autoReloginReady,
+                serverVerified = false,
+                staleByAge = staleByAge,
+                cookieRotated = false,
+                updatedAtMs = updatedAtMs,
+                latencyMs = 0L,
+                maskedSession = masked,
+                score = 20,
+                message = "쿠키 토큰 형식 이상 (공백·구분자 포함 또는 길이 부족) — 재발급 권장"
+            )
+        }
+
+        if (!probeServer) {
+            val baseScore = 40 + (if (hasUniqid) 20 else 0) + (if (hasPassword) 20 else 0) + (if (!staleByAge) 20 else 5)
+            return SessionIntegrityReport(
+                accountId = accountId,
+                status = "VALID",
+                vaultIntact = true,
+                decryptError = false,
+                tokenFormatValid = true,
+                hasSession = true,
+                hasUniqid = hasUniqid,
+                hasPassword = hasPassword,
+                autoReloginReady = autoReloginReady,
+                serverVerified = false,
+                staleByAge = staleByAge,
+                cookieRotated = false,
+                updatedAtMs = updatedAtMs,
+                latencyMs = 0L,
+                maskedSession = masked,
+                score = baseScore.coerceIn(0, 100),
+                message = if (hasUniqid) "로컬 Keystore·토큰 형식 무결성 정상" else "로컬 토큰 정상 (uniq_id 미확인)"
+            )
+        }
+
+        val probe = probeSessionDetailed(endpoints, effectivePhp, effectiveUniq)
+        val rotated = (probe.updatedPhp.isNotEmpty() && probe.updatedPhp != effectivePhp) ||
+            (probe.updatedUniq.isNotEmpty() && probe.updatedUniq != effectiveUniq)
+        if (probe.status == "VALID" && rotated && canonical.isNotBlank()) {
+            vault.updateCookies(
+                canonical,
+                probe.updatedPhp.ifBlank { effectivePhp },
+                probe.updatedUniq.ifBlank { effectiveUniq }
+            )
+        }
+
+        return when (probe.status) {
+            "VALID" -> {
+                val finalPhp = probe.updatedPhp.ifBlank { effectivePhp }
+                val finalHasUniq = hasUniqid || probe.updatedUniq.isNotEmpty()
+                val score = 60 + (if (finalHasUniq) 20 else 10) + (if (hasPassword) 20 else 5)
+                SessionIntegrityReport(
+                    accountId = accountId,
+                    status = "VALID",
+                    vaultIntact = true,
+                    decryptError = false,
+                    tokenFormatValid = true,
+                    hasSession = true,
+                    hasUniqid = finalHasUniq,
+                    hasPassword = hasPassword,
+                    autoReloginReady = autoReloginReady,
+                    serverVerified = true,
+                    staleByAge = false,
+                    cookieRotated = rotated,
+                    updatedAtMs = if (rotated) nowMs else updatedAtMs,
+                    latencyMs = probe.latencyMs,
+                    maskedSession = CredentialVault.maskToken(finalPhp).ifBlank { masked },
+                    score = score.coerceIn(0, 100),
+                    message = if (rotated) "실서버 세션 검증 및 쿠키 자동 갱신 완료 (${probe.latencyMs}ms)" else "실서버 세션 인증 정상 (${probe.latencyMs}ms)"
+                )
+            }
+            "EXPIRED" -> SessionIntegrityReport(
+                accountId = accountId,
+                status = "EXPIRED",
+                vaultIntact = true,
+                decryptError = false,
+                tokenFormatValid = true,
+                hasSession = true,
+                hasUniqid = hasUniqid,
+                hasPassword = hasPassword,
+                autoReloginReady = autoReloginReady,
+                serverVerified = true,
+                staleByAge = true,
+                cookieRotated = false,
+                updatedAtMs = updatedAtMs,
+                latencyMs = probe.latencyMs,
+                maskedSession = masked,
+                score = if (hasPassword) 25 else 10,
+                message = probe.message
+            )
+            else -> SessionIntegrityReport(
+                accountId = accountId,
+                status = "NETWORK_ERROR",
+                vaultIntact = true,
+                decryptError = false,
+                tokenFormatValid = true,
+                hasSession = true,
+                hasUniqid = hasUniqid,
+                hasPassword = hasPassword,
+                autoReloginReady = autoReloginReady,
+                serverVerified = false,
+                staleByAge = staleByAge,
+                cookieRotated = false,
+                updatedAtMs = updatedAtMs,
+                latencyMs = probe.latencyMs,
+                maskedSession = masked,
+                score = 55,
+                message = "실서버 통신 확인 불가 (${probe.message}) · 기존 볼트 세션 보존"
+            )
         }
     }
 
@@ -1174,11 +1455,23 @@ class DbgtaHttpClient(
 
         private val PHPSESSID_REGEX = Regex("PHPSESSID=([^;\\s,]+)")
         private val UNIQ_ID_REGEX = Regex("uniq_id=([^;\\s,]+)")
+        private val SAFE_COOKIE_TOKEN_REGEX = Regex("^[A-Za-z0-9._~:/+%=-]+$")
         private val JS_ALERT_REGEX = Regex("""alert\s*\(\s*(['"])(.*?)\1\s*\)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
+        fun isValidCookieToken(rawValue: String, minLen: Int = 6): Boolean {
+            val v = rawValue.trim()
+            if (v.length < minLen || v.length > 512) return false
+            return SAFE_COOKIE_TOKEN_REGEX.matches(v)
+        }
+
+        private fun sanitizeCookieValue(rawValue: String): String {
+            val v = rawValue.trim()
+            return if (SAFE_COOKIE_TOKEN_REGEX.matches(v)) v else ""
+        }
+
         fun buildCookieHeader(phpsessid: String, uniqid: String): String = buildString {
-            val cleanPhp = phpsessid.trim()
-            val cleanUniq = uniqid.trim()
+            val cleanPhp = sanitizeCookieValue(phpsessid)
+            val cleanUniq = sanitizeCookieValue(uniqid)
             if (cleanPhp.isNotEmpty()) {
                 append("PHPSESSID=").append(cleanPhp)
             }

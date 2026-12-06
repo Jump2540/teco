@@ -828,7 +828,9 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     val endpoints = endpointRepo.load()
-                    val res = httpClient.login(endpoints, cleanUserId, effectivePw)
+                    val res = httpClient.login(endpoints, cleanUserId, effectivePw) { stage, pct ->
+                        evalJs("onSessionRefreshStage", accountId, stage, pct)
+                    }
                     if (res.success) {
                         // Only overwrite Vault password/userId after verifying credentials succeeded on server
                         vault.saveCredentials(
@@ -846,6 +848,101 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (t: Throwable) {
                     evalJs("onAutoLoginResult", accountId, false, "", "", t.message ?: "로그인 처리 오류")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun verifySessionIntegrityNative(
+            requestId: String,
+            accountsJson: String,
+            probeServer: Boolean
+        ) {
+            ioExecutor.execute {
+                val arr = runCatching { JSONArray(accountsJson) }.getOrNull()
+                if (arr == null || arr.length() == 0) {
+                    val emptySummary = JSONObject().apply {
+                        put("requestId", requestId)
+                        put("total", 0)
+                        put("items", JSONArray())
+                    }
+                    evalJs("onSessionIntegrityComplete", requestId, emptySummary.toString())
+                    return@execute
+                }
+                val endpoints = endpointRepo.load()
+                val total = arr.length()
+                val remaining = AtomicInteger(total)
+                val collected = ConcurrentHashMap<Int, JSONObject>()
+
+                for (i in 0 until total) {
+                    val entry = arr.opt(i)
+                    val accObj = entry as? JSONObject
+                    val accountId = accObj?.optString("accountId", "")?.trim()
+                        ?: (entry as? String)?.trim().orEmpty()
+                    val fallbackPhp = accObj?.optString("fallbackPhp", "").orEmpty()
+                    val fallbackUniq = accObj?.optString("fallbackUniq", "").orEmpty()
+
+                    ioExecutor.execute {
+                        val itemJson = try {
+                            val report = httpClient.inspectAccountSessionIntegrity(
+                                endpoints = endpoints,
+                                vault = vault,
+                                accountId = accountId,
+                                fallbackPhp = fallbackPhp,
+                                fallbackUniq = fallbackUniq,
+                                probeServer = probeServer
+                            )
+                            report.toJson()
+                        } catch (t: Throwable) {
+                            JSONObject().apply {
+                                put("accountId", accountId)
+                                put("status", "NETWORK_ERROR")
+                                put("vaultIntact", true)
+                                put("decryptError", false)
+                                put("score", 0)
+                                put("message", t.message ?: "세션 무결성 검사 예외")
+                            }
+                        }
+                        collected[i] = itemJson
+                        evalJs("onSessionIntegrityItem", requestId, itemJson.toString())
+
+                        if (remaining.decrementAndGet() == 0) {
+                            val itemsOut = JSONArray()
+                            var validCount = 0
+                            var issueCount = 0
+                            var networkErrorCount = 0
+                            var decryptErrorCount = 0
+                            var totalScore = 0
+                            for (idx in 0 until total) {
+                                val obj = collected[idx] ?: continue
+                                itemsOut.put(obj)
+                                totalScore += obj.optInt("score", 0)
+                                when (obj.optString("status")) {
+                                    "VALID" -> validCount++
+                                    "NETWORK_ERROR" -> {
+                                        networkErrorCount++
+                                        issueCount++
+                                    }
+                                    "DECRYPT_ERROR" -> {
+                                        decryptErrorCount++
+                                        issueCount++
+                                    }
+                                    else -> issueCount++
+                                }
+                            }
+                            val summary = JSONObject().apply {
+                                put("requestId", requestId)
+                                put("total", total)
+                                put("validCount", validCount)
+                                put("issueCount", issueCount)
+                                put("networkErrorCount", networkErrorCount)
+                                put("decryptErrorCount", decryptErrorCount)
+                                put("avgScore", if (total > 0) Math.round(totalScore.toFloat() / total) else 0)
+                                put("items", itemsOut)
+                            }
+                            evalJs("onSessionIntegrityComplete", requestId, summary.toString())
+                        }
+                    }
                 }
             }
         }

@@ -204,5 +204,29 @@ class CredentialVaultTest {
         val deletedStatus = vault.getStatus("acc_1")
         assertFalse(deletedStatus.hasPassword)
         assertFalse(deletedStatus.hasSession)
+        assertFalse(deletedStatus.hasUniqid)
+    }
+
+    @Test
+    fun `status tracks hasUniqid and updatedAtMs accurately across saves and decrypt errors`() {
+        val store = MemoryVaultStore()
+        val vault = CredentialVault(store, JvmAesGcmCipher())
+
+        vault.saveCredentials("acc_with_uniq", "pw1", "php_abc12345", "uniq_999", userId = "u1")
+        val st1 = vault.getStatus("acc_with_uniq")
+        assertTrue(st1.hasUniqid)
+        assertTrue(st1.updatedAtMs > 0L)
+        assertTrue(st1.toJson().getBoolean("hasUniqid"))
+
+        vault.saveCredentials("acc_no_uniq", "pw2", "php_def67890", "", userId = "u2")
+        val st2 = vault.getStatus("acc_no_uniq")
+        assertFalse(st2.hasUniqid)
+        assertTrue(st2.hasSession)
+
+        store.putString("cred_acc_bad", "v1:broken_payload_data")
+        val bad = vault.getStatus("acc_bad")
+        assertTrue(bad.decryptError)
+        assertFalse(bad.hasUniqid)
+        assertEquals(0L, bad.updatedAtMs)
     }
 }

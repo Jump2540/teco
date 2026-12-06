@@ -28,11 +28,15 @@ data class AccountSecretStatus(
     val hasSession: Boolean,
     val maskedSession: String,
     val decryptError: Boolean = false,
-    val decryptErrorDetail: String = ""
+    val decryptErrorDetail: String = "",
+    val hasUniqid: Boolean = false,
+    val updatedAtMs: Long = 0L
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("hasPassword", hasPassword)
         put("hasSession", hasSession)
+        put("hasUniqid", hasUniqid)
+        put("updatedAtMs", updatedAtMs)
         put("maskedSession", maskedSession)
         put("decryptError", decryptError)
         put("recoveryRequired", decryptError)
@@ -197,19 +201,22 @@ class CredentialVault(
             val nextPhp = if (phpsessid != null) phpsessid.trim() else (existing?.phpsessid ?: "")
             val nextUniq = if (uniqid != null) uniqid.trim() else (existing?.uniqid ?: "")
 
+            val nowMs = System.currentTimeMillis()
             val json = JSONObject().apply {
                 put("userId", nextUserId)
                 put("userPw", nextPw)
                 put("phpsessid", nextPhp)
                 put("uniqid", nextUniq)
-                put("updatedAt", System.currentTimeMillis())
+                put("updatedAt", nowMs)
             }
             val encrypted = cipher.encrypt(json.toString())
             store.putString(keyFor(canonicalId), encrypted)
             statusCache[canonicalId] = encrypted to AccountSecretStatus(
                 hasPassword = nextPw.isNotBlank(),
                 hasSession = nextPhp.isNotBlank(),
-                maskedSession = maskToken(nextPhp)
+                maskedSession = maskToken(nextPhp),
+                hasUniqid = nextUniq.isNotBlank(),
+                updatedAtMs = nowMs
             )
         }
     }
@@ -330,7 +337,9 @@ class CredentialVault(
             secrets != null -> AccountSecretStatus(
                 hasPassword = secrets.userPw.isNotBlank(),
                 hasSession = secrets.phpsessid.isNotBlank(),
-                maskedSession = maskToken(secrets.phpsessid)
+                maskedSession = maskToken(secrets.phpsessid),
+                hasUniqid = secrets.uniqid.isNotBlank(),
+                updatedAtMs = secrets.updatedAt
             )
             res.corruptPayloadPresent -> AccountSecretStatus(
                 hasPassword = false,

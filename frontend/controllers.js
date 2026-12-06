@@ -755,7 +755,7 @@
             const markup = filtered.map(r => {
                 const authLabel = r.auth === 'VALID' ? '인증 정상' : r.auth === 'EXPIRED' ? '세션 만료' : hasAccountSession(r.a) ? '세션 보관됨' : '인증 미확인';
                 const histLabel = r.history === null ? '미조회' : `${r.history.length}건 기록`;
-                return `<button type="button" class="hub-session-row" onclick="openHubDetail(${r.i})">` +
+                return `<button type="button" class="hub-session-row" ${window.tecoSessionProgress?.attrs(r.accKey) || `data-sess-key="${escapeAttr(r.accKey)}"`} onclick="openHubDetail(${r.i})">` +
                     `<span><strong>${escapeHtml(r.a.name || '이름 없는 세션')}</strong><small>${escapeHtml(authLabel)} · ${r.tasks.length}건</small></span>` +
                     `<span><strong class="hub-status">${escapeHtml(r.resv)}</strong><small>${escapeHtml(histLabel)}</small></span>` +
                     `<span><strong class="hub-status ${r.check ? 'warn' : r.waiting ? 'wait' : ''}">${escapeHtml(r.macro)}</strong><small>${r.targets.length}건 대상 ›</small></span>` +
@@ -766,6 +766,7 @@
             if ($('hub-session-list') && signature !== html) {
                 $('hub-session-list').innerHTML = html;
                 signature = html;
+                rows.forEach(r => window.tecoSessionProgress?.sync(r.accKey));
                 if (animate && !window.isSyncMotionSuppressed?.()) {
                     window.tecoStaggerList?.($('hub-session-list'), '.hub-session-row');
                 }
@@ -832,9 +833,9 @@
         function smBookedCount(a) {
             const list = getAccountRealtimeReservationHistory(a);
             const accKey = getAccountStableKey(a);
-            const raw = realtimeReservationsStore[accKey] || (a.userId && realtimeReservationsStore[a.userId]) || realtimeReservationsStore[a.name];
+            const raw = realtimeReservationsStore[accKey] || (a.userId && realtimeReservationsStore[a.userId]) || (isAccountNameUniqueInList(a.name) ? realtimeReservationsStore[a.name] : null);
             if (!Array.isArray(raw)) return null;
-            return list.filter(r => r.status === '예약중' || r.status === '예약완료').length;
+            return list.filter(r => !isReservationCancelled(r) && (r.status === '예약중' || r.status === '예약완료' || r.status === '예약확정' || !!r.deleteUrl)).length;
         }
 
         window.renderRegisteredAccounts = function (force = false) {
@@ -888,18 +889,20 @@
                 if ($('sm-sort').textContent !== sortLbl) $('sm-sort').textContent = sortLbl;
             }
 
-            const html = rows.map(x =>
-                `<button type="button" class="sm-row sm-columns" onclick="smOpen(${x.i})">` +
+            const html = rows.map(x => {
+                const rowKey = getAccountStableKey(x.a);
+                return `<button type="button" class="sm-row sm-columns" data-sess-key="${escapeAttr(rowKey)}" onclick="smOpen(${x.i})">` +
                 `<span class="sm-index">${String(x.i + 1).padStart(2, '0')}</span>` +
                 `<span><b>${escapeHtml(x.a.name || '이름 없음')}</b><small>${escapeHtml(x.a.userId || 'ID 미등록')}</small></span>` +
                 `<span class="sm-counts"><b>${x.t}건</b><small>${x.r === null ? '미조회' : x.r + '건 예약'}</small></span>` +
                 `<span class="sm-state ${x.s.toLowerCase()}">${smLabel(x.s)}</span>` +
-                `<span>›</span></button>`
-            ).join('') || '<div class="rv-empty"><b>표시할 세션 없음</b>상단 + 등록 버튼으로 계정을 추가하거나 필터를 조정하세요.</div>';
+                `<span>›</span></button>`;
+            }).join('') || '<div class="rv-empty"><b>표시할 세션 없음</b>상단 + 등록 버튼으로 계정을 추가하거나 필터를 조정하세요.</div>';
 
             if (html !== lastSig || !box.innerHTML) {
                 box.innerHTML = html;
                 lastSig = html;
+                rows.forEach(x => window.tecoSessionProgress?.sync(getAccountStableKey(x.a)));
                 if (force === 'animate' && !window.isSyncMotionSuppressed?.()) {
                     window.tecoStaggerList?.(box, '.sm-row');
                 }
@@ -926,13 +929,15 @@
                 $('sm-detail-state').className = 'rv-state ' + (s === 'VALID' ? 'active' : '');
             }
             const phpDesc = s === 'DECRYPT_ERROR' ? (a.vaultDecryptDetail || 'Keystore 복호화 오류') : (a.maskedSession ? `${a.maskedSession} (Keystore)` : hasAccountSession(a) ? 'Keystore 암호화 보관' : '미등록');
+            const hasUniq = a.hasUniqid !== undefined ? !!a.hasUniqid : !!(a.uniqid && String(a.uniqid).trim());
+            const uniqDesc = s === 'DECRYPT_ERROR' ? '복호화 오류' : (hasUniq ? 'Keystore 페어링됨' : (hasAccountSession(a) ? '미확인 / 일부 미저장' : '미등록'));
             const pwDesc = a.userId && (a.hasPassword || a.userPw) ? '볼트 저장됨 (자동 갱신)' : '미등록';
             if ($('sm-detail-recover')) $('sm-detail-recover').hidden = s !== 'DECRYPT_ERROR';
             if ($('sm-detail-grid')) {
                 $('sm-detail-grid').innerHTML = [
                     ['인증 상태', smLabel(s)], ['연결 작업', ts.length + '건'],
                     ['예약 현황', n === null ? '미조회' : n + '건'], ['세션 토큰', phpDesc],
-                    ['고유 식별자', hasAccountSession(a) || a.uniqid ? '보관됨' : '미등록'], ['자동 로그인', pwDesc]
+                    ['고유 식별자', uniqDesc], ['자동 로그인', pwDesc]
                 ].map(x => `<div><span>${escapeHtml(x[0])}</span><b>${escapeHtml(x[1])}</b></div>`).join('');
             }
             if ($('sm-detail-tasks')) {
@@ -1535,7 +1540,7 @@
             if (mode === 'accounts') {
                 out = rows.map(x => {
                     const st = accountState(x.a), ok = st === '조회 완료', list = x.list;
-                    return `<button type="button" class="rx-row rx-account" onclick="rvAccount(${x.i})"><span class="rx-court"><b>${String(x.i + 1).padStart(2, '0')}</b><small>세션</small></span>` +
+                    return `<button type="button" class="rx-row rx-account" ${window.tecoSessionProgress?.attrs(getAccountStableKey(x.a)) || `data-sess-key="${escapeAttr(getAccountStableKey(x.a))}"`} onclick="rvAccount(${x.i})"><span class="rx-court"><b>${String(x.i + 1).padStart(2, '0')}</b><small>세션</small></span>` +
                         `<span class="rx-row-copy"><strong>${escapeHtml(x.a.name || '이름 없음')}</strong><small>${list ? `예약 ${list.filter(r => rKind(r) === 'active').length}건 · 전체 ${list.length}건` : '미조회 (상단 새로고침)'}</small></span>` +
                         `<span class="rx-row-end"><span class="rx-state ${ok ? 'active' : 'unknown'}">${escapeHtml(st)}</span><span class="rx-chevron">›</span></span></button>`;
                 }).join('');
@@ -2987,12 +2992,12 @@
             ['ready', 'waiting', 'check', 'idle'].forEach(k => { const e = $('tx-s-' + k); if (e) e.textContent = String(all.filter(r => cls(r) === k).length); });
             const q = ($('tx-s-query')?.value || '').trim().toLowerCase(), st = $('tx-s-state')?.value || 'all', au = $('tx-s-auth')?.value || 'all';
             const list = all.filter(r =>
-                (!q || (r.a.name || '' + ' ' + (r.a.userId || '')).toLowerCase().includes(q)) &&
+                (!q || (((r.a.name || '') + ' ' + (r.a.userId || '')).toLowerCase().includes(q))) &&
                 (st === 'all' || cls(r) === st) &&
                 (au === 'all' || r.auth === au)
             );
             if ($('tx-s-count')) $('tx-s-count').textContent = list.length + '개 세션';
-            const h = list.map(r => `<div class="tx-session-row"><button type="button" class="tx-session-head" onclick="closeExecMore('execSessionPage');openHubDetail(${r.i})"><span><b>${escapeHtml(r.a.name || '세션')}</b><small>${r.targets.length}/${r.tasks.length}건 대상</small></span><strong>${escapeHtml(r.macro)} ›</strong></button><div class="tx-session-actions"><button type="button" onclick="txSessionChange(${r.i},true)">연결 작업 포함</button><button type="button" onclick="txSessionChange(${r.i},false)">연결 작업 제외</button></div></div>`).join('') || '<div class="tx-empty">해당 세션이 없습니다.</div>';
+            const h = list.map(r => `<div class="tx-session-row" ${window.tecoSessionProgress?.attrs(r.accKey) || `data-sess-key="${escapeAttr(r.accKey)}"`}><button type="button" class="tx-session-head" onclick="closeExecMore('execSessionPage');openHubDetail(${r.i})"><span><b>${escapeHtml(r.a.name || '세션')}</b><small>${r.targets.length}/${r.tasks.length}건 대상</small></span><strong>${escapeHtml(r.macro)} ›</strong></button><div class="tx-session-actions"><button type="button" onclick="txSessionChange(${r.i},true)">연결 작업 포함</button><button type="button" onclick="txSessionChange(${r.i},false)">연결 작업 제외</button></div></div>`).join('') || '<div class="tx-empty">해당 세션이 없습니다.</div>';
             if ($('tx-session-list') && sSig !== h) { $('tx-session-list').innerHTML = h; sSig = h; }
         };
         window.txSessionChange = (i, on) => {
@@ -4315,8 +4320,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.12',
-            versionCode: 13,
+            versionName: '1.13',
+            versionCode: 14,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

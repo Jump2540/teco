@@ -2934,3 +2934,188 @@ html.motion-lite #splash * {
     transition: none !important;
   }
 }
+
+/* === LAYER PER-SESSION BACKGROUND GAUGE MOTION & INTEGRITY DIAGNOSTICS === */
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key] {
+  position: relative !important;
+  overflow: hidden !important;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key] > * {
+  position: relative;
+  z-index: 1;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(var(--sess-prog, 0));
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-primary) 4%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 13%, transparent) 80%,
+    color-mix(in srgb, var(--md-primary) 24%, transparent) 100%
+  );
+  transition:
+    transform 360ms cubic-bezier(.22, 1, .36, 1),
+    opacity 320ms cubic-bezier(.22, 1, .36, 1),
+    background 240ms ease;
+  will-change: transform, opacity;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  z-index: 2;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(var(--sess-prog, 0));
+  opacity: 0;
+  background: color-mix(in srgb, var(--md-primary) 82%, transparent);
+  transition:
+    transform 360ms cubic-bezier(.22, 1, .36, 1),
+    opacity 320ms cubic-bezier(.22, 1, .36, 1),
+    background 240ms ease;
+  will-change: transform, opacity;
+}
+@keyframes sessGaugeBreath {
+  0%, 100% { filter: brightness(0.95); }
+  50% { filter: brightness(1.08); }
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::before {
+  opacity: 0.55;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::after {
+  opacity: 0.38;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
+  opacity: 1;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::after {
+  opacity: 0.92;
+}
+html:not(.motion-lite) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
+  animation: sessGaugeBreath 1.3s ease-in-out infinite;
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
+  opacity: 0.95;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-success) 5%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 16%, transparent) 85%,
+    color-mix(in srgb, var(--md-success) 24%, transparent) 100%
+  );
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::after {
+  opacity: 0.9;
+  background: var(--md-success);
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  opacity: 0.95;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 5%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 17%, transparent) 100%
+  );
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::after {
+  opacity: 0.9;
+  background: var(--md-error);
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::before,
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::after {
+  opacity: 0;
+  transition: opacity 420ms cubic-bezier(.22, 1, .36, 1);
+}
+.sm-row:is([data-sess-state="active"], [data-sess-state="queued"]) .sm-state {
+  border-color: var(--md-primary);
+}
+html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before,
+html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before,
+  :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Enhanced 4-dimension session integrity badges in #sessionDiagnosticModal */
+.diag-checks-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 9px;
+}
+.diag-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface-variant);
+  white-space: nowrap;
+}
+.diag-chk.is-ok {
+  color: var(--md-on-surface);
+  border-color: color-mix(in srgb, var(--md-primary) 26%, var(--md-outline-variant));
+}
+.diag-chk.is-bad {
+  color: var(--md-error);
+  border-color: color-mix(in srgb, var(--md-error) 45%, transparent);
+  background: color-mix(in srgb, var(--md-error) 10%, var(--md-surface));
+}
+.diag-age-pill {
+  margin-left: auto;
+  font-size: 10px;
+  font-family: ui-monospace, monospace;
+  color: var(--md-on-surface-variant);
+  white-space: nowrap;
+}
+.diag-msg-line {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--md-on-surface-variant);
+  margin: 8px 0 9px;
+  overflow-wrap: anywhere;
+}
+#sessionDiagnosticBody .diag-hero-main {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+#sessionDiagnosticBody .diag-hero-main > div {
+  min-width: 0;
+  flex: 1 1 170px;
+}
+#sessionDiagnosticBody .diag-hero-kicker {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+#sessionDiagnosticBody .diag-hero-main .diag-state-pill {
+  flex-shrink: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+#sessionDiagnosticBody .diag-item-top {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+#sessionDiagnosticBody .diag-item-top .diag-state-pill {
+  flex-shrink: 0;
+  max-width: 100%;
+}

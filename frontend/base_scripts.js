@@ -191,6 +191,19 @@
         return '';
     }
 
+    function isSameAccountRecord(a, b) {
+        if (!a || !b) return false;
+        const aId = String(a.id || a.accountId || '').trim();
+        const bId = String(b.id || b.accountId || '').trim();
+        if (aId && bId) return aId === bId;
+        const aUid = String(a.userId || '').trim().toLowerCase();
+        const bUid = String(b.userId || '').trim().toLowerCase();
+        if (aUid && bUid) return aUid === bUid;
+        return !isGenericPlaceholderName(a.name) &&
+            !isGenericPlaceholderName(b.name) &&
+            String(a.name || '').trim() === String(b.name || '').trim();
+    }
+
     function scrubSecretFieldsForStorage(obj) {
         if (!obj || typeof obj !== 'object') return obj;
         const copy = { ...obj };
@@ -248,6 +261,10 @@
         if (!targetObj || !st) return;
         targetObj.hasPassword = !!st.hasPassword;
         targetObj.hasSession = !!st.hasSession;
+        if (st.hasUniqid !== undefined) targetObj.hasUniqid = !!st.hasUniqid;
+        else if (targetObj.hasUniqid === undefined) targetObj.hasUniqid = !!(targetObj.uniqid && String(targetObj.uniqid).trim());
+        const ts = Number(st.updatedAtMs || 0);
+        if (ts > 0) targetObj.vaultUpdatedAtMs = ts;
         targetObj.maskedSession = st.maskedSession || '';
         targetObj.vaultDecryptError = !!st.decryptError;
         targetObj.vaultDecryptDetail = st.errorMessage || '';
@@ -257,6 +274,186 @@
             targetObj.sessionStatus = targetObj.hasSession ? 'VALID' : 'UNKNOWN';
         }
     }
+
+    /* === Per-Session Natural Background Gauge Motion Tracker === */
+    const _sessionMotionState = Object.create(null);
+    const _sessionIntegrityStore = Object.create(null);
+
+    function normalizeMotionKey(rawKey) {
+        return String(rawKey || '').trim();
+    }
+
+    function collectMatchingMotionKeys(rawKey) {
+        const key = normalizeMotionKey(rawKey);
+        if (!key) return [];
+        const keys = new Set([key]);
+        const found = findAnyAccountByIdentifier(key);
+        if (found && found.acc) {
+            const stable = getAccountStableKey(found.acc);
+            if (stable) keys.add(stable);
+            if (found.acc.id) keys.add(String(found.acc.id));
+            if (found.acc.accountId) keys.add(String(found.acc.accountId));
+            if (found.acc.userId) {
+                const u = String(found.acc.userId).trim();
+                if (u) {
+                    keys.add(u);
+                    keys.add('uid_' + u.toLowerCase());
+                }
+            }
+        }
+        return Array.from(keys);
+    }
+
+    function getSessionMotionEntry(accKey) {
+        const keys = collectMatchingMotionKeys(accKey);
+        for (const k of keys) {
+            if (_sessionMotionState[k]) return _sessionMotionState[k];
+        }
+        return null;
+    }
+
+    function applySessionMotionToElement(el, entry) {
+        if (!el) return;
+        const pct = entry ? Math.max(0, Math.min(100, Number(entry.pct || 0))) : 0;
+        const scaleStr = (pct / 100).toFixed(3);
+        if (el.dataset) {
+            if (entry && entry.phase) el.dataset.sessState = entry.phase;
+            else delete el.dataset.sessState;
+        }
+        if (el.style?.setProperty) {
+            if (entry && entry.phase) el.style.setProperty('--sess-prog', scaleStr);
+            else el.style.removeProperty('--sess-prog');
+        } else if (el.style) {
+            el.style['--sess-prog'] = entry && entry.phase ? scaleStr : '';
+        }
+    }
+
+    function syncSessionMotionDom(accKey) {
+        if (typeof document?.querySelectorAll !== 'function') return;
+        const keys = new Set(collectMatchingMotionKeys(accKey));
+        if (!keys.size) return;
+        const entry = getSessionMotionEntry(accKey);
+        const nodes = document.querySelectorAll('[data-sess-key]') || [];
+        nodes.forEach(el => {
+            const k = el.getAttribute?.('data-sess-key') || el.dataset?.sessKey || '';
+            if (k && keys.has(k)) {
+                applySessionMotionToElement(el, entry);
+            }
+        });
+    }
+
+    function clearMotionTimers(entry) {
+        if (!entry) return;
+        if (entry.creepTid) { clearInterval(entry.creepTid); entry.creepTid = null; }
+        if (entry.holdTid) { clearTimeout(entry.holdTid); entry.holdTid = null; }
+        if (entry.fadeTid) { clearTimeout(entry.fadeTid); entry.fadeTid = null; }
+    }
+
+    function setSessionMotionEntry(accKey, next) {
+        const primary = normalizeMotionKey(accKey);
+        if (!primary) return null;
+        const prev = getSessionMotionEntry(primary);
+        if (prev) clearMotionTimers(prev);
+        const entry = {
+            key: primary,
+            phase: next.phase || 'active',
+            pct: Math.max(0, Math.min(100, Number(next.pct ?? 0))),
+            mode: next.mode || (prev?.mode || 'refresh'),
+            creepTid: null,
+            holdTid: null,
+            fadeTid: null
+        };
+        collectMatchingMotionKeys(primary).forEach(k => { _sessionMotionState[k] = entry; });
+        syncSessionMotionDom(primary);
+        return entry;
+    }
+
+    function queueSessionMotion(accKey, mode = 'refresh', pct = 12) {
+        return setSessionMotionEntry(accKey, { phase: 'queued', pct, mode });
+    }
+
+    function startSessionMotion(accKey, mode = 'refresh', pct = 24, autoCreep = true) {
+        const entry = setSessionMotionEntry(accKey, { phase: 'active', pct, mode });
+        if (!entry) return null;
+        if (autoCreep) {
+            entry.creepTid = setInterval(() => {
+                if (entry.phase !== 'active') {
+                    clearMotionTimers(entry);
+                    return;
+                }
+                if (entry.pct < 82) {
+                    const step = entry.pct < 50 ? 9 : 4;
+                    entry.pct = Math.min(82, entry.pct + step);
+                    syncSessionMotionDom(entry.key);
+                } else {
+                    clearInterval(entry.creepTid);
+                    entry.creepTid = null;
+                }
+            }, 140);
+        }
+        return entry;
+    }
+
+    function advanceSessionMotion(accKey, pct, mode) {
+        const existing = getSessionMotionEntry(accKey);
+        const targetPct = Math.max(existing?.pct || 0, Math.min(94, Number(pct || 0)));
+        if (!existing || existing.phase === 'done' || existing.phase === 'error' || existing.phase === 'fading') {
+            return startSessionMotion(accKey, mode || 'refresh', targetPct, true);
+        }
+        existing.phase = 'active';
+        existing.pct = targetPct;
+        syncSessionMotionDom(accKey);
+        return existing;
+    }
+
+    function completeSessionMotion(accKey, ok = true) {
+        const primary = normalizeMotionKey(accKey);
+        if (!primary) return;
+        const entry = setSessionMotionEntry(primary, {
+            phase: ok ? 'done' : 'error',
+            pct: 100
+        });
+        if (!entry) return;
+        const keys = collectMatchingMotionKeys(primary);
+        const holdMs = window.isTecoMotionActive?.() ? 520 : 180;
+        const fadeMs = window.isTecoMotionActive?.() ? 420 : 0;
+        entry.holdTid = setTimeout(() => {
+            entry.holdTid = null;
+            if (fadeMs > 0) {
+                entry.phase = 'fading';
+                syncSessionMotionDom(primary);
+                entry.fadeTid = setTimeout(() => {
+                    entry.fadeTid = null;
+                    keys.forEach(k => { if (_sessionMotionState[k] === entry) delete _sessionMotionState[k]; });
+                    syncSessionMotionDom(primary);
+                }, fadeMs);
+            } else {
+                keys.forEach(k => { if (_sessionMotionState[k] === entry) delete _sessionMotionState[k]; });
+                syncSessionMotionDom(primary);
+            }
+        }, holdMs);
+    }
+
+    function onSessionRefreshStage(accId, stage, pct) {
+        const p = Number(pct || 0);
+        if (p > 0) advanceSessionMotion(accId, p, 'refresh');
+    }
+    window.onSessionRefreshStage = onSessionRefreshStage;
+    window.tecoSessionProgress = {
+        attrs: function (accKey) {
+            const clean = escapeAttr(normalizeMotionKey(accKey));
+            const st = getSessionMotionEntry(accKey);
+            if (!st || !st.phase) return `data-sess-key="${clean}"`;
+            const scale = (Math.max(0, Math.min(100, Number(st.pct || 0))) / 100).toFixed(3);
+            return `data-sess-key="${clean}" data-sess-state="${escapeAttr(st.phase)}" style="--sess-prog:${scale}"`;
+        },
+        queue: queueSessionMotion,
+        start: startSessionMotion,
+        advance: advanceSessionMotion,
+        complete: completeSessionMotion,
+        get: getSessionMotionEntry,
+        sync: syncSessionMotionDom
+    };
 
     function prefetchAllNativeVaultStatuses(accountIds) {
         if (!window.AndroidBridge?.getAllAccountCredentialStatusesNative) return;
@@ -2349,7 +2546,7 @@
             registeredAccounts[accountProfileEditIndex] = profileObj;
 
             accountsData.forEach(t => {
-                if ((t.accountId && t.accountId === oldProfile.id) || (t.userId && t.userId === oldProfile.userId) || t.name === oldProfile.name) {
+                if (isSameAccountRecord(t, oldProfile)) {
                     t.accountId = profileObj.id;
                     t.name = profileObj.name;
                     t.userId = profileObj.userId;
@@ -2444,6 +2641,28 @@
         showToast('계정 예약 조회', 'event_available', `'${acc.name}' 예약 내역을 불러옵니다.`, 'info');
     }
 
+    function dispatchSingleAccountLogin(acc, loginTargetId) {
+        if (!acc || !acc.userId || !(acc.hasPassword || acc.userPw)) {
+            window.openDetailNotice?.('로그인 정보 부족', '로그인 아이디와 비밀번호가 등록되어 있지 않습니다.');
+            return false;
+        }
+        startSessionMotion(loginTargetId, 'refresh', 24, true);
+        showToast('세션 자동 갱신 시도', 'key', `'${acc.name}' (${acc.userId}) 로그인 시도 중...`, 'info');
+        appendLog(`[AUTH] '${acc.name}' (${acc.userId}) 로그인 및 세션 갱신 시도...`, 'system');
+
+        if (window.AndroidBridge && window.AndroidBridge.loginNative) {
+            window.AndroidBridge.loginNative(loginTargetId, acc.userId, acc.userPw || '');
+        } else {
+            setTimeout(() => { advanceSessionMotion(loginTargetId, 60, 'refresh'); }, 150);
+            setTimeout(() => { advanceSessionMotion(loginTargetId, 86, 'refresh'); }, 320);
+            setTimeout(() => {
+                onAutoLoginResult(loginTargetId, true, 'php••••01', 'uni••••99', '');
+                window.refreshDiagnosticResultsIfOpen?.();
+            }, 520);
+        }
+        return true;
+    }
+
     function triggerAccountSessionRefresh(accIdx) {
         const acc = registeredAccounts[accIdx];
         if (!acc || !acc.userId || !(acc.hasPassword || acc.userPw)) {
@@ -2451,17 +2670,7 @@
             return;
         }
         const loginTargetId = acc.id || getAccountStableKey(acc);
-
-        showToast('세션 자동 갱신 시도', 'key', `'${acc.name}' (${acc.userId}) 로그인 시도 중...`, 'info');
-        appendLog(`[AUTH] '${acc.name}' (${acc.userId}) 로그인 및 세션 갱신 시도...`, 'system');
-
-        if (window.AndroidBridge && window.AndroidBridge.loginNative) {
-            window.AndroidBridge.loginNative(loginTargetId, acc.userId, acc.userPw || '');
-        } else {
-            setTimeout(() => {
-                onAutoLoginResult(loginTargetId, true, 'php••••01', 'uni••••99', '');
-            }, 600);
-        }
+        dispatchSingleAccountLogin(acc, loginTargetId);
     }
 
     window._batchRefreshTracker = null;
@@ -2469,11 +2678,22 @@
         const st = window._batchRefreshTracker;
         if (!st) return;
         clearTimeout(st.timer);
+        if (st.itemTimers) {
+            Object.values(st.itemTimers).forEach(tid => clearTimeout(tid));
+        }
+        if (st.pending.size > 0) {
+            st.pending.forEach(pendingId => {
+                st.fail++;
+                completeSessionMotion(pendingId, false);
+            });
+            st.pending.clear();
+        }
         window._batchRefreshTracker = null;
         withSyncMotionSuppressed(() => {
             renderRegisteredAccounts(false);
             window.txRenderSessions?.();
             window.syncFolioConsole?.();
+            window.refreshDiagnosticResultsIfOpen?.();
         });
         appendLog(`[AUTH] 일괄 세션 갱신 완료 — 성공 ${st.ok}건 / 실패 ${st.fail}건`, st.ok > 0 ? 'success' : 'error');
         showToast('일괄 세션 갱신 완료', st.ok > 0 ? 'verified_user' : 'error', `성공 ${st.ok}건 · 실패 ${st.fail}건`, st.ok > 0 ? (st.fail === 0 ? 'success' : 'warn') : 'error');
@@ -2492,20 +2712,30 @@
             return;
         }
 
-        const eligible = registeredAccounts.filter(a => a.userId && (a.hasPassword || a.userPw));
+        const eligible = registeredAccounts.filter(a => !a.vaultDecryptError && a.userId && (a.hasPassword || a.userPw));
+        const skipped = registeredAccounts.filter(a => a.vaultDecryptError || !a.userId || !(a.hasPassword || a.userPw));
         if (eligible.length === 0) {
-            window.openDetailNotice?.('비밀번호 미등록', '아이디와 비밀번호가 등록된 계정이 없습니다. 계정 수정에서 ID/PW를 먼저 저장해주세요.');
+            window.openDetailNotice?.('비밀번호 미등록 또는 볼트 복구 필요', '아이디·비밀번호가 등록된 정상 계정이 없습니다. 계정 수정 또는 볼트 복구를 먼저 진행해주세요.');
             return;
+        }
+
+        if (skipped.length > 0) {
+            skipped.forEach(a => completeSessionMotion(a.id || getAccountStableKey(a), false));
+            appendLog(`[AUTH] ID/PW 미등록 또는 볼트 오류 계정 ${skipped.length}개는 일괄 갱신에서 제외되었습니다.`, 'system');
         }
 
         const ids = eligible.map(a => a.id || getAccountStableKey(a));
         if (window._batchRefreshTracker?.timer) clearTimeout(window._batchRefreshTracker.timer);
+        const itemTimers = Object.create(null);
         window._batchRefreshTracker = {
             pending: new Set(ids),
             ok: 0,
             fail: 0,
-            timer: setTimeout(finalizeBatchSessionRefresh, Math.max(8000, ids.length * 4000))
+            itemTimers,
+            timer: setTimeout(finalizeBatchSessionRefresh, Math.max(9500, ids.length * 4200))
         };
+
+        ids.forEach(id => queueSessionMotion(id, 'refresh', 12));
 
         showToast('전체 계정 세션 갱신 시작', 'key_visualizer', `총 ${eligible.length}개 계정 세션 쿠키 순차 갱신 중...`, 'info');
         appendLog(`[AUTH] 총 ${eligible.length}개 계정 세션 쿠키 일괄 갱신을 시작합니다.`, 'system');
@@ -2513,12 +2743,25 @@
         eligible.forEach((acc, seq) => {
             const loginTargetId = ids[seq];
             setTimeout(() => {
+                const tr = window._batchRefreshTracker;
+                if (!tr || !tr.pending.has(loginTargetId)) return;
+                startSessionMotion(loginTargetId, 'refresh', 26, true);
+                tr.itemTimers[loginTargetId] = setTimeout(() => {
+                    const cur = window._batchRefreshTracker;
+                    if (cur && cur.pending.has(loginTargetId)) {
+                        onAutoLoginResult(loginTargetId, false, '', '', '세션 갱신 응답 시간 초과 (9s)');
+                    }
+                }, 9000);
                 if (window.AndroidBridge && window.AndroidBridge.loginNative) {
                     window.AndroidBridge.loginNative(loginTargetId, acc.userId, acc.userPw || '');
                 } else {
-                    onAutoLoginResult(loginTargetId, true, 'php••••01', 'uni••••99', '');
+                    setTimeout(() => advanceSessionMotion(loginTargetId, 62, 'refresh'), 140);
+                    setTimeout(() => advanceSessionMotion(loginTargetId, 88, 'refresh'), 300);
+                    setTimeout(() => {
+                        onAutoLoginResult(loginTargetId, true, 'php••••01', 'uni••••99', '');
+                    }, 460);
                 }
-            }, seq * 350);
+            }, seq * 280);
         });
     }
 
@@ -3707,12 +3950,17 @@
         const tr = window._batchRefreshTracker;
         const wasBatchTracked = !!(tr && tr.pending.has(rawId));
         if (wasBatchTracked) {
+            if (tr.itemTimers?.[rawId]) {
+                clearTimeout(tr.itemTimers[rawId]);
+                delete tr.itemTimers[rawId];
+            }
             tr.pending.delete(rawId);
             if (success) tr.ok++; else tr.fail++;
             if (tr.pending.size === 0) setTimeout(finalizeBatchSessionRefresh, 120);
         }
 
         if (!success) {
+            completeSessionMotion(rawId, false);
             const errStr = String(errMsg || '');
             const isAuthRejection = /일치하지|비밀번호|아이디|회원|인증|만료|로그인 실패|401|403/.test(errStr) &&
                 !/DNS|TLS|시간 초과|오프라인|네트워크|500|502|503|504/.test(errStr);
@@ -3724,6 +3972,14 @@
                     if (sKey) liveSessionStatusStore[sKey] = 'EXPIRED';
                     if (failFound.acc.userId) liveSessionStatusStore[failFound.acc.userId] = 'EXPIRED';
                     safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+                }
+                if (_sessionIntegrityStore[sKey]) {
+                    _sessionIntegrityStore[sKey] = {
+                        ..._sessionIntegrityStore[sKey],
+                        status: isAuthRejection ? 'EXPIRED' : 'NETWORK_ERROR',
+                        serverVerified: isAuthRejection,
+                        message: errStr || '자동 재발급 실패'
+                    };
                 }
                 withSyncMotionSuppressed(() => {
                     renderRegisteredAccounts(false);
@@ -3795,18 +4051,43 @@
         if (found && found.acc) {
             const targetAcc = found.acc;
             const sKey = getAccountStableKey(targetAcc);
+            const nowTs = Date.now();
             targetAcc.hasSession = true;
+            if (maskedUniq && maskedUniq.trim()) targetAcc.hasUniqid = true;
+            targetAcc.vaultUpdatedAtMs = nowTs;
             if (maskedPhp) targetAcc.maskedSession = maskedPhp;
             targetAcc.sessionStatus = 'VALID';
             if (sKey) liveSessionStatusStore[sKey] = 'VALID';
             if (targetAcc.userId) liveSessionStatusStore[targetAcc.userId] = 'VALID';
-            localStorage.setItem('aurora_live_session_status', JSON.stringify(liveSessionStatusStore));
+            safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+            if (sKey) {
+                _sessionIntegrityStore[sKey] = {
+                    accountId: sKey,
+                    status: 'VALID',
+                    vaultIntact: true,
+                    decryptError: false,
+                    tokenFormatValid: true,
+                    hasSession: true,
+                    hasUniqid: !!targetAcc.hasUniqid || !!(maskedUniq && maskedUniq.trim()),
+                    hasPassword: !!(targetAcc.hasPassword || targetAcc.userPw),
+                    autoReloginReady: !!(targetAcc.userId && (targetAcc.hasPassword || targetAcc.userPw)),
+                    serverVerified: true,
+                    staleByAge: false,
+                    updatedAtMs: nowTs,
+                    latencyMs: 0,
+                    maskedSession: maskedPhp || targetAcc.maskedSession || '',
+                    score: 100,
+                    message: '세션 쿠키 발급 및 실서버 로그인 확인 완료'
+                };
+            }
 
-            // Propagate session flags to all matching registered accounts and tasks
+            // Propagate session flags strictly to matching accounts and tasks (never across distinct userIds/accountIds)
             registeredAccounts.forEach(r => {
-                if (r.id === targetAcc.id || (targetAcc.userId && r.userId === targetAcc.userId) || (!isGenericPlaceholderName(r.name) && r.name === targetAcc.name)) {
+                if (isSameAccountRecord(r, targetAcc)) {
                     r.hasSession = true;
                     if (maskedPhp) r.maskedSession = maskedPhp;
+                    if (targetAcc.hasUniqid) r.hasUniqid = true;
+                    r.vaultUpdatedAtMs = nowTs;
                     r.sessionStatus = 'VALID';
                     if (r.id && targetAcc.id && r.id !== targetAcc.id && window.AndroidBridge && window.AndroidBridge.getAccountCredentialStatusNative) {
                         refreshNativeVaultStatus(r.id, r, true);
@@ -3814,7 +4095,7 @@
                 }
             });
             accountsData.forEach(t => {
-                if ((t.accountId && t.accountId === (targetAcc.id || targetAcc.accountId)) || (targetAcc.userId && t.userId === targetAcc.userId) || (!isGenericPlaceholderName(t.name) && t.name === targetAcc.name)) {
+                if (isSameAccountRecord(t, targetAcc)) {
                     t.hasSession = true;
                     if (maskedPhp) t.maskedSession = maskedPhp;
                 }
@@ -3822,6 +4103,7 @@
 
             saveRegisteredAccounts();
             autoSave();
+            completeSessionMotion(sKey || rawId, true);
             withSyncMotionSuppressed(() => {
                 renderRegisteredAccounts(false);
                 renderCards();
@@ -4049,7 +4331,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.12',
+            version: 'v1.13',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -4062,7 +4344,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.12',
+            version: 'v1.13',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -4075,7 +4357,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.12',
+            version: 'v1.13',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -4407,6 +4689,8 @@
         };
     }
 
+    let _diagActiveRun = null;
+
     function openSessionDiagnosticModal() {
         const m = document.getElementById('sessionDiagnosticModal');
         renderSessionDiagnosticContent();
@@ -4415,6 +4699,8 @@
 
     function closeSessionDiagnosticModal() {
         if (window._diagStepTid) { clearInterval(window._diagStepTid); window._diagStepTid = null; }
+        if (_diagActiveRun?.watchdogTid) { clearTimeout(_diagActiveRun.watchdogTid); }
+        _diagActiveRun = null;
         window._safeModalClose(document.getElementById('sessionDiagnosticModal'), 240);
     }
 
@@ -4426,16 +4712,128 @@
         const m = document.getElementById('sessionDiagnosticModal');
         const body = document.getElementById('sessionDiagnosticBody');
         if (!m || !body || !m.classList.contains('open')) return;
+        if (_diagActiveRun && !_diagActiveRun.done) return;
         const base = (registeredAccounts && registeredAccounts.length > 0)
             ? registeredAccounts
             : getUniqueBaseAccounts();
-        if (base.length > 0) renderDiagnosticResults(body, base);
+        if (base.length > 0) renderDiagnosticResults(body, base, _diagActiveRun?.meta || { serverProbed: false });
     };
+
+    function isCookieTokenFormatValid(token, minLen = 6) {
+        const s = String(token || '').trim();
+        if (s.length < minLen || s.length > 512) return false;
+        return /^[A-Za-z0-9._~:/+%=-]+$/.test(s);
+    }
+
+    function evaluateLocalSessionIntegrity(a) {
+        const accKey = getAccountStableKey(a);
+        refreshNativeVaultStatus(accKey, a, !!window.AndroidBridge?.getAccountCredentialStatusNative);
+        const php = (a.phpsessid || '').trim();
+        const uniq = (a.uniqid || '').trim();
+        const hasAuth = !!(a.userId && (a.hasPassword || a.userPw));
+        const hasSess = !!a.hasSession || php.length > 0;
+        const hasUniq = a.hasUniqid !== undefined ? !!a.hasUniqid : uniq.length > 0;
+        const tokenFormatValid = php ? isCookieTokenFormatValid(php, 6) && (!uniq || isCookieTokenFormatValid(uniq, 1)) : !!a.hasSession;
+        const decryptError = !!(a.vaultDecryptError || a.sessionStatus === 'DECRYPT_ERROR');
+        const liveState = liveSessionStatusStore[accKey] || (a.userId ? liveSessionStatusStore[a.userId] : null);
+        const updatedAtMs = Number(a.vaultUpdatedAtMs || 0);
+        const staleByAge = updatedAtMs > 0 && (Date.now() - updatedAtMs) >= 12 * 3600_000;
+
+        let status = 'MISSING';
+        let message = '세션 쿠키가 등록되어 있지 않습니다.';
+        let score = hasAuth ? 30 : 0;
+
+        if (decryptError) {
+            status = 'DECRYPT_ERROR';
+            message = a.vaultDecryptDetail || 'Keystore 암호화 복호화 오류 — 볼트 초기화 필요';
+            score = 0;
+        } else if (!hasSess) {
+            status = 'MISSING';
+            message = hasAuth ? '세션 쿠키 없음 (자동 로그인 재발급 가능)' : '세션 쿠키 및 로그인 정보 미등록';
+        } else if (!tokenFormatValid) {
+            status = 'MALFORMED';
+            message = 'PHPSESSID 또는 uniq_id 형식 오류 (공백/특수문자 포함 또는 길이 부족)';
+            score = 20;
+        } else if (liveState === 'EXPIRED' || String(a.sessionStatus || '').toUpperCase() === 'EXPIRED') {
+            status = 'EXPIRED';
+            message = '만료된 세션 이력 감지 — 자동 재발급 필요';
+            score = hasAuth ? 25 : 10;
+        } else {
+            status = 'VALID';
+            const serverVerified = liveState === 'VALID';
+            score = (serverVerified ? 55 : 40) + (hasUniq ? 20 : 5) + (hasAuth ? 20 : 5) + (staleByAge ? 0 : 5);
+            if (staleByAge) message = '저장 유효 (12시간 이상 경과 · 실서버 검증 권장)';
+            else if (serverVerified) message = hasUniq ? '로컬 및 최근 통신 상태 정상' : '세션 유효 (uniq_id 미확인)';
+            else message = hasUniq ? '로컬 볼트 무결성 정상' : '로컬 토큰 저장됨 (uniq_id 미확인)';
+        }
+
+        const cachedServer = _sessionIntegrityStore[accKey];
+        if (cachedServer && (cachedServer.fromNativeProbe || cachedServer.serverVerified) && !decryptError && ((status !== 'MISSING' && status !== 'MALFORMED') || cachedServer.serverVerified)) {
+            return { ...cachedServer, hasPassword: hasAuth, autoReloginReady: hasAuth, hasUniqid: hasUniq || cachedServer.hasUniqid };
+        }
+        const localReport = {
+            accountId: accKey,
+            status,
+            vaultIntact: !decryptError,
+            decryptError,
+            tokenFormatValid,
+            hasSession: hasSess,
+            hasUniqid: hasUniq,
+            hasPassword: hasAuth,
+            autoReloginReady: hasAuth,
+            serverVerified: liveState === 'VALID' && !decryptError,
+            staleByAge,
+            cookieRotated: false,
+            updatedAtMs,
+            latencyMs: 0,
+            maskedSession: a.maskedSession || '',
+            score: Math.max(0, Math.min(100, score)),
+            message
+        };
+        _sessionIntegrityStore[accKey] = localReport;
+        return localReport;
+    }
+
+    function applyIntegrityItemToAccountState(report) {
+        if (!report || !report.accountId) return;
+        const found = findAnyAccountByIdentifier(report.accountId);
+        if (!found || !found.acc) return;
+        const acc = found.acc;
+        const accKey = getAccountStableKey(acc);
+        _sessionIntegrityStore[accKey] = { ...report, fromNativeProbe: true };
+
+        if (report.decryptError || report.status === 'DECRYPT_ERROR') {
+            acc.vaultDecryptError = true;
+            acc.vaultDecryptDetail = report.message || 'Keystore 복호화 오류';
+            acc.sessionStatus = 'DECRYPT_ERROR';
+            acc.hasSession = false;
+        } else if (report.status === 'EXPIRED') {
+            acc.sessionStatus = 'EXPIRED';
+            if (report.hasSession) acc.hasSession = true;
+            if (report.maskedSession) acc.maskedSession = report.maskedSession;
+            if (accKey) liveSessionStatusStore[accKey] = 'EXPIRED';
+            if (acc.userId) liveSessionStatusStore[acc.userId] = 'EXPIRED';
+        } else if (report.status === 'VALID') {
+            acc.vaultDecryptError = false;
+            acc.vaultDecryptDetail = '';
+            acc.hasSession = true;
+            if (report.hasUniqid) acc.hasUniqid = true;
+            if (report.maskedSession) acc.maskedSession = report.maskedSession;
+            if (report.updatedAtMs > 0) acc.vaultUpdatedAtMs = report.updatedAtMs;
+            if (report.serverVerified) {
+                acc.sessionStatus = 'VALID';
+                if (accKey) liveSessionStatusStore[accKey] = 'VALID';
+                if (acc.userId) liveSessionStatusStore[acc.userId] = 'VALID';
+            }
+        }
+        safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+    }
 
     function renderSessionDiagnosticContent() {
         const body = document.getElementById('sessionDiagnosticBody');
         if (!body) return;
         if (window._diagStepTid) { clearInterval(window._diagStepTid); window._diagStepTid = null; }
+        if (_diagActiveRun?.watchdogTid) { clearTimeout(_diagActiveRun.watchdogTid); }
 
         let base = (registeredAccounts && registeredAccounts.length > 0)
             ? registeredAccounts
@@ -4453,6 +4851,7 @@
             return;
         }
 
+        const hasNativeProbe = !!(window.AndroidBridge && window.AndroidBridge.verifySessionIntegrityNative);
         body.innerHTML = `
         <div id="diagScanPhase" class="diag-scan-wrap">
             <div class="diag-scan-ring-wrap">
@@ -4460,130 +4859,256 @@
                 <div id="diagScanRing" class="diag-scan-ring-spin"></div>
                 <span class="material-symbols-outlined diag-scan-icon">shield</span>
             </div>
-            <div class="diag-scan-title">세션 무결성 정밀 스캔 중...</div>
-            <div id="diagScanStatus" class="diag-scan-status">계정 인증 토큰 검증 준비</div>
+            <div class="diag-scan-title">세션 무결성 정밀 검증 중...</div>
+            <div id="diagScanStatus" class="diag-scan-status">Keystore 볼트 · 쿠키 형식 · ${hasNativeProbe ? '실서버 세션 대조' : '로컬 인증 구조'} 점검</div>
             <div class="diag-scan-track"><div id="diagScanBar" class="diag-scan-fill"></div></div>
-            <div id="diagScanPct" class="diag-scan-pct">0%</div>
+            <div id="diagScanPct" class="diag-scan-pct">0 / ${base.length} (0%)</div>
         </div>`;
 
-        const scanMsgs = [
-            'PHPSESSID 토큰 유효성 확인 중...',
-            'uniq_id 암호화 무결성 검증 중...',
-            '세션 인증 만료 이력 대조 중...',
-            '보안 볼트(Keystore) 동기화 점검 중...'
-        ];
-        let step = 0;
-        const totalSteps = scanMsgs.length;
-        window._diagStepTid = setInterval(() => {
-            step++;
-            const pct = Math.min(Math.round((step / totalSteps) * 100), 100);
-            const bar = document.getElementById('diagScanBar');
-            const pctEl = document.getElementById('diagScanPct');
-            const statusEl = document.getElementById('diagScanStatus');
-            if (bar) bar.style.width = pct + '%';
-            if (pctEl) pctEl.textContent = pct + '%';
-            if (statusEl && scanMsgs[step - 1]) statusEl.textContent = scanMsgs[step - 1];
+        const reqId = `diag_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const keys = base.map(a => getAccountStableKey(a));
+        keys.forEach(k => startSessionMotion(k, 'diag', 22, true));
 
-            if (step >= totalSteps) {
+        _diagActiveRun = {
+            reqId,
+            base,
+            total: base.length,
+            completed: 0,
+            done: false,
+            meta: { serverProbed: hasNativeProbe, networkIssues: 0, decryptErrors: 0 },
+            watchdogTid: null
+        };
+
+        if (hasNativeProbe) {
+            const payload = base.map(a => ({
+                accountId: getAccountStableKey(a),
+                fallbackPhp: a.phpsessid || '',
+                fallbackUniq: a.uniqid || ''
+            }));
+            _diagActiveRun.watchdogTid = setTimeout(() => {
+                if (!_diagActiveRun || _diagActiveRun.reqId !== reqId || _diagActiveRun.done) return;
+                base.forEach(a => {
+                    const k = getAccountStableKey(a);
+                    if (!_sessionIntegrityStore[k]?.serverVerified) {
+                        evaluateLocalSessionIntegrity(a);
+                        completeSessionMotion(k, true);
+                    }
+                });
+                _diagActiveRun.done = true;
+                _diagActiveRun.meta.timedOut = true;
+                const b2 = document.getElementById('sessionDiagnosticBody');
+                if (b2) renderDiagnosticResults(b2, base, _diagActiveRun.meta);
+            }, 12000);
+            try {
+                window.AndroidBridge.verifySessionIntegrityNative(reqId, JSON.stringify(payload), true);
+            } catch (_) {
+                hasNativeProbe && (_diagActiveRun.meta.serverProbed = false);
+            }
+            if (_diagActiveRun.meta.serverProbed) return;
+        }
+
+        // Local structural integrity scan fallback (preview mode / non-AndroidBridge)
+        let idx = 0;
+        const bar = document.getElementById('diagScanBar');
+        const pctEl = document.getElementById('diagScanPct');
+        const statusEl = document.getElementById('diagScanStatus');
+        const finishLocal = () => {
+            if (!_diagActiveRun || _diagActiveRun.reqId !== reqId || _diagActiveRun.done) return;
+            _diagActiveRun.done = true;
+            withSyncMotionSuppressed(() => renderRegisteredAccounts(false));
+            const b2 = document.getElementById('sessionDiagnosticBody');
+            if (b2) renderDiagnosticResults(b2, base, _diagActiveRun.meta);
+        };
+        window._diagStepTid = setInterval(() => {
+            if (idx < base.length) {
+                const a = base[idx];
+                const rep = evaluateLocalSessionIntegrity(a);
+                const k = getAccountStableKey(a);
+                completeSessionMotion(k, rep.status === 'VALID');
+                if (rep.decryptError) _diagActiveRun.meta.decryptErrors++;
+                idx++;
+                const pct = Math.round((idx / base.length) * 100);
+                if (bar) bar.style.width = pct + '%';
+                if (pctEl) pctEl.textContent = `${idx} / ${base.length} (${pct}%)`;
+                if (statusEl) statusEl.textContent = `${a.name || '계정'} 검증 완료 (${rep.score}점)`;
+            }
+            if (idx >= base.length) {
                 clearInterval(window._diagStepTid);
                 window._diagStepTid = null;
-                setTimeout(() => {
-                    const b2 = document.getElementById('sessionDiagnosticBody');
-                    if (b2) renderDiagnosticResults(b2, base);
-                }, 160);
+                setTimeout(finishLocal, 180);
             }
-        }, 160);
+        }, 110);
     }
 
-    function renderDiagnosticResults(body, base) {
+    function onSessionIntegrityItem(reqId, itemJson) {
+        if (!_diagActiveRun || _diagActiveRun.reqId !== reqId || _diagActiveRun.done) return;
+        let report = null;
+        try { report = JSON.parse(itemJson); } catch (_) { return; }
+        applyIntegrityItemToAccountState(report);
+        completeSessionMotion(report.accountId, report.status === 'VALID' || report.status === 'NETWORK_ERROR');
+        _diagActiveRun.completed++;
+        if (report.status === 'NETWORK_ERROR') _diagActiveRun.meta.networkIssues++;
+        if (report.decryptError) _diagActiveRun.meta.decryptErrors++;
+        const pct = Math.min(100, Math.round((_diagActiveRun.completed / Math.max(1, _diagActiveRun.total)) * 100));
+        const bar = document.getElementById('diagScanBar');
+        const pctEl = document.getElementById('diagScanPct');
+        const statusEl = document.getElementById('diagScanStatus');
+        if (bar) bar.style.width = pct + '%';
+        if (pctEl) pctEl.textContent = `${_diagActiveRun.completed} / ${_diagActiveRun.total} (${pct}%)`;
+        if (statusEl) statusEl.textContent = report.message || '검증 중...';
+    }
+    window.onSessionIntegrityItem = onSessionIntegrityItem;
+
+    function onSessionIntegrityComplete(reqId, summaryJson) {
+        if (!_diagActiveRun || _diagActiveRun.reqId !== reqId || _diagActiveRun.done) return;
+        if (_diagActiveRun.watchdogTid) clearTimeout(_diagActiveRun.watchdogTid);
+        _diagActiveRun.done = true;
+        let summary = null;
+        try { summary = JSON.parse(summaryJson); } catch (_) {}
+        if (summary && Array.isArray(summary.items)) {
+            summary.items.forEach(applyIntegrityItemToAccountState);
+            _diagActiveRun.meta.summary = summary;
+        }
+        saveRegisteredAccounts();
+        withSyncMotionSuppressed(() => {
+            renderRegisteredAccounts(false);
+            window.txRenderSessions?.();
+            window.refreshHub?.(false);
+            window.syncFolioConsole?.();
+        });
+        const body = document.getElementById('sessionDiagnosticBody');
+        if (body) renderDiagnosticResults(body, _diagActiveRun.base, _diagActiveRun.meta);
+    }
+    window.onSessionIntegrityComplete = onSessionIntegrityComplete;
+
+    function formatSessionAgeShort(updatedAtMs) {
+        const ts = Number(updatedAtMs || 0);
+        if (!ts || ts <= 0) return '시각 미상';
+        const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+        if (diffMin < 1) return '방금 저장';
+        if (diffMin < 60) return `${diffMin}분 전`;
+        const h = Math.floor(diffMin / 60);
+        if (h < 24) return `${h}시간 전`;
+        return `${Math.floor(h / 24)}일 전`;
+    }
+
+    function renderDiagnosticResults(body, base, meta = {}) {
         let validCount = 0;
         let warningCount = 0;
+        let decryptCount = 0;
+        let networkCount = 0;
+        let scoreSum = 0;
 
         const itemsHtml = base.map((a) => {
             const accKey = getAccountStableKey(a);
-            refreshNativeVaultStatus(accKey, a);
-            const php = (a.phpsessid || '').trim();
-            const uniq = (a.uniqid || '').trim();
+            const rep = evaluateLocalSessionIntegrity(a);
             const hasAuth = !!(a.userId && (a.hasPassword || a.userPw));
-            const hasSess = !!a.hasSession || php.length >= 6;
-            const liveState = liveSessionStatusStore[accKey] || (a.userId ? liveSessionStatusStore[a.userId] : null);
+            scoreSum += Number(rep.score || 0);
 
-            let isLiveValid = hasSess;
-            let statusText = '저장 유효';
-            if (liveState === 'EXPIRED') {
-                isLiveValid = false;
-                statusText = '만료됨';
-            } else if (liveState === 'VALID') {
-                isLiveValid = true;
-                statusText = '통신 정상';
-            } else if (!hasSess) {
-                isLiveValid = false;
-                statusText = '쿠키 없음';
-            }
-
+            const st = String(rep.status || 'MISSING');
+            const isLiveValid = st === 'VALID';
+            const isNetErr = st === 'NETWORK_ERROR';
+            const isDecrypt = st === 'DECRYPT_ERROR';
             if (isLiveValid) validCount++;
+            else if (isNetErr) { networkCount++; warningCount++; }
+            else if (isDecrypt) { decryptCount++; warningCount++; }
             else warningCount++;
 
-            const phpPreview = a.maskedSession
-                ? `${a.maskedSession} (Vault)`
-                : (php ? `${php.substring(0, 6)}••••${php.slice(-2)}` : (hasSess ? 'Keystore 보관됨' : '미입력'));
-            const uniqPreview = hasSess ? '암호화 보관됨' : (uniq || '미입력');
+            const pillLabel = st === 'VALID'
+                ? (rep.serverVerified ? `실서버 정상${rep.latencyMs ? ` · ${rep.latencyMs}ms` : ''}` : '로컬 무결성 양호')
+                : st === 'EXPIRED' ? '세션 만료'
+                : st === 'DECRYPT_ERROR' ? '볼트 복호화 오류'
+                : st === 'MALFORMED' ? '토큰 형식 손상'
+                : isNetErr ? '실서버 연결 확인 불가'
+                : '쿠키 미등록';
+
+            const pillCls = isLiveValid ? 'is-valid' : isNetErr ? '' : 'is-invalid';
+            const php = (a.phpsessid || '').trim();
+            const phpPreview = isDecrypt
+                ? '복호화 불가'
+                : (rep.maskedSession || a.maskedSession)
+                    ? `${rep.maskedSession || a.maskedSession} (Vault)`
+                    : (php ? `${php.substring(0, 6)}••••${php.slice(-2)}` : (rep.hasSession ? 'Keystore 보관됨' : '미입력'));
+            const uniqPreview = isDecrypt
+                ? '손상됨'
+                : rep.hasUniqid ? '페어링 정상 (Vault)' : (rep.hasSession ? '미확인 · 일부 제한' : '미입력');
+
+            const actionHtml = isDecrypt
+                ? `<button type="button" class="btn btn-tonal btn-sm" data-diag-action="recover" data-acc-key="${escapeAttr(accKey)}">
+                       <span class="material-symbols-outlined" style="font-size:14px;">lock_reset</span><span>볼트 초기화</span>
+                   </button>`
+                : hasAuth
+                    ? `<button type="button" class="btn btn-tonal btn-sm" data-diag-action="login" data-acc-key="${escapeAttr(accKey)}">
+                           <span class="material-symbols-outlined" style="font-size:14px;">key</span><span>${isLiveValid ? '세션 갱신' : '자동 재발급'}</span>
+                       </button>`
+                    : `<button type="button" class="btn btn-tonal btn-sm" data-diag-action="edit" data-acc-key="${escapeAttr(accKey)}">
+                           <span class="material-symbols-outlined" style="font-size:14px;">edit</span><span>계정 보완</span>
+                       </button>`;
+
+            const checksLine = [
+                { lbl: '볼트', ok: rep.vaultIntact },
+                { lbl: '형식', ok: rep.tokenFormatValid },
+                { lbl: 'uniq_id', ok: rep.hasUniqid },
+                { lbl: rep.serverVerified ? '실서버' : '재로그인', ok: rep.serverVerified ? isLiveValid : rep.autoReloginReady }
+            ].map(c => `<span class="diag-chk ${c.ok ? 'is-ok' : 'is-bad'}">${c.ok ? '✓' : '!'} ${c.lbl}</span>`).join('');
 
             return `
-            <div class="diag-item ${isLiveValid ? '' : 'is-invalid'}">
+            <div class="diag-item ${isLiveValid || isNetErr ? '' : 'is-invalid'}" ${window.tecoSessionProgress?.attrs(accKey) || `data-sess-key="${escapeAttr(accKey)}"`}>
                 <div class="diag-item-top">
                     <div class="diag-item-title">
-                        <span class="material-symbols-outlined">${isLiveValid ? 'verified_user' : 'error'}</span>
+                        <span class="material-symbols-outlined">${isLiveValid ? 'verified_user' : isNetErr ? 'wifi_off' : 'error'}</span>
                         <strong>${escapeHtml(a.name || '계정')}</strong>
                         ${a.folder ? `<span class="diag-group-pill">${escapeHtml(a.folder)}</span>` : ''}
                     </div>
-                    <span class="diag-state-pill ${isLiveValid ? 'is-valid' : 'is-invalid'}">${escapeHtml(statusText)}</span>
+                    <span class="diag-state-pill ${pillCls}">${escapeHtml(pillLabel)}</span>
                 </div>
+                <div class="diag-checks-strip">${checksLine}<span class="diag-age-pill">${escapeHtml(formatSessionAgeShort(rep.updatedAtMs))}</span></div>
                 <div class="diag-kv-grid">
                     <div><span>PHPSESSID</span><code>${escapeHtml(phpPreview)}</code></div>
                     <div><span>uniq_id</span><code>${escapeHtml(uniqPreview)}</code></div>
                 </div>
+                <div class="diag-msg-line">${escapeHtml(rep.message || '')}</div>
                 <div class="diag-item-foot">
                     <div class="diag-auth-meta">
                         <span class="material-symbols-outlined" style="font-size:15px;">${hasAuth ? 'account_circle' : 'no_accounts'}</span>
-                        <span>${hasAuth ? `ID <strong>${escapeHtml(a.userId)}</strong>` : 'ID/PW 미등록'}</span>
+                        <span>${hasAuth ? `ID <strong>${escapeHtml(a.userId)}</strong> · 자동로그인 대비` : 'ID/PW 미등록'}</span>
                     </div>
-                    ${hasAuth ? `
-                    <button type="button" class="btn btn-tonal btn-sm" data-diag-action="login" data-acc-key="${escapeAttr(accKey)}">
-                        <span class="material-symbols-outlined" style="font-size:14px;">key</span><span>${isLiveValid ? '세션 갱신' : '자동 재발급'}</span>
-                    </button>` : `
-                    <button type="button" class="btn btn-tonal btn-sm" data-diag-action="edit" data-acc-key="${escapeAttr(accKey)}">
-                        <span class="material-symbols-outlined" style="font-size:14px;">edit</span><span>수정</span>
-                    </button>`}
+                    ${actionHtml}
                 </div>
             </div>`;
         }).join('');
 
-        const healthScore = Math.round((validCount / base.length) * 100);
+        const healthScore = base.length > 0 ? Math.round(scoreSum / base.length) : 0;
+        const heroBadge = warningCount === 0
+            ? (meta.serverProbed ? '실서버 전수 검증 통과' : '로컬 무결성 양호')
+            : decryptCount > 0 ? `볼트 오류 ${decryptCount}건`
+            : networkCount === warningCount ? `통신 확인 불가 ${networkCount}건`
+            : `점검 필요 ${warningCount}건`;
 
         const diagHtml = `
         <div class="diag-hero">
             <div class="diag-hero-main">
                 <div>
-                    <span class="diag-hero-kicker">SESSION INTEGRITY SCORE</span>
-                    <div class="diag-hero-score">${healthScore}%</div>
+                    <span class="diag-hero-kicker">SESSION INTEGRITY · ${meta.serverProbed ? 'VAULT + LIVE PROBE' : 'VAULT + TOKEN'}</span>
+                    <div class="diag-hero-score">${healthScore}점</div>
                 </div>
-                <span class="diag-state-pill ${warningCount === 0 ? 'is-valid' : 'is-invalid'}">${warningCount === 0 ? '전 계좌 정상' : `점검 필요 ${warningCount}건`}</span>
+                <span class="diag-state-pill ${warningCount === 0 ? 'is-valid' : (networkCount === warningCount ? '' : 'is-invalid')}">${escapeHtml(heroBadge)}</span>
             </div>
             <div class="diag-hero-sub"><span>정상 인증</span><b>${validCount}개</b></div>
-            <div class="diag-hero-sub"><span>점검 필요</span><b class="${warningCount > 0 ? 'is-warn' : ''}">${warningCount}개</b></div>
+            <div class="diag-hero-sub"><span>점검/오류</span><b class="${warningCount > 0 ? 'is-warn' : ''}">${warningCount}개</b></div>
         </div>
         <div class="diag-list">${itemsHtml}</div>
         <div class="diag-actions-bar">
             <button type="button" class="btn btn-tonal" onclick="autoRefreshAllAccountSessions()">
-                <span class="material-symbols-outlined">key</span><span>전체 세션 자동 갱신</span>
+                <span class="material-symbols-outlined">key_visualizer</span><span>전체 세션 일괄 갱신</span>
             </button>
             <button type="button" class="btn btn-tonal" onclick="renderSessionDiagnosticContent()">
-                <span class="material-symbols-outlined">sync</span><span>재스캔</span>
+                <span class="material-symbols-outlined">sync</span><span>정밀 재검사</span>
             </button>
             <button type="button" class="btn btn-filled" onclick="closeSessionDiagnosticModal()">닫기</button>
         </div>`;
         setHtmlIfChanged(body, diagHtml);
+        base.forEach(a => syncSessionMotionDom(getAccountStableKey(a)));
 
         if (!body.dataset.delegatedBound) {
             body.dataset.delegatedBound = '1';
@@ -4593,6 +5118,9 @@
                 const key = btn.dataset.accKey;
                 if (btn.dataset.diagAction === 'login') {
                     triggerSingleAccountAutoLogin(key);
+                } else if (btn.dataset.diagAction === 'recover') {
+                    recoverAccountVaultSecret(key);
+                    window.refreshDiagnosticResultsIfOpen?.();
                 } else if (btn.dataset.diagAction === 'edit') {
                     closeSessionDiagnosticModal();
                     const reg = findRegisteredAccount(key);
@@ -4609,22 +5137,7 @@
         if (!found || !found.acc) return;
         const acc = found.acc;
         const accId = acc.id || getAccountStableKey(acc);
-        if (!acc.userId || !(acc.hasPassword || acc.userPw)) {
-            window.openDetailNotice?.('로그인 정보 부족', '로그인 아이디와 비밀번호가 등록되어 있지 않습니다.');
-            return;
-        }
-
-        showToast('세션 자동 갱신 시도', 'key', `'${acc.name}' (${acc.userId}) 로그인 시도 중...`, 'info');
-        appendLog(`[AUTH] '${acc.name}' (${acc.userId}) 로그인 및 세션 갱신 시도...`, 'system');
-
-        if (window.AndroidBridge && window.AndroidBridge.loginNative) {
-            window.AndroidBridge.loginNative(accId, acc.userId, acc.userPw || '');
-        } else {
-            setTimeout(() => {
-                onAutoLoginResult(accId, true, 'php••••01', 'uni••••99', '');
-                window.refreshDiagnosticResultsIfOpen?.();
-            }, 300);
-        }
+        dispatchSingleAccountLogin(acc, accId);
     }
 
     function autoRefreshAllAccountSessions() {
@@ -5050,11 +5563,20 @@
         if (window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
             resvAccs.forEach((acc, i) => {
                 const key = getAccountStableKey(acc) || String(i);
+                startSessionMotion(key, 'sync', 26, true);
                 armFetchTimer(key);
                 window.AndroidBridge.fetchReservationsNative(key, acc.phpsessid || '', acc.uniqid || '');
             });
             showToast('실서버 예약 조회 시작', 'sync', `총 ${resvAccs.length}개 계정 실시간 동기화 중...`, 'info');
         } else {
+            resvAccs.forEach((acc, i) => {
+                const key = getAccountStableKey(acc) || String(i);
+                queueSessionMotion(key, 'sync', 14);
+                setTimeout(() => {
+                    startSessionMotion(key, 'sync', 34, true);
+                    setTimeout(() => completeSessionMotion(key, !acc.vaultDecryptError && acc.sessionStatus !== 'EXPIRED'), 260);
+                }, i * 140);
+            });
             window.renderAllReservationsView?.();
             showToast('미리보기 모드', 'info', '안드로이드 앱에서 실서버 조회가 실행됩니다.', 'info');
         }
@@ -5064,12 +5586,15 @@
         const resvAccs = getResvAccounts();
         const acc = resvAccs[idx];
         if (!acc) return;
+        const key = getAccountStableKey(acc) || String(idx);
         if (window.AndroidBridge && window.AndroidBridge.fetchReservationsNative) {
-            const key = getAccountStableKey(acc) || String(idx);
+            startSessionMotion(key, 'sync', 24, true);
             armFetchTimer(key);
             window.AndroidBridge.fetchReservationsNative(key, acc.phpsessid || '', acc.uniqid || '');
             showToast('예약 내역 조회 중', 'sync', `'${acc.name}' 서버 확인 중...`, 'info');
         } else {
+            startSessionMotion(key, 'sync', 30, true);
+            setTimeout(() => completeSessionMotion(key, !acc.vaultDecryptError && acc.sessionStatus !== 'EXPIRED'), 320);
             window.renderAllReservationsView?.();
             showToast('미리보기 모드', 'info', `'${acc.name}' 안드로이드 앱 환경에서 실서버 조회됨`, 'info');
         }
@@ -5341,9 +5866,11 @@
         const accKey = getAccountStableKey(acc);
 
         if (success && reservations !== null && !isSessionExpired && !schemaMismatch) {
+            acc.sessionStatus = 'VALID';
             liveSessionStatusStore[accKey] = 'VALID';
             if (acc.userId) liveSessionStatusStore[acc.userId] = 'VALID';
             safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+            completeSessionMotion(accKey, true);
 
             realtimeReservationsStore[accKey] = reservations;
             if (acc.userId) realtimeReservationsStore['uid_' + String(acc.userId).trim().toLowerCase()] = reservations;
@@ -5358,17 +5885,21 @@
             safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
             if (idx >= 0) allReservationsCache[idx] = reservations;
         } else if (schemaMismatch) {
+            completeSessionMotion(accKey, false);
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: false, schemaMismatch: true };
             appendLog(`[HTML] '${acc.name}' 서버 응답 HTML 구조가 변경되었거나 비정상 응답입니다 (기존 캐시·세션 유지).`, 'error');
             showToast('서버 응답 구조 변경 감지', 'warning', '기존 캐시 데이터를 유지했습니다. 서버 페이지 점검을 확인해 주세요.', 'warn');
         } else if (isSessionExpired) {
+            acc.sessionStatus = 'EXPIRED';
             liveSessionStatusStore[accKey] = 'EXPIRED';
             if (acc.userId) liveSessionStatusStore[acc.userId] = 'EXPIRED';
             safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+            completeSessionMotion(accKey, false);
 
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: true };
             appendLog(`[AUTH] '${acc.name}' 계정 세션 확인 실패 (쿠키 만료 검출)`, 'error');
         } else {
+            completeSessionMotion(accKey, false);
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: false };
             appendLog(`[NET] '${acc.name}' 예약 조회 통신 오류 (기존 인증 상태 유지)`, 'system');
         }
@@ -5379,6 +5910,7 @@
             window.renderDashboard?.();
             window.refreshHub?.(false);
             window.saRefreshIfOpen?.();
+            window.refreshDiagnosticResultsIfOpen?.();
         });
     }
 

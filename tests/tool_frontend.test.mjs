@@ -3458,7 +3458,9 @@ test('v1.12 Boot / Splash UI uses centered Command emblem across WebView and And
     assert.ok(splashSection.includes('M25.8,44.4 L25.8,19.6'));
     assert.ok(splashSection.includes('id="splashBar"'));
     assert.ok(splashSection.includes('id="splashText"'));
-    assert.ok(splashSection.includes('id="splashVerPill">v1.12<'));
+    const gradleTxt = fs.readFileSync(path.join(REPO_ROOT, 'app', 'build.gradle.kts'), 'utf8');
+    const curVerName = (gradleTxt.match(/\?:\s*"([0-9]+\.[0-9]+)"/) || [])[1] || '1.12';
+    assert.ok(splashSection.includes(`id="splashVerPill">v${curVerName}<`));
     assert.ok(splashSection.includes('TECO'));
 
     // 3. Boot lifecycle updates staged status and dismisses splash cleanly under normal and motion-lite modes
@@ -3493,4 +3495,150 @@ test('v1.12 Boot / Splash UI uses centered Command emblem across WebView and And
         assert.ok(themeXml.includes('android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_command'));
         assert.ok(themeXml.includes('android:windowSplashScreenBackground'));
     }
+});
+
+test('v1.13 Whole-app audit fixes, 4-dimension session integrity inspection, and per-session background gauge motion hold cleanly', async () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+
+    // 1. Ambient per-session background gauge CSS rules and diagnostic badges exist in bundled tool.html
+    assert.ok(html.includes('data-sess-key'));
+    assert.ok(html.includes('var(--sess-prog, 0)'));
+    assert.ok(html.includes('sessGaugeBreath'));
+    assert.ok(html.includes('verifySessionIntegrityNative'));
+
+    // 2. Same-name account isolation in onAutoLoginResult & saveAccountProfile (홍길동 uid1 vs uid2 never cross-contaminate)
+    const accA = { id: 'acc_same_1', name: '홍길동', userId: 'hong_alpha', hasPassword: true, hasSession: false, maskedSession: '', sessionStatus: 'UNKNOWN' };
+    const accB = { id: 'acc_same_2', name: '홍길동', userId: 'hong_beta', hasPassword: true, hasSession: false, maskedSession: '', sessionStatus: 'EXPIRED' };
+    const taskB = { id: 'task_b', accountId: '', name: '홍길동', userId: 'hong_beta', court: '2코트', date: relDate(5), time1: '07 ~ 08', time2: '선택안함', hasSession: false };
+    const verifiedCalls = [];
+    const corruptAccounts = new Set();
+    const { ctx, elementsById, storageMap } = loadToolHtmlContext({
+        aurora_registered_accounts: JSON.stringify([accA, accB]),
+        aurora_accounts: JSON.stringify([taskB]),
+    }, {
+        verifySessionIntegrityNative: (reqId, payloadJson, probeServer) => {
+            verifiedCalls.push({ reqId, items: JSON.parse(payloadJson), probeServer });
+        },
+        getAccountCredentialStatusNative: (id) => JSON.stringify({
+            hasPassword: !corruptAccounts.has(id),
+            hasSession: id === 'acc_same_1',
+            hasUniqid: id === 'acc_same_1',
+            updatedAtMs: Date.now() - 60000,
+            maskedSession: id === 'acc_same_1' ? 'php••••11' : '',
+            decryptError: corruptAccounts.has(id),
+            errorMessage: corruptAccounts.has(id) ? 'Android Keystore 복호화 오류' : '',
+        }),
+    });
+
+    ctx.onAutoLoginResult('acc_same_1', true, 'php••••11', 'uni••••11', '');
+    const afterLoginRegs = JSON.parse(storageMap.get('aurora_registered_accounts'));
+    const afterLoginTasks = JSON.parse(storageMap.get('aurora_accounts'));
+    assert.equal(afterLoginRegs[0].hasSession, true);
+    assert.equal(afterLoginRegs[1].hasSession, false, 'Same-name distinct userId account must NOT be contaminated');
+    assert.equal(afterLoginRegs[1].sessionStatus, 'EXPIRED');
+    assert.equal(afterLoginTasks[0].hasSession, false, 'Task linked to hong_beta must NOT receive hong_alpha session');
+
+    // 3. Per-session background gauge motion tracker updates queued -> active -> stage advance -> done -> fading
+    const motionAttr = ctx.window.tecoSessionProgress.attrs('acc_same_1');
+    assert.ok(motionAttr.includes('data-sess-key="acc_same_1"'));
+    ctx.window.tecoSessionProgress.queue('acc_same_1', 'refresh', 12);
+    assert.equal(ctx.window.tecoSessionProgress.get('acc_same_1').phase, 'queued');
+    ctx.window.onSessionRefreshStage('acc_same_1', 'CONNECTING', 32);
+    assert.equal(ctx.window.tecoSessionProgress.get('acc_same_1').phase, 'active');
+    assert.equal(ctx.window.tecoSessionProgress.get('acc_same_1').pct, 32);
+    // Regression guard: lower pct cannot roll back higher active progress
+    ctx.window.onSessionRefreshStage('acc_same_1', 'LATE', 15);
+    assert.equal(ctx.window.tecoSessionProgress.get('acc_same_1').pct, 32);
+    ctx.window.tecoSessionProgress.complete('acc_same_1', true);
+    assert.equal(ctx.window.tecoSessionProgress.get('acc_same_1').phase, 'done');
+    assert.equal(ctx.window.tecoSessionProgress.get('acc_same_1').pct, 100);
+
+    // 4. Native session integrity diagnostic streaming handles VALID, EXPIRED, DECRYPT_ERROR, and NETWORK_ERROR accurately
+    ctx.openSessionDiagnosticModal();
+    assert.equal(verifiedCalls.length, 1);
+    const { reqId } = verifiedCalls[0];
+    ctx.onSessionIntegrityItem(reqId, JSON.stringify({
+        accountId: 'acc_same_1',
+        status: 'VALID',
+        vaultIntact: true,
+        decryptError: false,
+        tokenFormatValid: true,
+        hasSession: true,
+        hasUniqid: true,
+        hasPassword: true,
+        autoReloginReady: true,
+        serverVerified: true,
+        staleByAge: false,
+        updatedAtMs: Date.now(),
+        latencyMs: 38,
+        maskedSession: 'php••••11',
+        score: 100,
+        message: '실서버 세션 인증 정상 (38ms)'
+    }));
+    corruptAccounts.add('acc_same_2');
+    ctx.onSessionIntegrityItem(reqId, JSON.stringify({
+        accountId: 'acc_same_2',
+        status: 'DECRYPT_ERROR',
+        vaultIntact: false,
+        decryptError: true,
+        tokenFormatValid: false,
+        hasSession: false,
+        hasUniqid: false,
+        hasPassword: false,
+        autoReloginReady: false,
+        serverVerified: false,
+        staleByAge: false,
+        updatedAtMs: 0,
+        latencyMs: 0,
+        maskedSession: '',
+        score: 0,
+        message: 'Android Keystore 복호화 오류 — 보안 볼트 복구 필요'
+    }));
+    ctx.onSessionIntegrityComplete(reqId, JSON.stringify({ requestId: reqId, total: 2 }));
+
+    const diagBody = elementsById.get('sessionDiagnosticBody');
+    assert.ok(diagBody.innerHTML.includes('실서버 정상 · 38ms'));
+    assert.ok(diagBody.innerHTML.includes('볼트 복호화 오류'));
+    assert.ok(diagBody.innerHTML.includes('data-diag-action="recover"'));
+    const afterDiagRegs = JSON.parse(storageMap.get('aurora_registered_accounts'));
+    assert.equal(afterDiagRegs[1].vaultDecryptError, true);
+
+    // 5. NETWORK_ERROR is preserved honestly as offline check warning without overwriting to VALID
+    ctx.openSessionDiagnosticModal();
+    const { reqId: reqId2 } = verifiedCalls[1];
+    ctx.onSessionIntegrityItem(reqId2, JSON.stringify({
+        accountId: 'acc_same_1',
+        status: 'NETWORK_ERROR',
+        vaultIntact: true,
+        decryptError: false,
+        tokenFormatValid: true,
+        hasSession: true,
+        hasUniqid: true,
+        hasPassword: true,
+        autoReloginReady: true,
+        serverVerified: false,
+        staleByAge: false,
+        updatedAtMs: Date.now(),
+        latencyMs: 1200,
+        maskedSession: 'php••••11',
+        score: 55,
+        message: '실서버 통신 확인 불가 · 기존 볼트 세션 보존'
+    }));
+    ctx.onSessionIntegrityItem(reqId2, JSON.stringify({
+        accountId: 'acc_same_2',
+        status: 'DECRYPT_ERROR',
+        vaultIntact: false,
+        decryptError: true,
+        score: 0,
+        message: 'Android Keystore 복호화 오류'
+    }));
+    ctx.onSessionIntegrityComplete(reqId2, JSON.stringify({ requestId: reqId2, total: 2 }));
+    assert.ok(elementsById.get('sessionDiagnosticBody').innerHTML.includes('실서버 연결 확인 불가'));
+
+    // 6. Execution session search filter matches userId cleanly even when account has display name
+    elementsById.get('tx-s-query').value = 'hong_alpha';
+    ctx.window.txRenderSessions();
+    const txSessList = elementsById.get('tx-session-list').innerHTML;
+    assert.ok(txSessList.includes('acc_same_1'));
+    assert.ok(!txSessList.includes('acc_same_2'));
 });

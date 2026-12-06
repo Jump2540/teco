@@ -933,4 +933,96 @@ class DbgtaHttpClientAndBatchRunnerTest {
             assertEquals("$base/m/sub01_07_01.html?keep=1&ptype=list&code=schedule&year=2026&month=12&day_c=21&", ref)
         }
     }
+
+    @Test
+    fun `inspectAccountSessionIntegrity distinguishes VALID with cookie rotation, EXPIRED, MALFORMED, DECRYPT_ERROR, and NETWORK_ERROR and login reports stages`() {
+        val client = DbgtaHttpClient(allowLoopbackHttp = true)
+        val vault = CredentialVault(MemStore(), TestCipher())
+
+        // 1. Malformed cookie with header injection delimiter is rejected without network call
+        val badEp = ServerEndpointConfig("http://127.0.0.1:9", "http://127.0.0.1:9/save", "http://127.0.0.1:9/sched", false)
+        val malformed = client.inspectAccountSessionIntegrity(
+            badEp, vault, "acc_mal", fallbackPhp = "abc; evil=1", fallbackUniq = "u1", probeServer = true
+        )
+        assertEquals("MALFORMED", malformed.status)
+        assertFalse(malformed.tokenFormatValid)
+
+        // 2. Network unreachable preserves vault intact and does not mark session EXPIRED
+        vault.saveCredentials("acc_net", "pw1", "php_net_123456", "uniq_net", userId = "net_u")
+        val offlineRep = client.inspectAccountSessionIntegrity(badEp, vault, "acc_net", probeServer = true)
+        assertEquals("NETWORK_ERROR", offlineRep.status)
+        assertFalse(offlineRep.serverVerified)
+        assertTrue(vault.getCredentials("acc_net") != null)
+
+        // 3. Corrupt Keystore entry reports DECRYPT_ERROR with score 0
+        val store = MemStore().apply { putString("cred_acc_broken", "v1:invalid_gcm_payload") }
+        val corruptVault = CredentialVault(store, TestCipher())
+        val corruptRep = client.inspectAccountSessionIntegrity(badEp, corruptVault, "acc_broken", probeServer = true)
+        assertEquals("DECRYPT_ERROR", corruptRep.status)
+        assertTrue(corruptRep.decryptError)
+        assertEquals(0, corruptRep.score)
+
+        // 4. Live loopback server probes VALID (with cookie rotation), EXPIRED, and login stages
+        LocalTestHttpServer().use { server ->
+            server.route("/m/login.php") {
+                LocalTestHttpServer.TestResponse(
+                    200,
+                    headers = mapOf("Set-Cookie" to listOf("PHPSESSID=init_sess_11; path=/")),
+                    body = "<html>login</html>".toByteArray(StandardCharsets.UTF_8)
+                )
+            }
+            server.route("/m/login_check.php") {
+                LocalTestHttpServer.TestResponse(
+                    302,
+                    headers = mapOf(
+                        "Set-Cookie" to listOf("PHPSESSID=logged_php_2222; path=/", "uniq_id=u_logged_99; path=/"),
+                        "Location" to listOf("/m/index.html")
+                    ),
+                    body = ByteArray(0)
+                )
+            }
+            server.route("/m/index.html") { req ->
+                val cookie = req.headers["cookie"] ?: ""
+                if (cookie.contains("valid_php_1111") || cookie.contains("logged_php_2222")) {
+                    LocalTestHttpServer.TestResponse(
+                        200,
+                        headers = mapOf("Set-Cookie" to listOf("PHPSESSID=rotated_php_3333; path=/", "uniq_id=uniq_ok_33; path=/")),
+                        body = "<html><a href='logout.php'>로그아웃</a></html>".toByteArray(StandardCharsets.UTF_8)
+                    )
+                } else {
+                    LocalTestHttpServer.TestResponse(200, body = "<html><a href='login.php'>로그인</a></html>".toByteArray(StandardCharsets.UTF_8))
+                }
+            }
+            server.route("/m/sub01_07_02.html") { req ->
+                val cookie = req.headers["cookie"] ?: ""
+                if (cookie.contains("expired_php_9999")) {
+                    LocalTestHttpServer.TestResponse(302, headers = mapOf("Location" to listOf("/m/login.php")), body = ByteArray(0))
+                } else {
+                    LocalTestHttpServer.TestResponse(200, body = "<html>예약 내역이 없습니다.</html>".toByteArray(StandardCharsets.UTF_8))
+                }
+            }
+            server.start()
+            val base = "http://127.0.0.1:${server.port}"
+            val ep = ServerEndpointConfig(base, "$base/m/sub01_07_01_save.php", "$base/m/sub01_07_01.html", false)
+
+            vault.saveCredentials("acc_ok", "pw_ok", "valid_php_1111", "uniq_ok_1", userId = "ok_u")
+            val validRep = client.inspectAccountSessionIntegrity(ep, vault, "acc_ok", probeServer = true)
+            assertEquals("VALID", validRep.status)
+            assertTrue(validRep.serverVerified)
+            assertTrue(validRep.cookieRotated)
+            assertEquals("rotated_php_3333", vault.getCredentials("acc_ok")!!.phpsessid)
+
+            vault.saveCredentials("acc_exp", "pw_exp", "expired_php_9999", "uniq_e", userId = "exp_u")
+            val expRep = client.inspectAccountSessionIntegrity(ep, vault, "acc_exp", probeServer = true)
+            assertEquals("EXPIRED", expRep.status)
+            assertTrue(expRep.serverVerified)
+
+            val seenStages = mutableListOf<Pair<String, Int>>()
+            val loginRes = client.login(ep, "ok_u", "pw_ok") { stage, pct ->
+                seenStages.add(stage to pct)
+            }
+            assertTrue(loginRes.success)
+            assertEquals(listOf("CONNECTING" to 25, "AUTHENTICATING" to 60, "VERIFYING" to 85), seenStages)
+        }
+    }
 }
