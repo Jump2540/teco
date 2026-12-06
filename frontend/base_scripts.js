@@ -275,9 +275,11 @@
         }
     }
 
-    /* === Per-Session Natural Background Gauge Motion Tracker === */
+    /* === Per-Session Natural Background Gauge Motion Tracker (60fps rAF Easing) === */
     const _sessionMotionState = Object.create(null);
     const _sessionIntegrityStore = Object.create(null);
+    let _sessionMotionRafId = 0;
+    let _sessionMotionLastTs = 0;
 
     function normalizeMotionKey(rawKey) {
         return String(rawKey || '').trim();
@@ -314,8 +316,9 @@
 
     function applySessionMotionToElement(el, entry) {
         if (!el) return;
-        const pct = entry ? Math.max(0, Math.min(100, Number(entry.pct || 0))) : 0;
-        const scaleStr = (pct / 100).toFixed(3);
+        const pctVal = entry ? (entry.visualPct !== undefined ? entry.visualPct : entry.pct) : 0;
+        const pct = entry ? Math.max(0, Math.min(100, Number(pctVal || 0))) : 0;
+        const scaleStr = (pct / 100).toFixed(4);
         if (el.dataset) {
             if (entry && entry.phase) el.dataset.sessState = entry.phase;
             else delete el.dataset.sessState;
@@ -349,74 +352,13 @@
         if (entry.fadeTid) { clearTimeout(entry.fadeTid); entry.fadeTid = null; }
     }
 
-    function setSessionMotionEntry(accKey, next) {
-        const primary = normalizeMotionKey(accKey);
-        if (!primary) return null;
-        const prev = getSessionMotionEntry(primary);
-        if (prev) clearMotionTimers(prev);
-        const entry = {
-            key: primary,
-            phase: next.phase || 'active',
-            pct: Math.max(0, Math.min(100, Number(next.pct ?? 0))),
-            mode: next.mode || (prev?.mode || 'refresh'),
-            creepTid: null,
-            holdTid: null,
-            fadeTid: null
-        };
-        collectMatchingMotionKeys(primary).forEach(k => { _sessionMotionState[k] = entry; });
-        syncSessionMotionDom(primary);
-        return entry;
-    }
-
-    function queueSessionMotion(accKey, mode = 'refresh', pct = 12) {
-        return setSessionMotionEntry(accKey, { phase: 'queued', pct, mode });
-    }
-
-    function startSessionMotion(accKey, mode = 'refresh', pct = 24, autoCreep = true) {
-        const entry = setSessionMotionEntry(accKey, { phase: 'active', pct, mode });
-        if (!entry) return null;
-        if (autoCreep) {
-            entry.creepTid = setInterval(() => {
-                if (entry.phase !== 'active') {
-                    clearMotionTimers(entry);
-                    return;
-                }
-                if (entry.pct < 82) {
-                    const step = entry.pct < 50 ? 9 : 4;
-                    entry.pct = Math.min(82, entry.pct + step);
-                    syncSessionMotionDom(entry.key);
-                } else {
-                    clearInterval(entry.creepTid);
-                    entry.creepTid = null;
-                }
-            }, 140);
-        }
-        return entry;
-    }
-
-    function advanceSessionMotion(accKey, pct, mode) {
-        const existing = getSessionMotionEntry(accKey);
-        const targetPct = Math.max(existing?.pct || 0, Math.min(94, Number(pct || 0)));
-        if (!existing || existing.phase === 'done' || existing.phase === 'error' || existing.phase === 'fading') {
-            return startSessionMotion(accKey, mode || 'refresh', targetPct, true);
-        }
-        existing.phase = 'active';
-        existing.pct = targetPct;
-        syncSessionMotionDom(accKey);
-        return existing;
-    }
-
-    function completeSessionMotion(accKey, ok = true) {
-        const primary = normalizeMotionKey(accKey);
-        if (!primary) return;
-        const entry = setSessionMotionEntry(primary, {
-            phase: ok ? 'done' : 'error',
-            pct: 100
-        });
-        if (!entry) return;
-        const keys = collectMatchingMotionKeys(primary);
-        const holdMs = window.isTecoMotionActive?.() ? 520 : 180;
-        const fadeMs = window.isTecoMotionActive?.() ? 420 : 0;
+    function scheduleSessionEntryFade(entry) {
+        if (!entry || entry.fadeScheduled) return;
+        entry.fadeScheduled = true;
+        const primary = entry.key;
+        const keys = entry.keys || collectMatchingMotionKeys(primary);
+        const holdMs = window.isTecoMotionActive?.() ? 280 : 140;
+        const fadeMs = window.isTecoMotionActive?.() ? 720 : 0;
         entry.holdTid = setTimeout(() => {
             entry.holdTid = null;
             if (fadeMs > 0) {
@@ -434,6 +376,158 @@
         }, holdMs);
     }
 
+    function stepSessionMotionFrame(nowTs) {
+        _sessionMotionRafId = 0;
+        const dt = _sessionMotionLastTs ? Math.min(0.05, Math.max(0.004, (nowTs - _sessionMotionLastTs) / 1000)) : 0.016;
+        _sessionMotionLastTs = nowTs;
+
+        const seen = new Set();
+        let needsNextFrame = false;
+        const motionOn = !!window.isTecoMotionActive?.();
+
+        for (const k of Object.keys(_sessionMotionState)) {
+            const entry = _sessionMotionState[k];
+            if (!entry || seen.has(entry)) continue;
+            seen.add(entry);
+
+            if (!motionOn) {
+                entry.visualPct = entry.pct;
+                syncSessionMotionDom(entry.key);
+                if (entry.phase === 'done' || entry.phase === 'error') {
+                    scheduleSessionEntryFade(entry);
+                }
+                continue;
+            }
+
+            if (entry.phase === 'active' && entry.autoCreep && entry.pct < 88) {
+                // Smooth asymptotic advance while waiting on HTTP without sudden wall stops
+                entry.pct = Math.min(88, entry.pct + (88 - entry.pct) * (1 - Math.exp(-dt * 1.45)));
+            }
+
+            const speed = (entry.phase === 'done' || entry.phase === 'error') ? 10.5
+                : entry.phase === 'queued' ? 7.5 : 8.2;
+            const diff = entry.pct - entry.visualPct;
+            if (Math.abs(diff) > 0.12) {
+                entry.visualPct += diff * (1 - Math.exp(-dt * speed));
+                syncSessionMotionDom(entry.key);
+                needsNextFrame = true;
+            } else if (entry.visualPct !== entry.pct) {
+                entry.visualPct = entry.pct;
+                syncSessionMotionDom(entry.key);
+            }
+
+            if (entry.phase === 'active' && entry.autoCreep && entry.pct < 87.8) {
+                needsNextFrame = true;
+            }
+
+            if ((entry.phase === 'done' || entry.phase === 'error') && entry.visualPct >= 99.4 && !entry.fadeScheduled) {
+                entry.visualPct = 100;
+                syncSessionMotionDom(entry.key);
+                scheduleSessionEntryFade(entry);
+            }
+        }
+
+        if (needsNextFrame && typeof requestAnimationFrame === 'function') {
+            _sessionMotionRafId = requestAnimationFrame(stepSessionMotionFrame);
+        } else {
+            _sessionMotionLastTs = 0;
+        }
+    }
+
+    function ensureSessionMotionLoop() {
+        if (typeof requestAnimationFrame === 'function' && window.isTecoMotionActive?.()) {
+            if (!_sessionMotionRafId) {
+                _sessionMotionLastTs = 0;
+                _sessionMotionRafId = requestAnimationFrame(stepSessionMotionFrame);
+            }
+        }
+    }
+
+    function setSessionMotionEntry(accKey, next) {
+        const primary = normalizeMotionKey(accKey);
+        if (!primary) return null;
+        const prev = getSessionMotionEntry(primary);
+        if (prev) clearMotionTimers(prev);
+        const motionOn = !!window.isTecoMotionActive?.() && typeof requestAnimationFrame === 'function';
+        const targetPct = Math.max(0, Math.min(100, Number(next.pct ?? 0)));
+        const startVisual = (next.preserveVisual !== false && prev && prev.phase !== 'fading')
+            ? Number(prev.visualPct ?? prev.pct ?? 0)
+            : (motionOn ? 0 : targetPct);
+        const keys = collectMatchingMotionKeys(primary);
+        const entry = {
+            key: primary,
+            keys,
+            phase: next.phase || 'active',
+            pct: targetPct,
+            visualPct: motionOn ? startVisual : targetPct,
+            autoCreep: !!next.autoCreep,
+            fadeScheduled: false,
+            mode: next.mode || (prev?.mode || 'refresh'),
+            creepTid: null,
+            holdTid: null,
+            fadeTid: null
+        };
+        keys.forEach(k => { _sessionMotionState[k] = entry; });
+        syncSessionMotionDom(primary);
+        ensureSessionMotionLoop();
+        return entry;
+    }
+
+    function queueSessionMotion(accKey, mode = 'refresh', pct = 12) {
+        return setSessionMotionEntry(accKey, { phase: 'queued', pct, mode, autoCreep: false, preserveVisual: true });
+    }
+
+    function startSessionMotion(accKey, mode = 'refresh', pct = 24, autoCreep = true) {
+        const prev = getSessionMotionEntry(accKey);
+        if (prev && prev.mode === 'refresh' && mode === 'sync' && (prev.phase === 'done' || prev.phase === 'fading')) {
+            // Preserve seamless completion wash instead of rewinding backwards during post-auth sync
+            return prev;
+        }
+        return setSessionMotionEntry(accKey, {
+            phase: 'active',
+            pct,
+            mode,
+            autoCreep: !!autoCreep,
+            preserveVisual: true
+        });
+    }
+
+    function advanceSessionMotion(accKey, pct, mode) {
+        const existing = getSessionMotionEntry(accKey);
+        const targetPct = Math.max(existing?.pct || 0, Math.min(94, Number(pct || 0)));
+        if (!existing || existing.phase === 'done' || existing.phase === 'error' || existing.phase === 'fading') {
+            return startSessionMotion(accKey, mode || 'refresh', targetPct, true);
+        }
+        existing.phase = 'active';
+        existing.pct = targetPct;
+        if (!window.isTecoMotionActive?.() || typeof requestAnimationFrame !== 'function') {
+            existing.visualPct = targetPct;
+            syncSessionMotionDom(accKey);
+        } else {
+            ensureSessionMotionLoop();
+        }
+        return existing;
+    }
+
+    function completeSessionMotion(accKey, ok = true) {
+        const primary = normalizeMotionKey(accKey);
+        if (!primary) return;
+        const entry = setSessionMotionEntry(primary, {
+            phase: ok ? 'done' : 'error',
+            pct: 100,
+            autoCreep: false,
+            preserveVisual: true
+        });
+        if (!entry) return;
+        if (!window.isTecoMotionActive?.() || typeof requestAnimationFrame !== 'function' || entry.visualPct >= 99.4) {
+            entry.visualPct = 100;
+            syncSessionMotionDom(primary);
+            scheduleSessionEntryFade(entry);
+        } else {
+            ensureSessionMotionLoop();
+        }
+    }
+
     function onSessionRefreshStage(accId, stage, pct) {
         const p = Number(pct || 0);
         if (p > 0) advanceSessionMotion(accId, p, 'refresh');
@@ -444,7 +538,8 @@
             const clean = escapeAttr(normalizeMotionKey(accKey));
             const st = getSessionMotionEntry(accKey);
             if (!st || !st.phase) return `data-sess-key="${clean}"`;
-            const scale = (Math.max(0, Math.min(100, Number(st.pct || 0))) / 100).toFixed(3);
+            const v = st.visualPct !== undefined ? st.visualPct : st.pct;
+            const scale = (Math.max(0, Math.min(100, Number(v || 0))) / 100).toFixed(4);
             return `data-sess-key="${clean}" data-sess-state="${escapeAttr(st.phase)}" style="--sess-prog:${scale}"`;
         },
         queue: queueSessionMotion,
@@ -2745,7 +2840,7 @@
             setTimeout(() => {
                 const tr = window._batchRefreshTracker;
                 if (!tr || !tr.pending.has(loginTargetId)) return;
-                startSessionMotion(loginTargetId, 'refresh', 26, true);
+                startSessionMotion(loginTargetId, 'refresh', 24, true);
                 tr.itemTimers[loginTargetId] = setTimeout(() => {
                     const cur = window._batchRefreshTracker;
                     if (cur && cur.pending.has(loginTargetId)) {
@@ -2755,13 +2850,13 @@
                 if (window.AndroidBridge && window.AndroidBridge.loginNative) {
                     window.AndroidBridge.loginNative(loginTargetId, acc.userId, acc.userPw || '');
                 } else {
-                    setTimeout(() => advanceSessionMotion(loginTargetId, 62, 'refresh'), 140);
-                    setTimeout(() => advanceSessionMotion(loginTargetId, 88, 'refresh'), 300);
+                    setTimeout(() => advanceSessionMotion(loginTargetId, 60, 'refresh'), 160);
+                    setTimeout(() => advanceSessionMotion(loginTargetId, 86, 'refresh'), 340);
                     setTimeout(() => {
                         onAutoLoginResult(loginTargetId, true, 'php••••01', 'uni••••99', '');
-                    }, 460);
+                    }, 540);
                 }
-            }, seq * 280);
+            }, seq * 220);
         });
     }
 
@@ -4331,7 +4426,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.13',
+            version: 'v1.14',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -4344,7 +4439,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.13',
+            version: 'v1.14',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -4357,7 +4452,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.13',
+            version: 'v1.14',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',

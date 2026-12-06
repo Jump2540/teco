@@ -2947,94 +2947,127 @@ html.motion-lite #splash * {
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: -45%;
+  width: 145%;
   z-index: 0;
   pointer-events: none;
-  transform-origin: left center;
-  transform: scaleX(var(--sess-prog, 0));
+  transform: translate3d(calc(-69% + var(--sess-prog, 0) * 69%), 0, 0);
   opacity: 0;
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--md-primary) 4%, transparent) 0%,
-    color-mix(in srgb, var(--md-primary) 13%, transparent) 80%,
-    color-mix(in srgb, var(--md-primary) 24%, transparent) 100%
+    color-mix(in srgb, var(--md-primary) 8.5%, transparent) 38%,
+    color-mix(in srgb, var(--md-primary) 12.5%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 14%, transparent) 76%,
+    color-mix(in srgb, var(--md-primary) 6%, transparent) 88%,
+    transparent 99%
   );
   transition:
-    transform 360ms cubic-bezier(.22, 1, .36, 1),
-    opacity 320ms cubic-bezier(.22, 1, .36, 1),
-    background 240ms ease;
+    opacity 720ms cubic-bezier(.16, 1, .3, 1),
+    background 420ms ease;
   will-change: transform, opacity;
+}
+:root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-primary) 2.5%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 6%, transparent) 38%,
+    color-mix(in srgb, var(--md-primary) 9%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 10.5%, transparent) 76%,
+    color-mix(in srgb, var(--md-primary) 4.5%, transparent) 88%,
+    transparent 99%
+  );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -45%;
   bottom: 0;
-  height: 2px;
+  width: 145%;
+  height: 1.5px;
   z-index: 2;
   pointer-events: none;
-  transform-origin: left center;
-  transform: scaleX(var(--sess-prog, 0));
+  transform: translate3d(calc(-69% + var(--sess-prog, 0) * 69%), 0, 0);
   opacity: 0;
-  background: color-mix(in srgb, var(--md-primary) 82%, transparent);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--md-primary) 22%, transparent) 44%,
+    color-mix(in srgb, var(--md-primary) 46%, transparent) 74%,
+    transparent 96%
+  );
   transition:
-    transform 360ms cubic-bezier(.22, 1, .36, 1),
-    opacity 320ms cubic-bezier(.22, 1, .36, 1),
-    background 240ms ease;
+    opacity 720ms cubic-bezier(.16, 1, .3, 1),
+    background 420ms ease;
   will-change: transform, opacity;
 }
 @keyframes sessGaugeBreath {
-  0%, 100% { filter: brightness(0.95); }
-  50% { filter: brightness(1.08); }
+  0%, 100% { filter: brightness(0.96); }
+  50% { filter: brightness(1.06); }
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::before {
   opacity: 0.55;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::after {
-  opacity: 0.38;
+  opacity: 0.35;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
   opacity: 1;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::after {
-  opacity: 0.92;
+  opacity: 0.72;
 }
 html:not(.motion-lite) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
-  animation: sessGaugeBreath 1.3s ease-in-out infinite;
+  animation: sessGaugeBreath 1.8s ease-in-out infinite;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
-  opacity: 0.95;
+  opacity: 0.92;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-success) 5%, transparent) 0%,
-    color-mix(in srgb, var(--md-success) 16%, transparent) 85%,
-    color-mix(in srgb, var(--md-success) 24%, transparent) 100%
+    color-mix(in srgb, var(--md-success) 3.5%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 11%, transparent) 60%,
+    color-mix(in srgb, var(--md-success) 14%, transparent) 78%,
+    transparent 98%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::after {
-  opacity: 0.9;
-  background: var(--md-success);
-}
-:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
-  opacity: 0.95;
+  opacity: 0.65;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-error) 5%, transparent) 0%,
-    color-mix(in srgb, var(--md-error) 17%, transparent) 100%
+    transparent 0%,
+    color-mix(in srgb, var(--md-success) 48%, transparent) 55%,
+    transparent 96%
+  );
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  opacity: 0.9;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 3.5%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 12%, transparent) 62%,
+    color-mix(in srgb, var(--md-error) 14%, transparent) 80%,
+    transparent 98%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::after {
-  opacity: 0.9;
-  background: var(--md-error);
+  opacity: 0.65;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--md-error) 50%, transparent) 55%,
+    transparent 96%
+  );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::before,
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::after {
   opacity: 0;
-  transition: opacity 420ms cubic-bezier(.22, 1, .36, 1);
+  transition: opacity 720ms cubic-bezier(.16, 1, .3, 1);
 }
 .sm-row:is([data-sess-state="active"], [data-sess-state="queued"]) .sm-state {
-  border-color: var(--md-primary);
+  border-color: color-mix(in srgb, var(--md-primary) 55%, var(--md-outline-variant));
+  transition: border-color 360ms ease;
 }
 html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before,
 html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {

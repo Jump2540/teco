@@ -2955,94 +2955,127 @@ html.motion-lite #splash * {
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: -45%;
+  width: 145%;
   z-index: 0;
   pointer-events: none;
-  transform-origin: left center;
-  transform: scaleX(var(--sess-prog, 0));
+  transform: translate3d(calc(-69% + var(--sess-prog, 0) * 69%), 0, 0);
   opacity: 0;
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--md-primary) 4%, transparent) 0%,
-    color-mix(in srgb, var(--md-primary) 13%, transparent) 80%,
-    color-mix(in srgb, var(--md-primary) 24%, transparent) 100%
+    color-mix(in srgb, var(--md-primary) 8.5%, transparent) 38%,
+    color-mix(in srgb, var(--md-primary) 12.5%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 14%, transparent) 76%,
+    color-mix(in srgb, var(--md-primary) 6%, transparent) 88%,
+    transparent 99%
   );
   transition:
-    transform 360ms cubic-bezier(.22, 1, .36, 1),
-    opacity 320ms cubic-bezier(.22, 1, .36, 1),
-    background 240ms ease;
+    opacity 720ms cubic-bezier(.16, 1, .3, 1),
+    background 420ms ease;
   will-change: transform, opacity;
+}
+:root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-primary) 2.5%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 6%, transparent) 38%,
+    color-mix(in srgb, var(--md-primary) 9%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 10.5%, transparent) 76%,
+    color-mix(in srgb, var(--md-primary) 4.5%, transparent) 88%,
+    transparent 99%
+  );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -45%;
   bottom: 0;
-  height: 2px;
+  width: 145%;
+  height: 1.5px;
   z-index: 2;
   pointer-events: none;
-  transform-origin: left center;
-  transform: scaleX(var(--sess-prog, 0));
+  transform: translate3d(calc(-69% + var(--sess-prog, 0) * 69%), 0, 0);
   opacity: 0;
-  background: color-mix(in srgb, var(--md-primary) 82%, transparent);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--md-primary) 22%, transparent) 44%,
+    color-mix(in srgb, var(--md-primary) 46%, transparent) 74%,
+    transparent 96%
+  );
   transition:
-    transform 360ms cubic-bezier(.22, 1, .36, 1),
-    opacity 320ms cubic-bezier(.22, 1, .36, 1),
-    background 240ms ease;
+    opacity 720ms cubic-bezier(.16, 1, .3, 1),
+    background 420ms ease;
   will-change: transform, opacity;
 }
 @keyframes sessGaugeBreath {
-  0%, 100% { filter: brightness(0.95); }
-  50% { filter: brightness(1.08); }
+  0%, 100% { filter: brightness(0.96); }
+  50% { filter: brightness(1.06); }
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::before {
   opacity: 0.55;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::after {
-  opacity: 0.38;
+  opacity: 0.35;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
   opacity: 1;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::after {
-  opacity: 0.92;
+  opacity: 0.72;
 }
 html:not(.motion-lite) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
-  animation: sessGaugeBreath 1.3s ease-in-out infinite;
+  animation: sessGaugeBreath 1.8s ease-in-out infinite;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
-  opacity: 0.95;
+  opacity: 0.92;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-success) 5%, transparent) 0%,
-    color-mix(in srgb, var(--md-success) 16%, transparent) 85%,
-    color-mix(in srgb, var(--md-success) 24%, transparent) 100%
+    color-mix(in srgb, var(--md-success) 3.5%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 11%, transparent) 60%,
+    color-mix(in srgb, var(--md-success) 14%, transparent) 78%,
+    transparent 98%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::after {
-  opacity: 0.9;
-  background: var(--md-success);
-}
-:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
-  opacity: 0.95;
+  opacity: 0.65;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-error) 5%, transparent) 0%,
-    color-mix(in srgb, var(--md-error) 17%, transparent) 100%
+    transparent 0%,
+    color-mix(in srgb, var(--md-success) 48%, transparent) 55%,
+    transparent 96%
+  );
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  opacity: 0.9;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 3.5%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 12%, transparent) 62%,
+    color-mix(in srgb, var(--md-error) 14%, transparent) 80%,
+    transparent 98%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::after {
-  opacity: 0.9;
-  background: var(--md-error);
+  opacity: 0.65;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--md-error) 50%, transparent) 55%,
+    transparent 96%
+  );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::before,
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::after {
   opacity: 0;
-  transition: opacity 420ms cubic-bezier(.22, 1, .36, 1);
+  transition: opacity 720ms cubic-bezier(.16, 1, .3, 1);
 }
 .sm-row:is([data-sess-state="active"], [data-sess-state="queued"]) .sm-state {
-  border-color: var(--md-primary);
+  border-color: color-mix(in srgb, var(--md-primary) 55%, var(--md-outline-variant));
+  transition: border-color 360ms ease;
 }
 html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before,
 html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
@@ -3150,7 +3183,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
     </div>
     <div class="splash-foot">
-        <span class="splash-ver-pill" id="splashVerPill">v1.13</span>
+        <span class="splash-ver-pill" id="splashVerPill">v1.14</span>
         <span class="splash-foot-dot" aria-hidden="true">·</span>
         <span>KST Precision Engine</span>
     </div>
@@ -3232,7 +3265,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.13</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.14</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -3848,7 +3881,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.13</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.14</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -4222,7 +4255,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.13 (build 14)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.14 (build 15)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -4978,7 +5011,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.13</b><span id="upd-cur-code">build 14</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.14</b><span id="upd-cur-code">build 15</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -5283,9 +5316,11 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
     }
 
-    /* === Per-Session Natural Background Gauge Motion Tracker === */
+    /* === Per-Session Natural Background Gauge Motion Tracker (60fps rAF Easing) === */
     const _sessionMotionState = Object.create(null);
     const _sessionIntegrityStore = Object.create(null);
+    let _sessionMotionRafId = 0;
+    let _sessionMotionLastTs = 0;
 
     function normalizeMotionKey(rawKey) {
         return String(rawKey || '').trim();
@@ -5322,8 +5357,9 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
 
     function applySessionMotionToElement(el, entry) {
         if (!el) return;
-        const pct = entry ? Math.max(0, Math.min(100, Number(entry.pct || 0))) : 0;
-        const scaleStr = (pct / 100).toFixed(3);
+        const pctVal = entry ? (entry.visualPct !== undefined ? entry.visualPct : entry.pct) : 0;
+        const pct = entry ? Math.max(0, Math.min(100, Number(pctVal || 0))) : 0;
+        const scaleStr = (pct / 100).toFixed(4);
         if (el.dataset) {
             if (entry && entry.phase) el.dataset.sessState = entry.phase;
             else delete el.dataset.sessState;
@@ -5357,74 +5393,13 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         if (entry.fadeTid) { clearTimeout(entry.fadeTid); entry.fadeTid = null; }
     }
 
-    function setSessionMotionEntry(accKey, next) {
-        const primary = normalizeMotionKey(accKey);
-        if (!primary) return null;
-        const prev = getSessionMotionEntry(primary);
-        if (prev) clearMotionTimers(prev);
-        const entry = {
-            key: primary,
-            phase: next.phase || 'active',
-            pct: Math.max(0, Math.min(100, Number(next.pct ?? 0))),
-            mode: next.mode || (prev?.mode || 'refresh'),
-            creepTid: null,
-            holdTid: null,
-            fadeTid: null
-        };
-        collectMatchingMotionKeys(primary).forEach(k => { _sessionMotionState[k] = entry; });
-        syncSessionMotionDom(primary);
-        return entry;
-    }
-
-    function queueSessionMotion(accKey, mode = 'refresh', pct = 12) {
-        return setSessionMotionEntry(accKey, { phase: 'queued', pct, mode });
-    }
-
-    function startSessionMotion(accKey, mode = 'refresh', pct = 24, autoCreep = true) {
-        const entry = setSessionMotionEntry(accKey, { phase: 'active', pct, mode });
-        if (!entry) return null;
-        if (autoCreep) {
-            entry.creepTid = setInterval(() => {
-                if (entry.phase !== 'active') {
-                    clearMotionTimers(entry);
-                    return;
-                }
-                if (entry.pct < 82) {
-                    const step = entry.pct < 50 ? 9 : 4;
-                    entry.pct = Math.min(82, entry.pct + step);
-                    syncSessionMotionDom(entry.key);
-                } else {
-                    clearInterval(entry.creepTid);
-                    entry.creepTid = null;
-                }
-            }, 140);
-        }
-        return entry;
-    }
-
-    function advanceSessionMotion(accKey, pct, mode) {
-        const existing = getSessionMotionEntry(accKey);
-        const targetPct = Math.max(existing?.pct || 0, Math.min(94, Number(pct || 0)));
-        if (!existing || existing.phase === 'done' || existing.phase === 'error' || existing.phase === 'fading') {
-            return startSessionMotion(accKey, mode || 'refresh', targetPct, true);
-        }
-        existing.phase = 'active';
-        existing.pct = targetPct;
-        syncSessionMotionDom(accKey);
-        return existing;
-    }
-
-    function completeSessionMotion(accKey, ok = true) {
-        const primary = normalizeMotionKey(accKey);
-        if (!primary) return;
-        const entry = setSessionMotionEntry(primary, {
-            phase: ok ? 'done' : 'error',
-            pct: 100
-        });
-        if (!entry) return;
-        const keys = collectMatchingMotionKeys(primary);
-        const holdMs = window.isTecoMotionActive?.() ? 520 : 180;
-        const fadeMs = window.isTecoMotionActive?.() ? 420 : 0;
+    function scheduleSessionEntryFade(entry) {
+        if (!entry || entry.fadeScheduled) return;
+        entry.fadeScheduled = true;
+        const primary = entry.key;
+        const keys = entry.keys || collectMatchingMotionKeys(primary);
+        const holdMs = window.isTecoMotionActive?.() ? 280 : 140;
+        const fadeMs = window.isTecoMotionActive?.() ? 720 : 0;
         entry.holdTid = setTimeout(() => {
             entry.holdTid = null;
             if (fadeMs > 0) {
@@ -5442,6 +5417,158 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }, holdMs);
     }
 
+    function stepSessionMotionFrame(nowTs) {
+        _sessionMotionRafId = 0;
+        const dt = _sessionMotionLastTs ? Math.min(0.05, Math.max(0.004, (nowTs - _sessionMotionLastTs) / 1000)) : 0.016;
+        _sessionMotionLastTs = nowTs;
+
+        const seen = new Set();
+        let needsNextFrame = false;
+        const motionOn = !!window.isTecoMotionActive?.();
+
+        for (const k of Object.keys(_sessionMotionState)) {
+            const entry = _sessionMotionState[k];
+            if (!entry || seen.has(entry)) continue;
+            seen.add(entry);
+
+            if (!motionOn) {
+                entry.visualPct = entry.pct;
+                syncSessionMotionDom(entry.key);
+                if (entry.phase === 'done' || entry.phase === 'error') {
+                    scheduleSessionEntryFade(entry);
+                }
+                continue;
+            }
+
+            if (entry.phase === 'active' && entry.autoCreep && entry.pct < 88) {
+                // Smooth asymptotic advance while waiting on HTTP without sudden wall stops
+                entry.pct = Math.min(88, entry.pct + (88 - entry.pct) * (1 - Math.exp(-dt * 1.45)));
+            }
+
+            const speed = (entry.phase === 'done' || entry.phase === 'error') ? 10.5
+                : entry.phase === 'queued' ? 7.5 : 8.2;
+            const diff = entry.pct - entry.visualPct;
+            if (Math.abs(diff) > 0.12) {
+                entry.visualPct += diff * (1 - Math.exp(-dt * speed));
+                syncSessionMotionDom(entry.key);
+                needsNextFrame = true;
+            } else if (entry.visualPct !== entry.pct) {
+                entry.visualPct = entry.pct;
+                syncSessionMotionDom(entry.key);
+            }
+
+            if (entry.phase === 'active' && entry.autoCreep && entry.pct < 87.8) {
+                needsNextFrame = true;
+            }
+
+            if ((entry.phase === 'done' || entry.phase === 'error') && entry.visualPct >= 99.4 && !entry.fadeScheduled) {
+                entry.visualPct = 100;
+                syncSessionMotionDom(entry.key);
+                scheduleSessionEntryFade(entry);
+            }
+        }
+
+        if (needsNextFrame && typeof requestAnimationFrame === 'function') {
+            _sessionMotionRafId = requestAnimationFrame(stepSessionMotionFrame);
+        } else {
+            _sessionMotionLastTs = 0;
+        }
+    }
+
+    function ensureSessionMotionLoop() {
+        if (typeof requestAnimationFrame === 'function' && window.isTecoMotionActive?.()) {
+            if (!_sessionMotionRafId) {
+                _sessionMotionLastTs = 0;
+                _sessionMotionRafId = requestAnimationFrame(stepSessionMotionFrame);
+            }
+        }
+    }
+
+    function setSessionMotionEntry(accKey, next) {
+        const primary = normalizeMotionKey(accKey);
+        if (!primary) return null;
+        const prev = getSessionMotionEntry(primary);
+        if (prev) clearMotionTimers(prev);
+        const motionOn = !!window.isTecoMotionActive?.() && typeof requestAnimationFrame === 'function';
+        const targetPct = Math.max(0, Math.min(100, Number(next.pct ?? 0)));
+        const startVisual = (next.preserveVisual !== false && prev && prev.phase !== 'fading')
+            ? Number(prev.visualPct ?? prev.pct ?? 0)
+            : (motionOn ? 0 : targetPct);
+        const keys = collectMatchingMotionKeys(primary);
+        const entry = {
+            key: primary,
+            keys,
+            phase: next.phase || 'active',
+            pct: targetPct,
+            visualPct: motionOn ? startVisual : targetPct,
+            autoCreep: !!next.autoCreep,
+            fadeScheduled: false,
+            mode: next.mode || (prev?.mode || 'refresh'),
+            creepTid: null,
+            holdTid: null,
+            fadeTid: null
+        };
+        keys.forEach(k => { _sessionMotionState[k] = entry; });
+        syncSessionMotionDom(primary);
+        ensureSessionMotionLoop();
+        return entry;
+    }
+
+    function queueSessionMotion(accKey, mode = 'refresh', pct = 12) {
+        return setSessionMotionEntry(accKey, { phase: 'queued', pct, mode, autoCreep: false, preserveVisual: true });
+    }
+
+    function startSessionMotion(accKey, mode = 'refresh', pct = 24, autoCreep = true) {
+        const prev = getSessionMotionEntry(accKey);
+        if (prev && prev.mode === 'refresh' && mode === 'sync' && (prev.phase === 'done' || prev.phase === 'fading')) {
+            // Preserve seamless completion wash instead of rewinding backwards during post-auth sync
+            return prev;
+        }
+        return setSessionMotionEntry(accKey, {
+            phase: 'active',
+            pct,
+            mode,
+            autoCreep: !!autoCreep,
+            preserveVisual: true
+        });
+    }
+
+    function advanceSessionMotion(accKey, pct, mode) {
+        const existing = getSessionMotionEntry(accKey);
+        const targetPct = Math.max(existing?.pct || 0, Math.min(94, Number(pct || 0)));
+        if (!existing || existing.phase === 'done' || existing.phase === 'error' || existing.phase === 'fading') {
+            return startSessionMotion(accKey, mode || 'refresh', targetPct, true);
+        }
+        existing.phase = 'active';
+        existing.pct = targetPct;
+        if (!window.isTecoMotionActive?.() || typeof requestAnimationFrame !== 'function') {
+            existing.visualPct = targetPct;
+            syncSessionMotionDom(accKey);
+        } else {
+            ensureSessionMotionLoop();
+        }
+        return existing;
+    }
+
+    function completeSessionMotion(accKey, ok = true) {
+        const primary = normalizeMotionKey(accKey);
+        if (!primary) return;
+        const entry = setSessionMotionEntry(primary, {
+            phase: ok ? 'done' : 'error',
+            pct: 100,
+            autoCreep: false,
+            preserveVisual: true
+        });
+        if (!entry) return;
+        if (!window.isTecoMotionActive?.() || typeof requestAnimationFrame !== 'function' || entry.visualPct >= 99.4) {
+            entry.visualPct = 100;
+            syncSessionMotionDom(primary);
+            scheduleSessionEntryFade(entry);
+        } else {
+            ensureSessionMotionLoop();
+        }
+    }
+
     function onSessionRefreshStage(accId, stage, pct) {
         const p = Number(pct || 0);
         if (p > 0) advanceSessionMotion(accId, p, 'refresh');
@@ -5452,7 +5579,8 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             const clean = escapeAttr(normalizeMotionKey(accKey));
             const st = getSessionMotionEntry(accKey);
             if (!st || !st.phase) return `data-sess-key="${clean}"`;
-            const scale = (Math.max(0, Math.min(100, Number(st.pct || 0))) / 100).toFixed(3);
+            const v = st.visualPct !== undefined ? st.visualPct : st.pct;
+            const scale = (Math.max(0, Math.min(100, Number(v || 0))) / 100).toFixed(4);
             return `data-sess-key="${clean}" data-sess-state="${escapeAttr(st.phase)}" style="--sess-prog:${scale}"`;
         },
         queue: queueSessionMotion,
@@ -7753,7 +7881,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             setTimeout(() => {
                 const tr = window._batchRefreshTracker;
                 if (!tr || !tr.pending.has(loginTargetId)) return;
-                startSessionMotion(loginTargetId, 'refresh', 26, true);
+                startSessionMotion(loginTargetId, 'refresh', 24, true);
                 tr.itemTimers[loginTargetId] = setTimeout(() => {
                     const cur = window._batchRefreshTracker;
                     if (cur && cur.pending.has(loginTargetId)) {
@@ -7763,13 +7891,13 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 if (window.AndroidBridge && window.AndroidBridge.loginNative) {
                     window.AndroidBridge.loginNative(loginTargetId, acc.userId, acc.userPw || '');
                 } else {
-                    setTimeout(() => advanceSessionMotion(loginTargetId, 62, 'refresh'), 140);
-                    setTimeout(() => advanceSessionMotion(loginTargetId, 88, 'refresh'), 300);
+                    setTimeout(() => advanceSessionMotion(loginTargetId, 60, 'refresh'), 160);
+                    setTimeout(() => advanceSessionMotion(loginTargetId, 86, 'refresh'), 340);
                     setTimeout(() => {
                         onAutoLoginResult(loginTargetId, true, 'php••••01', 'uni••••99', '');
-                    }, 460);
+                    }, 540);
                 }
-            }, seq * 280);
+            }, seq * 220);
         });
     }
 
@@ -9339,7 +9467,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.13',
+            version: 'v1.14',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -9352,7 +9480,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.13',
+            version: 'v1.14',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -9365,7 +9493,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.13',
+            version: 'v1.14',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -18055,8 +18183,8 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.13',
-            versionCode: 14,
+            versionName: '1.14',
+            versionCode: 15,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
