@@ -17,7 +17,7 @@
         </div>
     </div>
     <div class="splash-foot">
-        <span class="splash-ver-pill" id="splashVerPill">v1.16</span>
+        <span class="splash-ver-pill" id="splashVerPill">v1.17</span>
         <span class="splash-foot-dot" aria-hidden="true">·</span>
         <span>KST Precision Engine</span>
     </div>
@@ -99,7 +99,7 @@
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.16</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.17</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -715,7 +715,7 @@
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.16</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.17</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -1089,7 +1089,7 @@
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.16 (build 17)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.17 (build 18)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -1850,7 +1850,7 @@
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.16</b><span id="upd-cur-code">build 17</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.17</b><span id="upd-cur-code">build 18</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>

@@ -2957,12 +2957,12 @@ html.motion-lite #splash * {
   opacity: 0;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-primary) 4%, transparent) 0%,
-    color-mix(in srgb, var(--md-primary) 8.5%, transparent) 38%,
-    color-mix(in srgb, var(--md-primary) 12.5%, transparent) 64%,
-    color-mix(in srgb, var(--md-primary) 14%, transparent) 76%,
-    color-mix(in srgb, var(--md-primary) 6%, transparent) 88%,
-    transparent 99%
+    color-mix(in srgb, var(--md-primary) 18%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 22%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 27%, transparent) 84%,
+    color-mix(in srgb, var(--md-primary) 19%, transparent) 91%,
+    color-mix(in srgb, var(--md-primary) 8%, transparent) 96%,
+    transparent 99.5%
   );
   transition:
     opacity 720ms cubic-bezier(.16, 1, .3, 1),
@@ -2972,12 +2972,12 @@ html.motion-lite #splash * {
 :root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-primary) 2.5%, transparent) 0%,
-    color-mix(in srgb, var(--md-primary) 6%, transparent) 38%,
-    color-mix(in srgb, var(--md-primary) 9%, transparent) 64%,
-    color-mix(in srgb, var(--md-primary) 10.5%, transparent) 76%,
-    color-mix(in srgb, var(--md-primary) 4.5%, transparent) 88%,
-    transparent 99%
+    color-mix(in srgb, var(--md-primary) 15%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 19%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 24%, transparent) 84%,
+    color-mix(in srgb, var(--md-primary) 16%, transparent) 91%,
+    color-mix(in srgb, var(--md-primary) 7%, transparent) 96%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
@@ -2986,17 +2986,18 @@ html.motion-lite #splash * {
   left: -45%;
   bottom: 0;
   width: 145%;
-  height: 1.5px;
+  height: 2.5px;
   z-index: 2;
   pointer-events: none;
   transform: translate3d(calc(-69% + var(--sess-prog, 0) * 69%), 0, 0);
   opacity: 0;
   background: linear-gradient(
     90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--md-primary) 22%, transparent) 44%,
-    color-mix(in srgb, var(--md-primary) 46%, transparent) 74%,
-    transparent 96%
+    color-mix(in srgb, var(--md-primary) 24%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 42%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 76%, transparent) 89%,
+    color-mix(in srgb, var(--md-primary) 88%, transparent) 95%,
+    transparent 99.5%
   );
   transition:
     opacity 720ms cubic-bezier(.16, 1, .3, 1),
@@ -3004,60 +3005,84 @@ html.motion-lite #splash * {
   will-change: transform, opacity;
 }
 @keyframes sessGaugeBreath {
-  0%, 100% { filter: brightness(0.96); }
-  50% { filter: brightness(1.06); }
+  0%, 100% { filter: brightness(0.95); }
+  50% { filter: brightness(1.08); }
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::before {
-  opacity: 0.55;
+  opacity: 0.72;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::after {
-  opacity: 0.35;
+  opacity: 0.55;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
   opacity: 1;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::after {
-  opacity: 0.72;
+  opacity: 0.95;
 }
 html:not(.motion-lite) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
   animation: sessGaugeBreath 1.8s ease-in-out infinite;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
-  opacity: 0.92;
+  opacity: 0.96;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-success) 3.5%, transparent) 0%,
-    color-mix(in srgb, var(--md-success) 11%, transparent) 60%,
-    color-mix(in srgb, var(--md-success) 14%, transparent) 78%,
-    transparent 98%
+    color-mix(in srgb, var(--md-success) 18%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 22%, transparent) 68%,
+    color-mix(in srgb, var(--md-success) 27%, transparent) 90%,
+    color-mix(in srgb, var(--md-success) 12%, transparent) 96.5%,
+    transparent 99.5%
+  );
+}
+:root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-success) 16%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 20%, transparent) 68%,
+    color-mix(in srgb, var(--md-success) 25%, transparent) 90%,
+    color-mix(in srgb, var(--md-success) 11%, transparent) 96.5%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::after {
-  opacity: 0.65;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--md-success) 48%, transparent) 55%,
-    transparent 96%
-  );
-}
-:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
   opacity: 0.9;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-error) 3.5%, transparent) 0%,
-    color-mix(in srgb, var(--md-error) 12%, transparent) 62%,
-    color-mix(in srgb, var(--md-error) 14%, transparent) 80%,
-    transparent 98%
+    color-mix(in srgb, var(--md-success) 26%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 56%, transparent) 70%,
+    color-mix(in srgb, var(--md-success) 84%, transparent) 94%,
+    transparent 99.5%
+  );
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  opacity: 0.96;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 19%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 24%, transparent) 68%,
+    color-mix(in srgb, var(--md-error) 28%, transparent) 90%,
+    color-mix(in srgb, var(--md-error) 13%, transparent) 96.5%,
+    transparent 99.5%
+  );
+}
+:root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 16%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 21%, transparent) 68%,
+    color-mix(in srgb, var(--md-error) 25%, transparent) 90%,
+    color-mix(in srgb, var(--md-error) 11%, transparent) 96.5%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::after {
-  opacity: 0.65;
+  opacity: 0.9;
   background: linear-gradient(
     90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--md-error) 50%, transparent) 55%,
-    transparent 96%
+    color-mix(in srgb, var(--md-error) 28%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 58%, transparent) 70%,
+    color-mix(in srgb, var(--md-error) 86%, transparent) 94%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::before,

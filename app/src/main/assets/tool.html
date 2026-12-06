@@ -2965,12 +2965,12 @@ html.motion-lite #splash * {
   opacity: 0;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-primary) 4%, transparent) 0%,
-    color-mix(in srgb, var(--md-primary) 8.5%, transparent) 38%,
-    color-mix(in srgb, var(--md-primary) 12.5%, transparent) 64%,
-    color-mix(in srgb, var(--md-primary) 14%, transparent) 76%,
-    color-mix(in srgb, var(--md-primary) 6%, transparent) 88%,
-    transparent 99%
+    color-mix(in srgb, var(--md-primary) 18%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 22%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 27%, transparent) 84%,
+    color-mix(in srgb, var(--md-primary) 19%, transparent) 91%,
+    color-mix(in srgb, var(--md-primary) 8%, transparent) 96%,
+    transparent 99.5%
   );
   transition:
     opacity 720ms cubic-bezier(.16, 1, .3, 1),
@@ -2980,12 +2980,12 @@ html.motion-lite #splash * {
 :root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::before {
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-primary) 2.5%, transparent) 0%,
-    color-mix(in srgb, var(--md-primary) 6%, transparent) 38%,
-    color-mix(in srgb, var(--md-primary) 9%, transparent) 64%,
-    color-mix(in srgb, var(--md-primary) 10.5%, transparent) 76%,
-    color-mix(in srgb, var(--md-primary) 4.5%, transparent) 88%,
-    transparent 99%
+    color-mix(in srgb, var(--md-primary) 15%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 19%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 24%, transparent) 84%,
+    color-mix(in srgb, var(--md-primary) 16%, transparent) 91%,
+    color-mix(in srgb, var(--md-primary) 7%, transparent) 96%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-key]::after {
@@ -2994,17 +2994,18 @@ html.motion-lite #splash * {
   left: -45%;
   bottom: 0;
   width: 145%;
-  height: 1.5px;
+  height: 2.5px;
   z-index: 2;
   pointer-events: none;
   transform: translate3d(calc(-69% + var(--sess-prog, 0) * 69%), 0, 0);
   opacity: 0;
   background: linear-gradient(
     90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--md-primary) 22%, transparent) 44%,
-    color-mix(in srgb, var(--md-primary) 46%, transparent) 74%,
-    transparent 96%
+    color-mix(in srgb, var(--md-primary) 24%, transparent) 0%,
+    color-mix(in srgb, var(--md-primary) 42%, transparent) 64%,
+    color-mix(in srgb, var(--md-primary) 76%, transparent) 89%,
+    color-mix(in srgb, var(--md-primary) 88%, transparent) 95%,
+    transparent 99.5%
   );
   transition:
     opacity 720ms cubic-bezier(.16, 1, .3, 1),
@@ -3012,60 +3013,84 @@ html.motion-lite #splash * {
   will-change: transform, opacity;
 }
 @keyframes sessGaugeBreath {
-  0%, 100% { filter: brightness(0.96); }
-  50% { filter: brightness(1.06); }
+  0%, 100% { filter: brightness(0.95); }
+  50% { filter: brightness(1.08); }
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::before {
-  opacity: 0.55;
+  opacity: 0.72;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="queued"]::after {
-  opacity: 0.35;
+  opacity: 0.55;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
   opacity: 1;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::after {
-  opacity: 0.72;
+  opacity: 0.95;
 }
 html:not(.motion-lite) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="active"]::before {
   animation: sessGaugeBreath 1.8s ease-in-out infinite;
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
-  opacity: 0.92;
+  opacity: 0.96;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-success) 3.5%, transparent) 0%,
-    color-mix(in srgb, var(--md-success) 11%, transparent) 60%,
-    color-mix(in srgb, var(--md-success) 14%, transparent) 78%,
-    transparent 98%
+    color-mix(in srgb, var(--md-success) 18%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 22%, transparent) 68%,
+    color-mix(in srgb, var(--md-success) 27%, transparent) 90%,
+    color-mix(in srgb, var(--md-success) 12%, transparent) 96.5%,
+    transparent 99.5%
+  );
+}
+:root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-success) 16%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 20%, transparent) 68%,
+    color-mix(in srgb, var(--md-success) 25%, transparent) 90%,
+    color-mix(in srgb, var(--md-success) 11%, transparent) 96.5%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="done"]::after {
-  opacity: 0.65;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--md-success) 48%, transparent) 55%,
-    transparent 96%
-  );
-}
-:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
   opacity: 0.9;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--md-error) 3.5%, transparent) 0%,
-    color-mix(in srgb, var(--md-error) 12%, transparent) 62%,
-    color-mix(in srgb, var(--md-error) 14%, transparent) 80%,
-    transparent 98%
+    color-mix(in srgb, var(--md-success) 26%, transparent) 0%,
+    color-mix(in srgb, var(--md-success) 56%, transparent) 70%,
+    color-mix(in srgb, var(--md-success) 84%, transparent) 94%,
+    transparent 99.5%
+  );
+}
+:is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  opacity: 0.96;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 19%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 24%, transparent) 68%,
+    color-mix(in srgb, var(--md-error) 28%, transparent) 90%,
+    color-mix(in srgb, var(--md-error) 13%, transparent) 96.5%,
+    transparent 99.5%
+  );
+}
+:root:not(.dark) :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-error) 16%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 21%, transparent) 68%,
+    color-mix(in srgb, var(--md-error) 25%, transparent) 90%,
+    color-mix(in srgb, var(--md-error) 11%, transparent) 96.5%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="error"]::after {
-  opacity: 0.65;
+  opacity: 0.9;
   background: linear-gradient(
     90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--md-error) 50%, transparent) 55%,
-    transparent 96%
+    color-mix(in srgb, var(--md-error) 28%, transparent) 0%,
+    color-mix(in srgb, var(--md-error) 58%, transparent) 70%,
+    color-mix(in srgb, var(--md-error) 86%, transparent) 94%,
+    transparent 99.5%
   );
 }
 :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .diag-item)[data-sess-state="fading"]::before,
@@ -3433,7 +3458,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
     </div>
     <div class="splash-foot">
-        <span class="splash-ver-pill" id="splashVerPill">v1.16</span>
+        <span class="splash-ver-pill" id="splashVerPill">v1.17</span>
         <span class="splash-foot-dot" aria-hidden="true">·</span>
         <span>KST Precision Engine</span>
     </div>
@@ -3515,7 +3540,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.16</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.17</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -4131,7 +4156,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.16</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.17</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -4505,7 +4530,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.16 (build 17)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.17 (build 18)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -5266,7 +5291,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.16</b><span id="upd-cur-code">build 17</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.17</b><span id="upd-cur-code">build 18</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -9722,7 +9747,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.16',
+            version: 'v1.17',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -9735,7 +9760,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.16',
+            version: 'v1.17',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -9748,7 +9773,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.16',
+            version: 'v1.17',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -18667,8 +18692,8 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.16',
-            versionCode: 17,
+            versionName: '1.17',
+            versionCode: 18,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',

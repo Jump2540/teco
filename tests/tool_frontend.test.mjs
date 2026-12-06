@@ -3850,3 +3850,14 @@ test('v1.16 regression: Smart Allocation surfaces capacity, shortage (8 slots / 
     ctxC.saNext();
     assert.equal($C('detailNoticeTitle').textContent, '실행 중 변경 불가');
 });
+
+test('v1.17 regression: session charging gauge deepens Dark/Light contrast and leading rail clarity', () => {
+    const html = fs.readFileSync(TOOL_HTML_PATH, 'utf8');
+    // Dark & Light active charging fills carry distinct high-contrast fill bodies with smooth leading feather
+    assert.ok(html.includes('color-mix(in srgb, var(--md-primary) 27%, transparent) 84%'));
+    assert.ok(html.includes('color-mix(in srgb, var(--md-primary) 24%, transparent) 84%'));
+    assert.ok(html.includes('color-mix(in srgb, var(--md-success) 27%, transparent) 90%'));
+    assert.ok(html.includes('color-mix(in srgb, var(--md-error) 28%, transparent) 90%'));
+    assert.ok(html.includes('height: 2.5px;'));
+    assert.ok(html.includes('color-mix(in srgb, var(--md-primary) 88%, transparent) 95%'));
+});
