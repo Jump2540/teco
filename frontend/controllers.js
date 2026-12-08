@@ -2171,6 +2171,9 @@
             const past = diffDays !== null ? diffDays < 0 : (!!dt && dt < new Date());
             const warns = getTaskValidationWarnings(t);
             const errWarn = warns.find(w => w.level === 'error');
+            const serverConflict = typeof window.findSameDateReservationConflict === 'function'
+                ? window.findSameDateReservationConflict(t, acc)
+                : '';
             const fbs = window.fbCandidates ? window.fbCandidates(t) : [];
             let reason = '';
             if (t.vaultDecryptError || acc?.vaultDecryptError || liveSt === 'DECRYPT_ERROR') reason = 'Keystore 복호화 오류 (복구 필요)';
@@ -2180,6 +2183,7 @@
             else if (!dt) reason = '날짜 형식 오류';
             else if (past) reason = '지난 이용일';
             else if (errWarn) reason = errWarn.text;
+            else if (serverConflict) reason = serverConflict;
             else if (!hasAccountSession(acc || t) && !(t.userId && (t.hasPassword || t.userPw || acc?.hasPassword))) reason = '인증 정보 없음';
             else if (liveSt === 'EXPIRED' && !(t.hasPassword || t.userPw || acc?.hasPassword)) reason = '세션 만료 (재로그인 필요)';
             return {
@@ -3534,31 +3538,10 @@
         }
 
         function countBookedHoursOnDate(acc, ymd) {
-            if (!acc || !ymd) return 0;
-            const hist = typeof getAccountRealtimeReservationHistory === 'function' ? getAccountRealtimeReservationHistory(acc) : [];
-            if (!Array.isArray(hist) || !hist.length) return 0;
-            let hours = 0;
-            hist.forEach(r => {
-                if (!r || isReservationCancelled(r) || !r.date) return;
-                const d = parseLocalYmd(String(r.date).replace(/\./g, '-').trim());
-                if (!d) return;
-                const rYmd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                if (rYmd !== ymd) return;
-                const src = `${r.courtStr || ''} ${r.time || ''} ${r.time1 || ''} ${r.time2 || ''}`;
-                const matches = src.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/g);
-                if (matches && matches.length) {
-                    matches.forEach(tok => {
-                        const m = tok.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/);
-                        if (m) {
-                            const s = Number(m[1]), e = Number(m[2]);
-                            hours += e > s ? (e - s) : 1;
-                        }
-                    });
-                } else {
-                    hours += 1;
-                }
-            });
-            return hours;
+            if (typeof window.countAccountBookedHoursOnDate === 'function') {
+                return window.countAccountBookedHoursOnDate(acc, ymd);
+            }
+            return 0;
         }
 
         function setRuleBox(el, level, text) {
@@ -4538,8 +4521,8 @@
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.18',
-            versionCode: 19,
+            versionName: '1.19',
+            versionCode: 20,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -4760,6 +4743,25 @@
             }
         };
 
+        let autoUpdateCheckDone = false;
+        let autoUpdateNeedsRetry = false;
+        window.onNetworkRecoveredForUpdates = function () {
+            if (autoUpdateCheckDone || !autoUpdateNeedsRetry) return;
+            if (versionInfo.autoCheckEnabled === false) return;
+            if (window.AndroidBridge && window.AndroidBridge.checkForAppUpdateNative) {
+                autoUpdateNeedsRetry = false;
+                try { window.AndroidBridge.checkForAppUpdateNative(false); } catch (_) {}
+            }
+        };
+        window._markAutoUpdatePendingOnOnline = function () {
+            if (!autoUpdateCheckDone && versionInfo.autoCheckEnabled !== false) {
+                autoUpdateNeedsRetry = true;
+                if ($('update-status-note')) {
+                    $('update-status-note').textContent = '오프라인 상태 · 네트워크 연결 시 자동으로 업데이트를 확인합니다';
+                }
+            }
+        };
+
         function onAppUpdateCheckResult(rawJson) {
             let res;
             try {
@@ -4779,6 +4781,9 @@
             if (!res.success) {
                 const msg = res.errorMessage || '업데이트 정보를 가져오지 못했습니다.';
                 const isSilentMissingRelease = !res.manual && msg.includes('HTTP 404');
+                if (!res.manual && !isSilentMissingRelease) {
+                    autoUpdateNeedsRetry = true;
+                }
                 if ($('update-status-note')) {
                     $('update-status-note').textContent = isSilentMissingRelease
                         ? '게시된 공식 릴리스가 아직 없습니다 (수동 확인 가능)'
@@ -4789,6 +4794,9 @@
                 }
                 return;
             }
+
+            autoUpdateCheckDone = true;
+            autoUpdateNeedsRetry = false;
 
             if (res.hasUpdate && res.manifest) {
                 latestManifest = res.manifest;
@@ -4928,6 +4936,12 @@
             if (vInfo.autoCheckEnabled !== false) {
                 setTimeout(() => {
                     try {
+                        const offlineNow = window._liveNetworkState?.isOnline === false ||
+                            (typeof navigator !== 'undefined' && navigator.onLine === false);
+                        if (offlineNow) {
+                            window._markAutoUpdatePendingOnOnline?.();
+                            return;
+                        }
                         window.AndroidBridge?.checkForAppUpdateNative?.(false);
                     } catch (_) {}
                 }, 1200);

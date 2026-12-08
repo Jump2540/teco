@@ -395,6 +395,31 @@ class CredentialVault(
     }
 
     /**
+     * Fast metadata-only scrub stripping inline secrets without modifying Keystore state.
+     * Used when snapshotting registered account metadata into scheduler preferences.
+     */
+    fun scrubAccountsMetadataJson(accountsJson: String): String {
+        val input = runCatching { JSONArray(accountsJson) }.getOrNull() ?: return "[]"
+        val output = JSONArray()
+        for (i in 0 until input.length()) {
+            val obj = input.optJSONObject(i) ?: continue
+            val clone = JSONObject()
+            val accountId = resolveAccountKey(obj, i)
+            clone.put("id", obj.optString("id", "").ifBlank { accountId })
+            clone.put("accountId", accountId)
+            val name = obj.optString("name", "").trim()
+            if (name.isNotEmpty()) clone.put("name", name)
+            val uid = obj.optString("userId", "").trim()
+            if (uid.isNotEmpty()) clone.put("userId", uid)
+            clone.put("hasPassword", obj.optBoolean("hasPassword", false))
+            clone.put("hasSession", obj.optBoolean("hasSession", false))
+            clone.put("vaultDecryptError", obj.optBoolean("vaultDecryptError", false))
+            output.put(clone)
+        }
+        return output.toString()
+    }
+
+    /**
      * Migrates any inline userPw / phpsessid / uniqid in an accounts JSON array
      * into the encrypted vault, and returns scrubbed JSON with secrets stripped.
      */

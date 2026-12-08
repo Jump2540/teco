@@ -1,9 +1,63 @@
 package com.aurora.reservation
 
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+
+data class PreWarmConflictWarning(
+    val accountId: String,
+    val userId: String = "",
+    val name: String = "",
+    val date: String,
+    val existingHours: Int,
+    val requestedHours: Int,
+    val message: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("accountId", accountId)
+        put("userId", userId)
+        put("name", name)
+        put("date", date)
+        put("existingHours", existingHours)
+        put("requestedHours", requestedHours)
+        put("message", message)
+    }
+}
+
+data class PreWarmSyncSummary(
+    val updatedEndpoints: ServerEndpointConfig,
+    val syncedAtEpochMs: Long,
+    val totalAccounts: Int,
+    val targetCount: Int,
+    val validCount: Int,
+    val refreshedCount: Int,
+    val expiredCount: Int,
+    val decryptErrorCount: Int,
+    val networkErrorCount: Int,
+    val missingCount: Int,
+    val reservationSyncedCount: Int,
+    val items: List<PreWarmSessionOutcome>,
+    val conflictWarnings: List<PreWarmConflictWarning>
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("syncedAtEpochMs", syncedAtEpochMs)
+        put("totalAccounts", totalAccounts)
+        put("targetCount", targetCount)
+        put("validCount", validCount)
+        put("refreshedCount", refreshedCount)
+        put("expiredCount", expiredCount)
+        put("decryptErrorCount", decryptErrorCount)
+        put("networkErrorCount", networkErrorCount)
+        put("missingCount", missingCount)
+        put("reservationSyncedCount", reservationSyncedCount)
+        put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+        put("conflictWarnings", JSONArray().apply { conflictWarnings.forEach { put(it.toJson()) } })
+    }
+}
 
 /**
  * Unified batch runner delegating execution to [ParallelAgentCoordinator] while preserving
@@ -61,11 +115,24 @@ class ReservationBatchRunner(
         onProgress = onProgress
     )
 
-    fun preWarmTargets(
+    private data class PreWarmCandidate(
+        val key: String,
+        val rawAccountId: String,
+        val userId: String,
+        val name: String,
+        var isTarget: Boolean
+    )
+
+    fun preWarmSessionsAndSync(
         tasksJson: String,
-        initialEndpoints: ServerEndpointConfig
-    ): ServerEndpointConfig {
+        allAccountsJson: String = "[]",
+        initialEndpoints: ServerEndpointConfig,
+        syncReservations: Boolean = true,
+        maxSessionAgeMs: Long = 15 * 60_000L,
+        timeoutSeconds: Long = 14L
+    ): PreWarmSyncSummary {
         val tasksArray = runCatching { JSONArray(tasksJson) }.getOrNull() ?: JSONArray()
+        val accountsArray = runCatching { JSONArray(allAccountsJson) }.getOrNull() ?: JSONArray()
         var activeEndpoints = initialEndpoints
         if (activeEndpoints.autoDetect && !activeEndpoints.isDetectionFresh(clock())) {
             val detected = endpointDetector.detect(activeEndpoints.baseUrl)
@@ -80,39 +147,218 @@ class ReservationBatchRunner(
         }
         httpClient.warmUpConnection(activeEndpoints)
 
-        val unique = linkedMapOf<String, String>()
-        for (i in 0 until tasksArray.length()) {
-            val t = tasksArray.optJSONObject(i) ?: continue
-            val accountId = t.optString("accountId", "").ifBlank {
-                t.optString("userId", "").ifBlank { "task_acc_$i" }
+        val candidatesByKey = linkedMapOf<String, PreWarmCandidate>()
+        val keyByUserId = linkedMapOf<String, String>()
+
+        fun registerCandidate(rawId: String, rawUid: String, rawName: String, isTarget: Boolean) {
+            val uid = rawUid.trim()
+            val uidLower = uid.lowercase()
+            val cleanRawId = rawId.trim()
+            val normId = CredentialVault.normalizeAccountId(cleanRawId)
+            val existingViaUid = if (uidLower.isNotEmpty()) keyByUserId[uidLower] else null
+            val chosenKey = when {
+                normId.isNotEmpty() && candidatesByKey.containsKey(normId) -> normId
+                existingViaUid != null && candidatesByKey.containsKey(existingViaUid) -> existingViaUid
+                normId.isNotEmpty() -> normId
+                uid.isNotEmpty() -> CredentialVault.normalizeAccountId("uid_$uid")
+                else -> ""
             }
-            val uid = t.optString("userId", "")
-            val existing = unique[accountId]
-            if (existing == null || (existing.isBlank() && uid.isNotBlank())) {
-                unique[accountId] = uid
+            if (chosenKey.isEmpty()) return
+
+            val prev = candidatesByKey[chosenKey]
+            if (prev == null) {
+                candidatesByKey[chosenKey] = PreWarmCandidate(
+                    key = chosenKey,
+                    rawAccountId = cleanRawId.ifBlank { chosenKey },
+                    userId = uid,
+                    name = rawName.trim(),
+                    isTarget = isTarget
+                )
+            } else {
+                prev.isTarget = prev.isTarget || isTarget
+                if (prev.userId.isBlank() && uid.isNotEmpty()) {
+                    candidatesByKey[chosenKey] = prev.copy(userId = uid, name = prev.name.ifBlank { rawName.trim() })
+                } else if (prev.name.isBlank() && rawName.isNotBlank()) {
+                    candidatesByKey[chosenKey] = prev.copy(name = rawName.trim())
+                }
+            }
+            if (uidLower.isNotEmpty()) {
+                keyByUserId.putIfAbsent(uidLower, chosenKey)
             }
         }
-        val accounts = unique.entries.map { it.key to it.value }
-        if (accounts.isNotEmpty()) {
-            val poolSize = accounts.size.coerceIn(1, 8)
-            if (poolSize == 1) {
-                val (accId, fallbackUid) = accounts[0]
-                runCatching { httpClient.verifyOrRefreshSession(activeEndpoints, vault, accId, fallbackUid, clock()) }
-            } else {
-                val pool = Executors.newFixedThreadPool(poolSize)
-                try {
-                    pool.invokeAll(accounts.map { (accId, fallbackUid) ->
+
+        for (i in 0 until tasksArray.length()) {
+            val t = tasksArray.optJSONObject(i) ?: continue
+            val rawUid = t.optString("userId", "").trim()
+            val rawId = t.optString("accountId", "").ifBlank {
+                if (rawUid.isNotEmpty()) "uid_$rawUid" else "task_acc_$i"
+            }
+            registerCandidate(rawId, rawUid, t.optString("name", ""), isTarget = true)
+        }
+        for (i in 0 until accountsArray.length()) {
+            val a = accountsArray.optJSONObject(i) ?: continue
+            val rawUid = a.optString("userId", "").trim()
+            val rawId = a.optString("id", "").ifBlank {
+                a.optString("accountId", "").ifBlank {
+                    if (rawUid.isNotEmpty()) "uid_$rawUid" else "acc_$i"
+                }
+            }
+            registerCandidate(rawId, rawUid, a.optString("name", ""), isTarget = false)
+        }
+
+        val candidates = candidatesByKey.values.toList()
+        val nowMs = clock()
+        val outcomes = if (candidates.isEmpty()) {
+            emptyList()
+        } else if (candidates.size == 1) {
+            val c = candidates[0]
+            listOf(
+                runCatching {
+                    httpClient.verifyRefreshAndSyncSession(
+                        endpoints = activeEndpoints,
+                        vault = vault,
+                        accountId = c.rawAccountId,
+                        fallbackUserId = c.userId,
+                        displayName = c.name,
+                        isTarget = c.isTarget,
+                        nowMs = nowMs,
+                        maxSessionAgeMs = maxSessionAgeMs,
+                        syncReservations = syncReservations
+                    )
+                }.getOrElse { ex ->
+                    PreWarmSessionOutcome(
+                        accountId = c.rawAccountId,
+                        userId = c.userId,
+                        name = c.name,
+                        isTarget = c.isTarget,
+                        status = "NETWORK_ERROR",
+                        message = ex.message ?: "사전 검증 예외"
+                    )
+                }
+            )
+        } else {
+            val poolSize = candidates.size.coerceIn(1, 8)
+            val pool = Executors.newFixedThreadPool(poolSize)
+            try {
+                val futures = pool.invokeAll(
+                    candidates.map { c ->
                         Callable {
-                            runCatching { httpClient.verifyOrRefreshSession(activeEndpoints, vault, accId, fallbackUid, clock()) }
+                            httpClient.verifyRefreshAndSyncSession(
+                                endpoints = activeEndpoints,
+                                vault = vault,
+                                accountId = c.rawAccountId,
+                                fallbackUserId = c.userId,
+                                displayName = c.name,
+                                isTarget = c.isTarget,
+                                nowMs = nowMs,
+                                maxSessionAgeMs = maxSessionAgeMs,
+                                syncReservations = syncReservations
+                            )
                         }
-                    })
-                } finally {
-                    pool.shutdownNow()
+                    },
+                    timeoutSeconds.coerceAtLeast(3L),
+                    TimeUnit.SECONDS
+                )
+                candidates.mapIndexed { idx, c ->
+                    try {
+                        futures[idx].get()
+                    } catch (_: CancellationException) {
+                        PreWarmSessionOutcome(
+                            accountId = c.rawAccountId,
+                            userId = c.userId,
+                            name = c.name,
+                            isTarget = c.isTarget,
+                            status = "NETWORK_ERROR",
+                            message = "사전 동기화 시간 초과 — 기존 세션 보존"
+                        )
+                    } catch (e: Exception) {
+                        PreWarmSessionOutcome(
+                            accountId = c.rawAccountId,
+                            userId = c.userId,
+                            name = c.name,
+                            isTarget = c.isTarget,
+                            status = "NETWORK_ERROR",
+                            message = e.cause?.message ?: e.message ?: "사전 검증 예외"
+                        )
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        val outcomeByAccount = linkedMapOf<String, PreWarmSessionOutcome>()
+        val outcomeByUser = linkedMapOf<String, PreWarmSessionOutcome>()
+        outcomes.forEach { o ->
+            outcomeByAccount[CredentialVault.normalizeAccountId(o.accountId)] = o
+            if (o.userId.isNotBlank()) {
+                outcomeByUser[o.userId.trim().lowercase()] = o
+            }
+        }
+
+        val conflicts = mutableListOf<PreWarmConflictWarning>()
+        val seenConflictPairs = hashSetOf<String>()
+        for (i in 0 until tasksArray.length()) {
+            val t = tasksArray.optJSONObject(i) ?: continue
+            val rawUid = t.optString("userId", "").trim()
+            val rawId = t.optString("accountId", "").ifBlank {
+                if (rawUid.isNotEmpty()) "uid_$rawUid" else "task_acc_$i"
+            }
+            val normId = CredentialVault.normalizeAccountId(rawId)
+            val outcome = outcomeByAccount[normId] ?: outcomeByUser[rawUid.lowercase()] ?: continue
+            if (!outcome.reservationsSynced || outcome.reservations.isEmpty()) continue
+            val normDate = DbgtaHttpClient.normalizeDateYmd(t.optString("date", ""))
+            if (normDate.isBlank()) continue
+            val t2 = t.optString("time2", "").trim()
+            val reqHours = if (t2.isNotEmpty() && t2 != "선택안함") 2 else 1
+            val existingHours = outcome.reservations
+                .filter { it.date == normDate && it.status != "취소" }
+                .sumOf { it.hours }
+            if (existingHours > 0 && (existingHours >= 2 || existingHours + reqHours > 2)) {
+                val pairKey = "${outcome.accountId}|$normDate"
+                if (seenConflictPairs.add(pairKey)) {
+                    val label = outcome.name.ifBlank { t.optString("name", outcome.accountId) }
+                    conflicts.add(
+                        PreWarmConflictWarning(
+                            accountId = outcome.accountId,
+                            userId = outcome.userId,
+                            name = label,
+                            date = normDate,
+                            existingHours = existingHours,
+                            requestedHours = reqHours,
+                            message = "$label: $normDate 이미 ${existingHours}시간 예약 존재 (일일 2시간 제한·중복 확인 필요)"
+                        )
+                    )
                 }
             }
         }
-        return activeEndpoints
+
+        return PreWarmSyncSummary(
+            updatedEndpoints = activeEndpoints,
+            syncedAtEpochMs = nowMs,
+            totalAccounts = outcomes.size,
+            targetCount = outcomes.count { it.isTarget },
+            validCount = outcomes.count { it.status == "VALID" },
+            refreshedCount = outcomes.count { it.refreshed },
+            expiredCount = outcomes.count { it.status == "EXPIRED" },
+            decryptErrorCount = outcomes.count { it.decryptError || it.status == "DECRYPT_ERROR" },
+            networkErrorCount = outcomes.count { it.status == "NETWORK_ERROR" },
+            missingCount = outcomes.count { it.status == "MISSING" },
+            reservationSyncedCount = outcomes.count { it.reservationsSynced },
+            items = outcomes,
+            conflictWarnings = conflicts
+        )
     }
+
+    fun preWarmTargets(
+        tasksJson: String,
+        initialEndpoints: ServerEndpointConfig
+    ): ServerEndpointConfig = preWarmSessionsAndSync(
+        tasksJson = tasksJson,
+        allAccountsJson = "[]",
+        initialEndpoints = initialEndpoints,
+        syncReservations = false
+    ).updatedEndpoints
 
     companion object {
         const val PROACTIVE_SESSION_REFRESH_AGE_MS = 20 * 60_000L

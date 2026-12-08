@@ -1025,4 +1025,135 @@ class DbgtaHttpClientAndBatchRunnerTest {
             assertEquals(listOf("CONNECTING" to 25, "AUTHENTICATING" to 60, "VERIFYING" to 85), seenStages)
         }
     }
+
+    @Test
+    fun `preWarmSessionsAndSync verifies all registered accounts, relogins unselected expired sessions, syncs reservations, and flags 2h conflicts`() {
+        val euc = Charset.forName("EUC-KR")
+        val targetDate = KstClock.todayYmd(System.currentTimeMillis() + 3 * 86_400_000L)
+        val unselDate = KstClock.todayYmd(System.currentTimeMillis() + 5 * 86_400_000L)
+
+        LocalTestHttpServer().use { server ->
+            server.route("/m/login.php") {
+                LocalTestHttpServer.TestResponse(
+                    200,
+                    headers = mapOf("Set-Cookie" to listOf("PHPSESSID=unsel_login_tmp; path=/")),
+                    body = "<html>login</html>".toByteArray(euc)
+                )
+            }
+            server.route("/m/login_check.php") {
+                LocalTestHttpServer.TestResponse(
+                    302,
+                    headers = mapOf(
+                        "Set-Cookie" to listOf("PHPSESSID=fresh_unsel_php_999; path=/", "uniq_id=fresh_uniq_u; path=/"),
+                        "Location" to listOf("/m/index.html")
+                    ),
+                    body = ByteArray(0)
+                )
+            }
+            server.route("/m/index.html") { req ->
+                val cookie = req.headers["cookie"].orEmpty()
+                val body = if (cookie.contains("valid_target_php") || cookie.contains("fresh_unsel_php_999")) {
+                    "<a href='logout.php'>로그아웃</a>"
+                } else {
+                    "<a href='login.php'>로그인</a>"
+                }
+                LocalTestHttpServer.TestResponse(200, body = body.toByteArray(euc))
+            }
+            server.route("/m/sub01_07_02.html") { req ->
+                val cookie = req.headers["cookie"].orEmpty()
+                when {
+                    cookie.contains("valid_target_php") -> {
+                        val html = """
+                            <html><body><table>
+                            <tr><td>$targetDate</td><td>07 ~ 08</td><td></td><td></td><td></td><td><a href='sub01_07_02.html?ptype=del&idx=11'>취소</a></td></tr>
+                            </table></body></html>
+                        """.trimIndent()
+                        LocalTestHttpServer.TestResponse(200, body = html.toByteArray(euc))
+                    }
+                    cookie.contains("fresh_unsel_php_999") -> {
+                        val html = """
+                            <html><body><table>
+                            <tr><td>$unselDate</td><td></td><td></td><td>14 ~ 15 15 ~ 16</td><td></td><td><a href='sub01_07_02.html?ptype=del&idx=22'>취소</a></td></tr>
+                            </table></body></html>
+                        """.trimIndent()
+                        LocalTestHttpServer.TestResponse(200, body = html.toByteArray(euc))
+                    }
+                    else -> LocalTestHttpServer.TestResponse(
+                        302,
+                        headers = mapOf("Location" to listOf("/m/login.php")),
+                        body = ByteArray(0)
+                    )
+                }
+            }
+            server.start()
+
+            val base = "http://127.0.0.1:${server.port}"
+            val ep = ServerEndpointConfig(base, "$base/m/sub01_07_01_save.php", "$base/m/sub01_07_01.html", false)
+            val memStore = MemStore()
+            val vault = CredentialVault(memStore, TestCipher())
+
+            vault.saveCredentials("acc_target", "pw_t", "valid_target_php", "u_t", userId = "target_u")
+            vault.saveCredentials("acc_unsel", "pw_unsel", "expired_unsel_php", "u_old", userId = "unsel_u")
+            memStore.putString("cred_acc_broken", "v1:not_valid_base64_@@@")
+
+            val tasksJson = """
+                [{"accountId":"acc_target","name":"대상계정","userId":"target_u","court":"2코트","date":"$targetDate","time1":"08 ~ 09","time2":"09 ~ 10"}]
+            """.trimIndent()
+            val allAccountsJson = """
+                [
+                    {"id":"acc_target","name":"대상계정","userId":"target_u","hasPassword":true,"hasSession":true},
+                    {"id":"acc_unsel","name":"예비계정","userId":"unsel_u","hasPassword":true,"hasSession":true},
+                    {"id":"acc_broken","name":"손상계정","userId":"broken_u","hasPassword":false,"hasSession":false}
+                ]
+            """.trimIndent()
+
+            val runner = ReservationBatchRunner(
+                httpClient = DbgtaHttpClient(allowLoopbackHttp = true),
+                endpointDetector = ServerEndpointDetector(allowLoopbackHttp = true),
+                vault = vault,
+                sleeper = {}
+            )
+            val summary = runner.preWarmSessionsAndSync(
+                tasksJson = tasksJson,
+                allAccountsJson = allAccountsJson,
+                initialEndpoints = ep,
+                syncReservations = true
+            )
+
+            assertEquals(3, summary.totalAccounts)
+            assertEquals(1, summary.targetCount)
+            assertEquals(2, summary.validCount)
+            assertEquals(1, summary.refreshedCount)
+            assertEquals(1, summary.decryptErrorCount)
+            assertEquals(2, summary.reservationSyncedCount)
+
+            val targetOutcome = summary.items.first { it.accountId == "acc_target" }
+            assertEquals("VALID", targetOutcome.status)
+            assertTrue(targetOutcome.isTarget)
+            assertTrue(targetOutcome.reservationsSynced)
+            assertEquals(listOf(targetDate), targetOutcome.activeBookedDates)
+
+            val unselOutcome = summary.items.first { it.accountId == "acc_unsel" }
+            assertEquals("VALID", unselOutcome.status)
+            assertFalse(unselOutcome.isTarget)
+            assertTrue(unselOutcome.refreshed)
+            assertTrue(unselOutcome.reservationsSynced)
+            assertEquals("fresh_unsel_php_999", vault.getCredentials("acc_unsel")!!.phpsessid)
+            assertEquals(2, unselOutcome.reservations.single().hours)
+            assertEquals("sub01_07_02.html?ptype=del&idx=22", unselOutcome.reservations.single().deleteUrl)
+
+            val brokenOutcome = summary.items.first { it.accountId == "acc_broken" }
+            assertEquals("DECRYPT_ERROR", brokenOutcome.status)
+            assertTrue(brokenOutcome.decryptError)
+
+            assertEquals(1, summary.conflictWarnings.size)
+            assertEquals("acc_target", summary.conflictWarnings.single().accountId)
+            assertEquals(1, summary.conflictWarnings.single().existingHours)
+            assertEquals(2, summary.conflictWarnings.single().requestedHours)
+
+            val summaryJson = summary.toJson()
+            assertEquals(3, summaryJson.getInt("totalAccounts"))
+            assertEquals(1, summaryJson.getJSONArray("conflictWarnings").length())
+        }
+    }
 }

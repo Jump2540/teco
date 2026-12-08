@@ -232,6 +232,7 @@ class StellaReservationService : Service() {
                     }
                     val snapshotRawTarget = prefs.getLong(KEY_RAW_TARGET_TIMESTAMP, 0L)
                     val tasksJson = prefs.getString(KEY_TASKS_JSON, "[]") ?: "[]"
+                    val registeredAccountsJson = prefs.getString(KEY_REGISTERED_ACCOUNTS_JSON, "[]") ?: "[]"
                     val endpointRepo = PrefsServerEndpointRepository(prefs)
                     val currentEndpoints = endpointRepo.load()
 
@@ -245,7 +246,13 @@ class StellaReservationService : Service() {
                         endpointDetector = endpointDetector,
                         vault = CredentialVault.create(this)
                     )
-                    val updatedEndpoints = runner.preWarmTargets(tasksJson, endpointRepo.load())
+                    val summary = runner.preWarmSessionsAndSync(
+                        tasksJson = tasksJson,
+                        allAccountsJson = registeredAccountsJson,
+                        initialEndpoints = endpointRepo.load(),
+                        syncReservations = true
+                    )
+                    val updatedEndpoints = summary.updatedEndpoints
                     endpointRepo.save(updatedEndpoints)
                     if (updatedEndpoints.lastDetectedTime.isNotBlank()) {
                         endpointRepo.updateLastDetectedTime(
@@ -253,6 +260,9 @@ class StellaReservationService : Service() {
                             updatedEndpoints.lastDetectedEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                         )
                     }
+                    val summaryJson = summary.toJson().toString()
+                    prefs.edit().putString(KEY_LAST_PREWARM_SYNC_JSON, summaryJson).apply()
+                    MainActivity.notifyPreWarmSyncCompleted(summaryJson)
 
                     // Tighten the scheduled fire alarm timestamp if precision boundary calibration shifted it
                     // only when the armed schedule still matches the snapshot that started this pre-warm.
@@ -469,6 +479,8 @@ class StellaReservationService : Service() {
         const val KEY_TARGET_TIMESTAMP = "key_target_timestamp"
         const val KEY_RAW_TARGET_TIMESTAMP = "key_raw_target_timestamp"
         const val KEY_TASKS_JSON = "key_tasks_json"
+        const val KEY_REGISTERED_ACCOUNTS_JSON = "key_registered_accounts_json"
+        const val KEY_LAST_PREWARM_SYNC_JSON = "key_last_prewarm_sync_json"
         const val KEY_RETRY_COUNT = "key_retry_count"
         const val KEY_AGENT_CONFIG_JSON = "key_agent_config_json"
         const val KEY_LAST_REPORT_JSON = "key_last_report_json"
@@ -615,10 +627,16 @@ class StellaReservationService : Service() {
             tasksJson: String,
             retryCount: Int,
             bgEnabled: Boolean,
-            agentConfigJson: String? = null
+            agentConfigJson: String? = null,
+            registeredAccountsJson: String = ""
         ) {
             val vault = CredentialVault.create(context)
             val scrubbedTasks = vault.scrubTasksJson(tasksJson)
+            val scrubbedRegAccounts = if (registeredAccountsJson.isNotBlank()) {
+                vault.scrubAccountsMetadataJson(registeredAccountsJson)
+            } else {
+                ""
+            }
 
             val repo = PrefsServerEndpointRepository(getPrefs(context))
             val endpoints = repo.load()
@@ -635,6 +653,9 @@ class StellaReservationService : Service() {
                     .putString(KEY_TASKS_JSON, scrubbedTasks)
                     .putInt(KEY_RETRY_COUNT, retryCount.coerceIn(1, 20))
                     .putBoolean(KEY_BG_ENABLED, bgEnabled)
+                if (scrubbedRegAccounts.isNotBlank()) {
+                    editor.putString(KEY_REGISTERED_ACCOUNTS_JSON, scrubbedRegAccounts)
+                }
                 if (!agentConfigJson.isNullOrBlank()) {
                     editor.putString(KEY_AGENT_CONFIG_JSON, AgentSwarmConfig.fromJson(agentConfigJson).toJson().toString())
                 }

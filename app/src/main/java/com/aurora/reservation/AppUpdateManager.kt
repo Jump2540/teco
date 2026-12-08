@@ -1057,6 +1057,15 @@ object AndroidApkVerifier {
         )
     }
 
+    fun resolveInstallApkIntentFlags(isActivityContext: Boolean): Int {
+        val base = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        return if (isActivityContext) {
+            base or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        } else {
+            base or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+    }
+
     fun buildInstallApkIntent(context: Context, verifiedApk: File): Intent {
         val contentUri = FileProvider.getUriForFile(
             context,
@@ -1065,8 +1074,7 @@ object AndroidApkVerifier {
         )
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(contentUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(resolveInstallApkIntentFlags(context is android.app.Activity))
         }
     }
 

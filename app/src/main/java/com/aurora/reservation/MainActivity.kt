@@ -1207,6 +1207,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun syncRegisteredAccountsSnapshotNative(accountsJson: String): Boolean {
+            return runCatching {
+                val scrubbed = vault.scrubAccountsMetadataJson(accountsJson)
+                StellaReservationService.getPrefs(this@MainActivity).edit()
+                    .putString(StellaReservationService.KEY_REGISTERED_ACCOUNTS_JSON, scrubbed)
+                    .commit()
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun clearLastPreWarmSyncNative(): Boolean {
+            return runCatching {
+                StellaReservationService.getPrefs(this@MainActivity).edit()
+                    .remove(StellaReservationService.KEY_LAST_PREWARM_SYNC_JSON)
+                    .apply()
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
         fun preWarmSessionsAndNetworkNative(tasksJson: String) {
             ioExecutor.execute {
                 runCatching {
@@ -1216,9 +1237,18 @@ class MainActivity : AppCompatActivity() {
                         endpointRepo.updateClockSkew(ping.clockSkewMs, ping.clockUncertaintyMs)
                         evalJs("onPreWarmClockResult", ping.toJson().toString())
                     }
+                    val prefs = StellaReservationService.getPrefs(this@MainActivity)
+                    val registeredJson = prefs.getString(StellaReservationService.KEY_REGISTERED_ACCOUNTS_JSON, "[]") ?: "[]"
                     val runner = ReservationBatchRunner(httpClient, endpointDetector, vault)
-                    val updated = runner.preWarmTargets(tasksJson, endpointRepo.load())
-                    endpointRepo.save(updated)
+                    val summary = runner.preWarmSessionsAndSync(
+                        tasksJson = tasksJson,
+                        allAccountsJson = registeredJson,
+                        initialEndpoints = endpointRepo.load(),
+                        syncReservations = true
+                    )
+                    endpointRepo.save(summary.updatedEndpoints)
+                    val summaryJson = summary.toJson().toString()
+                    evalJs("onPreWarmSessionsResult", summaryJson)
                 }
             }
         }
@@ -1633,6 +1663,7 @@ class MainActivity : AppCompatActivity() {
                     put("agentConfigJson", prefs.getString(StellaReservationService.KEY_AGENT_CONFIG_JSON, ""))
                     put("lastReportJson", lastReport)
                     put("lastExecutionTime", lastExecutionTime)
+                    put("lastPreWarmSyncJson", prefs.getString(StellaReservationService.KEY_LAST_PREWARM_SYNC_JSON, "") ?: "")
                     val keyIter = policyJson.keys()
                     while (keyIter.hasNext()) {
                         val key = keyIter.next()
@@ -2155,6 +2186,13 @@ class MainActivity : AppCompatActivity() {
             val activity = instanceRef?.get() ?: return
             if (!activity.isFinishing && !activity.isDestroyed && targetTimestampMs > 0L) {
                 activity.evalJs("onScheduledTargetRecalibrated", targetTimestampMs)
+            }
+        }
+
+        fun notifyPreWarmSyncCompleted(summaryJson: String) {
+            val activity = instanceRef?.get() ?: return
+            if (!activity.isFinishing && !activity.isDestroyed && activity.isPageLoaded && summaryJson.isNotBlank()) {
+                activity.evalJs("onPreWarmSessionsResult", summaryJson)
             }
         }
 

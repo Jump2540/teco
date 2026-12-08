@@ -3458,7 +3458,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
     </div>
     <div class="splash-foot">
-        <span class="splash-ver-pill" id="splashVerPill">v1.18</span>
+        <span class="splash-ver-pill" id="splashVerPill">v1.19</span>
         <span class="splash-foot-dot" aria-hidden="true">·</span>
         <span>KST Precision Engine</span>
     </div>
@@ -3540,7 +3540,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             </button>
             <img id="hdrLogoImg" alt="테코" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMwMDAwMDAiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9Ii4xNCIgc3Ryb2tlLXdpZHRoPSIxIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjMuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMjUuOCw0NC40IEwyNS44LDE5LjYgQTYuMiw2LjIgMCAxLDAgMTkuNiwyNS44IEw0NC40LDI1LjggQTYuMiw2LjIgMCAxLDAgMzguMiwxOS42IEwzOC4yLDQ0LjQgQTYuMiw2LjIgMCAxLDAgNDQuNCwzOC4yIEwxOS42LDM4LjIgQTYuMiw2LjIgMCAxLDAgMjUuOCw0NC40IFoiLz48L3N2Zz4=" style="width:28px;height:28px;border-radius:8px;object-fit:contain;background:var(--md-surface);padding:2px;"/>
             <span class="app-logo">TECO</span>
-            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.18</button>
+            <button class="app-badge" onclick="openAboutModal()" title="시스템 아키텍처 정보">v1.19</button>
         </div>
         <div class="hdr-actions">
             <button class="icon-btn" onclick="toggleTheme()" aria-label="테마 전환"><span class="material-symbols-outlined" id="themeIcon">light_mode</span></button>
@@ -4156,7 +4156,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="setting-group">
             <div class="setting-caption">앱 중앙 업데이트</div>
-            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.18</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
+            <button type="button" class="setting-link" onclick="toggleAutoUpdateCheck()"><span><strong>실행 시 자동 업데이트 확인</strong><small id="update-version-sub">현재 버전 1.19</small></span><span class="setting-toggle" id="auto-update-toggle" role="switch" aria-label="실행 시 자동 업데이트 확인"></span></button>
             <div class="setting-link"><span>배포 소스</span><select id="update-source-mode" aria-label="업데이트 소스" onchange="onUpdateSourceModeChange()"><option value="GITHUB_RELEASES">GitHub Releases (공식)</option><option value="CUSTOM_MANIFEST">커스텀 HTTPS 매니페스트</option></select></div>
             <div class="update-config-card">
                 <div class="md-f" id="update-repo-wrap">
@@ -4530,7 +4530,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 <h4 id="about-general">앱 정보</h4>
                 <dl>
                     <div><dt>앱 이름</dt><dd>테코 (TECO)</dd></div>
-                    <div><dt>버전</dt><dd id="about-version-val">1.18 (build 19)</dd></div>
+                    <div><dt>버전</dt><dd id="about-version-val">1.19 (build 20)</dd></div>
                     <div><dt>중앙 업데이트</dt><dd><button type="button" class="btn btn-tonal btn-sm" onclick="closeAboutModal();checkForAppUpdateManual()">업데이트 확인 ↗</button></dd></div>
                     <div><dt>구동 환경</dt><dd id="about-runtime-env">Android WebView + Kotlin Native</dd></div>
                     <div><dt>대상 시스템</dt><dd>도봉구 테니스협회 (dbgta.or.kr)</dd></div>
@@ -5291,7 +5291,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         </div>
         <div class="modal-body upd-body" tabindex="0">
             <div class="upd-version-grid">
-                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.18</b><span id="upd-cur-code">build 19</span></div>
+                <div><small>현재 설치됨</small><b id="upd-cur-ver">v1.19</b><span id="upd-cur-code">build 20</span></div>
                 <div class="upd-arrow" aria-hidden="true">→</div>
                 <div><small>중앙 최신 버전</small><b id="upd-new-ver">—</b><span id="upd-new-code">확인 전</span></div>
             </div>
@@ -6954,11 +6954,34 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
         invalidateNativeVaultStatus();
         prefetchAllNativeVaultStatuses(registeredAccounts.map(a => a && a.id));
+        syncRegisteredAccountsSnapshotToNative();
+    }
+
+    function getRegisteredAccountsSnapshotJson() {
+        const list = (Array.isArray(registeredAccounts) ? registeredAccounts : []).map(a => ({
+            id: a?.id || '',
+            accountId: a?.id || '',
+            name: a?.name || '',
+            userId: a?.userId || '',
+            hasPassword: !!(a?.hasPassword || a?.userPw),
+            hasSession: !!(a?.hasSession || a?.phpsessid),
+            vaultDecryptError: !!a?.vaultDecryptError
+        }));
+        return JSON.stringify(list);
+    }
+
+    function syncRegisteredAccountsSnapshotToNative() {
+        if (window.AndroidBridge && window.AndroidBridge.syncRegisteredAccountsSnapshotNative) {
+            try {
+                window.AndroidBridge.syncRegisteredAccountsSnapshotNative(getRegisteredAccountsSnapshotJson());
+            } catch (_) {}
+        }
     }
 
     function saveRegisteredAccounts() {
         const cleaned = registeredAccounts.map(scrubSecretFieldsForStorage);
         safeSetStorageJson('aurora_registered_accounts', cleaned);
+        syncRegisteredAccountsSnapshotToNative();
         bumpUiStateVersion();
     }
 
@@ -7518,6 +7541,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
         try {
             const targets = typeof resolveSchedulerTargets === 'function' ? resolveSchedulerTargets() : accountsData;
+            syncRegisteredAccountsSnapshotToNative();
             window.AndroidBridge.setAgentSwarmConfigNative?.(JSON.stringify(agentSwarmConfig));
             window.AndroidBridge.scheduleReservationNative(
                 scheduledTargetTime,
@@ -9747,7 +9771,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.18',
+            version: 'v1.19',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -9760,7 +9784,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.18',
+            version: 'v1.19',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -9773,7 +9797,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.18',
+            version: 'v1.19',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -9883,6 +9907,56 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
         return Array.isArray(list) ? list : [];
     }
+
+    function countAccountBookedHoursOnDate(acc, ymd) {
+        if (!acc || !ymd) return 0;
+        const targetYmd = normalizeDateYmdString(ymd);
+        if (!targetYmd) return 0;
+        const hist = getAccountRealtimeReservationHistory(acc);
+        if (!Array.isArray(hist) || !hist.length) return 0;
+        let hours = 0;
+        hist.forEach(r => {
+            if (!r || isReservationCancelled(r) || !r.date) return;
+            const rYmd = normalizeDateYmdString(String(r.date).replace(/\./g, '-').trim());
+            if (rYmd !== targetYmd) return;
+            if (Number(r.hours) > 0) {
+                hours += Number(r.hours);
+                return;
+            }
+            const src = `${r.courtStr || ''} ${r.time || ''} ${r.time1 || ''} ${r.time2 || ''}`;
+            const matches = src.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/g);
+            if (matches && matches.length) {
+                matches.forEach(tok => {
+                    const m = tok.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/);
+                    if (m) {
+                        const s = Number(m[1]), e = Number(m[2]);
+                        hours += e > s ? (e - s) : 1;
+                    }
+                });
+            } else {
+                hours += 1;
+            }
+        });
+        return hours;
+    }
+    window.countAccountBookedHoursOnDate = countAccountBookedHoursOnDate;
+
+    function findSameDateReservationConflict(task, linkedAcc = null) {
+        if (!task || !task.date) return '';
+        const acc = linkedAcc || resolveLinkedAccountForTask(task) || findAnyAccountByIdentifier(task.accountId || task.userId || task.name)?.acc;
+        if (!acc) return '';
+        const normDate = normalizeDateYmdString(task.date);
+        if (!normDate) return '';
+        const existingHours = countAccountBookedHoursOnDate(acc, normDate);
+        if (existingHours <= 0) return '';
+        const t2 = String(task.time2 || '').trim();
+        const reqHours = (t2 && t2 !== '선택안함') ? 2 : 1;
+        if (existingHours >= 2 || existingHours + reqHours > 2) {
+            return `실서버 ${normDate} 이미 ${existingHours}시간 예약됨 (일일 2시간 상한 초과)`;
+        }
+        return '';
+    }
+    window.findSameDateReservationConflict = findSameDateReservationConflict;
 
     // 실시간 실제 예약 내역 기준으로 계정 선별 및 정렬 (예약 없는 계정 최우선 배정)
     function getEligibleAccounts(inactivityDays) {
@@ -11228,6 +11302,47 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
     }
 
+    function applyAccountSessionState(acc, nextStatus, hasSessionFlag = null) {
+        if (!acc || !nextStatus) return;
+        const st = String(nextStatus).toUpperCase();
+        acc.sessionStatus = st;
+        if (hasSessionFlag !== null) acc.hasSession = !!hasSessionFlag;
+        if (st === 'DECRYPT_ERROR') acc.vaultDecryptError = true;
+        else if (st === 'VALID') acc.vaultDecryptError = false;
+        const accKey = getAccountStableKey(acc);
+        if (accKey) liveSessionStatusStore[accKey] = st;
+        if (acc.id) liveSessionStatusStore[acc.id] = st;
+        if (acc.userId) liveSessionStatusStore[acc.userId] = st;
+    }
+
+    function applyAccountReservationsCache(acc, reservations, fetchedAtMs = Date.now(), idxHint = -1) {
+        if (!acc || !Array.isArray(reservations)) return;
+        const resvAccs = getResvAccounts();
+        const accKey = getAccountStableKey(acc);
+        const idx = idxHint >= 0 ? idxHint : resvAccs.findIndex(a =>
+            a === acc ||
+            (accKey && getAccountStableKey(a) === accKey) ||
+            (acc.id && a.id === acc.id) ||
+            (acc.userId && a.userId && a.userId.trim().toLowerCase() === acc.userId.trim().toLowerCase())
+        );
+        if (accKey) realtimeReservationsStore[accKey] = reservations;
+        if (acc.id) realtimeReservationsStore[acc.id] = reservations;
+        if (acc.userId) {
+            realtimeReservationsStore['uid_' + String(acc.userId).trim().toLowerCase()] = reservations;
+            realtimeReservationsStore[acc.userId] = reservations;
+        }
+        if (isAccountNameUniqueInList(acc.name)) {
+            realtimeReservationsStore[acc.name] = reservations;
+        }
+        if (idx >= 0) {
+            realtimeReservationsStore[idx] = reservations;
+            allReservationsCache[idx] = reservations;
+        }
+        if (accKey) _resvFetchedAtStore[accKey] = fetchedAtMs;
+        if (acc.id) _resvFetchedAtStore[acc.id] = fetchedAtMs;
+        if (acc.userId) _resvFetchedAtStore['uid_' + String(acc.userId).trim().toLowerCase()] = fetchedAtMs;
+    }
+
     function onReservationFetchResult(accountId, success, data) {
         clearFetchTimer(String(accountId || ''));
         const resvAccs = getResvAccounts();
@@ -11293,24 +11408,13 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         const accKey = getAccountStableKey(acc);
 
         if (success && reservations !== null && !isSessionExpired && !schemaMismatch) {
-            acc.sessionStatus = 'VALID';
-            liveSessionStatusStore[accKey] = 'VALID';
-            if (acc.userId) liveSessionStatusStore[acc.userId] = 'VALID';
+            applyAccountSessionState(acc, 'VALID', true);
             safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
             completeSessionMotion(accKey, true);
 
-            realtimeReservationsStore[accKey] = reservations;
-            if (acc.userId) realtimeReservationsStore['uid_' + String(acc.userId).trim().toLowerCase()] = reservations;
-            if (isAccountNameUniqueInList(acc.name)) {
-                realtimeReservationsStore[acc.name] = reservations;
-            }
-            if (idx >= 0) realtimeReservationsStore[idx] = reservations;
+            applyAccountReservationsCache(acc, reservations, Date.now(), idx);
             safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
-            const fetchedAtMs = Date.now();
-            _resvFetchedAtStore[accKey] = fetchedAtMs;
-            if (acc.userId) _resvFetchedAtStore['uid_' + String(acc.userId).trim().toLowerCase()] = fetchedAtMs;
             safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
-            if (idx >= 0) allReservationsCache[idx] = reservations;
         } else if (schemaMismatch) {
             completeSessionMotion(accKey, false);
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: false, schemaMismatch: true };
@@ -11962,6 +12066,166 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                         appendLog(`[SYNC] T-35s 정밀 시계 재보정 완료 (${serverConfig.clockSkewMs >= 0 ? '+' : ''}${serverConfig.clockSkewMs}ms · 오차 ±${serverConfig.clockUncertaintyMs}ms)`, 'system');
                     }
                 }
+            }
+        } catch (_) {}
+    };
+
+    let _lastPreWarmSyncedAt = 0;
+    window.onPreWarmSessionsResult = function(jsonStr, opts = {}) {
+        try {
+            const res = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+            if (!res || typeof res !== 'object' || !Array.isArray(res.items)) return;
+            const syncedAtMs = Number(res.syncedAtEpochMs) || Date.now();
+            if (!opts.force && res.syncedAtEpochMs && syncedAtMs === _lastPreWarmSyncedAt) return;
+            _lastPreWarmSyncedAt = syncedAtMs;
+
+            let touchedReg = false;
+            let touchedTasks = false;
+            let anyResvUpdated = false;
+            const targetErrors = [];
+
+            res.items.forEach(item => {
+                if (!item || typeof item !== 'object') return;
+                const uidLow = String(item.userId || '').trim().toLowerCase();
+                const accMatch = findAnyAccountByIdentifier(item.accountId) ||
+                    (uidLow ? findAnyAccountByIdentifier(item.userId) : null) ||
+                    (uidLow ? findAnyAccountByIdentifier(`uid_${uidLow}`) : null) ||
+                    (item.name && isAccountNameUniqueInList(item.name) ? findAnyAccountByIdentifier(item.name) : null);
+                const acc = accMatch ? accMatch.acc : null;
+                const accKey = acc ? getAccountStableKey(acc) : String(item.accountId || (uidLow ? `uid_${uidLow}` : '')).trim();
+                const st = String(item.status || 'UNKNOWN').toUpperCase();
+
+                if (acc) {
+                    if (st === 'VALID') {
+                        applyAccountSessionState(acc, 'VALID', true);
+                        touchedReg = true;
+                        if (accKey) completeSessionMotion(accKey, true);
+                        if (item.reservationsSynced && Array.isArray(item.reservations)) {
+                            applyAccountReservationsCache(acc, item.reservations, syncedAtMs);
+                            anyResvUpdated = true;
+                        }
+                    } else if (st === 'DECRYPT_ERROR') {
+                        applyAccountSessionState(acc, 'DECRYPT_ERROR', false);
+                        touchedReg = true;
+                        if (accKey) completeSessionMotion(accKey, false);
+                    } else if (st === 'EXPIRED' || st === 'MISSING') {
+                        applyAccountSessionState(acc, st, st === 'MISSING' ? false : !!item.hasSession);
+                        touchedReg = true;
+                        if (accKey) completeSessionMotion(accKey, false);
+                    } else if (accKey) {
+                        completeSessionMotion(accKey, false);
+                    }
+                } else if (accKey) {
+                    if (st === 'VALID' || st === 'EXPIRED' || st === 'DECRYPT_ERROR' || st === 'MISSING') {
+                        liveSessionStatusStore[accKey] = st;
+                        if (item.userId) liveSessionStatusStore[item.userId] = st;
+                    }
+                    completeSessionMotion(accKey, st === 'VALID');
+                }
+
+                accountsData.forEach(t => {
+                    if (!t) return;
+                    const tUid = String(t.userId || '').trim().toLowerCase();
+                    const matches = (item.accountId && (t.accountId === item.accountId || t.id === item.accountId)) ||
+                        (uidLow && tUid === uidLow);
+                    if (!matches) return;
+                    if (st === 'VALID') {
+                        if (!t.hasSession || t.vaultDecryptError) {
+                            t.hasSession = true;
+                            t.vaultDecryptError = false;
+                            touchedTasks = true;
+                        }
+                    } else if (st === 'DECRYPT_ERROR') {
+                        t.vaultDecryptError = true;
+                        touchedTasks = true;
+                    } else if (st === 'MISSING' && t.hasSession) {
+                        t.hasSession = false;
+                        touchedTasks = true;
+                    }
+                });
+
+                if (item.isTarget && (st === 'EXPIRED' || st === 'DECRYPT_ERROR' || st === 'MISSING')) {
+                    const label = item.name || acc?.name || item.accountId || '대상 계정';
+                    const reason = st === 'DECRYPT_ERROR' ? 'Keystore 복호화 오류' : (st === 'MISSING' ? '세션 미등록' : '세션 만료(재로그인 실패)');
+                    targetErrors.push(`${label}: ${reason}`);
+                }
+            });
+
+            safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+            if (anyResvUpdated) {
+                safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
+                safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
+            }
+            if (touchedReg) {
+                const cleaned = registeredAccounts.map(scrubSecretFieldsForStorage);
+                safeSetStorageJson('aurora_registered_accounts', cleaned);
+            }
+            if (touchedTasks) autoSave();
+
+            const conflictMsgs = [];
+            const seenConflicts = new Set();
+            if (Array.isArray(res.conflictWarnings)) {
+                res.conflictWarnings.forEach(cw => {
+                    if (!cw || !cw.message) return;
+                    const k = `${cw.accountId || ''}|${cw.date || ''}`;
+                    seenConflicts.add(k);
+                    conflictMsgs.push(cw.message);
+                });
+            }
+            const activeTargets = typeof resolveSchedulerTargets === 'function' ? resolveSchedulerTargets() : [];
+            activeTargets.forEach(t => {
+                const msg = findSameDateReservationConflict(t);
+                if (!msg) return;
+                const k = `${t.accountId || t.userId || ''}|${normalizeDateYmdString(t.date || '')}`;
+                if (!seenConflicts.has(k)) {
+                    seenConflicts.add(k);
+                    conflictMsgs.push(`${t.name || t.accountId || '작업'}: ${msg}`);
+                }
+            });
+
+            withSyncMotionSuppressed(() => {
+                renderRegisteredAccounts(false);
+                renderCards();
+                window.txRenderSessions?.();
+                window.renderWorkBoard?.(false);
+                if (anyResvUpdated) {
+                    window.renderAllReservationsView?.();
+                    window.rxMarkUpdated?.(false);
+                }
+                window.renderDashboard?.();
+                window.refreshHub?.(true);
+                window.saRefreshIfOpen?.();
+                window.syncFolioConsole?.();
+                window.rcRender?.();
+                window.refreshDiagnosticResultsIfOpen?.();
+            });
+
+            const total = Number(res.totalAccounts) || res.items.length;
+            const validCnt = Number(res.validCount) || 0;
+            const refrCnt = Number(res.refreshedCount) || 0;
+            const syncCnt = Number(res.reservationSyncedCount) || 0;
+            const issueCount = targetErrors.length + conflictMsgs.length;
+            appendLog(
+                `[PREWARM] 전체 세션 ${total}개 검증 완료 — 유효 ${validCnt}(갱신 ${refrCnt}) · 예약동기화 ${syncCnt}` +
+                (issueCount > 0 ? ` · 점검필요 ${issueCount}건` : ''),
+                issueCount > 0 ? 'error' : 'success'
+            );
+
+            if (issueCount > 0) {
+                const detailLines = [...targetErrors, ...conflictMsgs];
+                detailLines.forEach(line => appendLog(`[PREWARM][WARN] ${line}`, 'error'));
+                const remainMs = scheduledTargetTime ? (scheduledTargetTime - Date.now()) : Infinity;
+                showToast('사전 세션·중복 점검 필요', 'warning', detailLines[0], 'warn');
+                if (!opts.silent && remainMs > 6000) {
+                    window.openDetailNotice?.('예약 실행 전 세션 · 중복 점검 알림', detailLines.join('\n'));
+                }
+            } else if (!opts.silent && total > 0) {
+                showToast(
+                    '전체 세션 사전 검증·동기화 완료',
+                    'verified_user',
+                    `총 ${total}개 중 ${validCnt}개 정상 · 예약내역 ${syncCnt}개 최신화`,
+                    'success'
+                );
             }
         } catch (_) {}
     };
@@ -13137,6 +13401,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 } else if (prev && prev.transport && next.transport && prev.transport !== next.transport) {
                     appendLog(`[NET] 네트워크 전환 감지 (${prev.transport} → ${next.transport})`, 'system');
                 }
+                window.onNetworkRecoveredForUpdates?.();
             }
             window.syncFolioConsole?.();
             bumpUiStateVersion();
@@ -13271,6 +13536,10 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 window.AndroidBridge.clearLastExecutionResultNative?.();
                 handleNativeSchedulerReport(report, nativeStatus.lastReportJson, '백그라운드 예약 실행');
             }
+            if (nativeStatus.lastPreWarmSyncJson && nativeStatus.lastPreWarmSyncJson.length > 10) {
+                window.AndroidBridge.clearLastPreWarmSyncNative?.();
+                window.onPreWarmSessionsResult?.(nativeStatus.lastPreWarmSyncJson, { fromBackground: true, silent: true });
+            }
 
             if (nativeStatus.isRunning) {
                 isTimerWaiting = false;
@@ -13376,15 +13645,35 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             const cur = Date.now();
             const diff = scheduledTargetTime - cur;
 
-            // T-38s~T-5s: pre-warm endpoint detection, TLS socket, clock skew, and PHP sessions
+            // T-38s~T-5s: pre-warm endpoint detection, TLS socket, clock skew, and full session/reservation sync
             if (diff > 5000 && diff <= 38000 && _preWarmTriggeredForTarget !== scheduledTargetTime) {
                 _preWarmTriggeredForTarget = scheduledTargetTime;
+                const schedTargets = resolveSchedulerTargets();
+                syncRegisteredAccountsSnapshotToNative();
+                if (typeof startSessionMotion === 'function') {
+                    const seenMotionKeys = new Set();
+                    registeredAccounts.forEach(acc => {
+                        const k = getAccountStableKey(acc) || acc?.id;
+                        if (k && !seenMotionKeys.has(k)) {
+                            seenMotionKeys.add(k);
+                            startSessionMotion(k, 'refresh', 26, true);
+                        }
+                    });
+                    schedTargets.forEach(t => {
+                        const k = getAccountStableKey(t) || t?.accountId;
+                        if (k && !seenMotionKeys.has(k)) {
+                            seenMotionKeys.add(k);
+                            startSessionMotion(k, 'refresh', 26, true);
+                        }
+                    });
+                }
+                appendLog(`[PREWARM] T-35s 사전 준비 개시 — 전체 세션(${registeredAccounts.length || schedTargets.length}개) 검증 및 예약 내역 동기화 중...`, 'system');
                 if (serverConfig.autoDetect && !isServerEndpointFresh()) {
                     try { runServerAutoDetection(false); } catch (_) {}
                 }
                 if (window.AndroidBridge && window.AndroidBridge.preWarmSessionsAndNetworkNative) {
                     try {
-                        window.AndroidBridge.preWarmSessionsAndNetworkNative(JSON.stringify(resolveSchedulerTargets()));
+                        window.AndroidBridge.preWarmSessionsAndNetworkNative(JSON.stringify(schedTargets));
                     } catch (_) {}
                 }
             }
@@ -13568,6 +13857,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
 
         if (isBgEnabled && window.AndroidBridge && window.AndroidBridge.scheduleReservationNative) {
+            syncRegisteredAccountsSnapshotToNative();
             if (window.AndroidBridge.setAgentSwarmConfigNative) {
                 try { window.AndroidBridge.setAgentSwarmConfigNative(JSON.stringify(agentSwarmConfig)); } catch (_) {}
             }
@@ -16325,6 +16615,9 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             const past = diffDays !== null ? diffDays < 0 : (!!dt && dt < new Date());
             const warns = getTaskValidationWarnings(t);
             const errWarn = warns.find(w => w.level === 'error');
+            const serverConflict = typeof window.findSameDateReservationConflict === 'function'
+                ? window.findSameDateReservationConflict(t, acc)
+                : '';
             const fbs = window.fbCandidates ? window.fbCandidates(t) : [];
             let reason = '';
             if (t.vaultDecryptError || acc?.vaultDecryptError || liveSt === 'DECRYPT_ERROR') reason = 'Keystore 복호화 오류 (복구 필요)';
@@ -16334,6 +16627,7 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             else if (!dt) reason = '날짜 형식 오류';
             else if (past) reason = '지난 이용일';
             else if (errWarn) reason = errWarn.text;
+            else if (serverConflict) reason = serverConflict;
             else if (!hasAccountSession(acc || t) && !(t.userId && (t.hasPassword || t.userPw || acc?.hasPassword))) reason = '인증 정보 없음';
             else if (liveSt === 'EXPIRED' && !(t.hasPassword || t.userPw || acc?.hasPassword)) reason = '세션 만료 (재로그인 필요)';
             return {
@@ -17688,31 +17982,10 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
         }
 
         function countBookedHoursOnDate(acc, ymd) {
-            if (!acc || !ymd) return 0;
-            const hist = typeof getAccountRealtimeReservationHistory === 'function' ? getAccountRealtimeReservationHistory(acc) : [];
-            if (!Array.isArray(hist) || !hist.length) return 0;
-            let hours = 0;
-            hist.forEach(r => {
-                if (!r || isReservationCancelled(r) || !r.date) return;
-                const d = parseLocalYmd(String(r.date).replace(/\./g, '-').trim());
-                if (!d) return;
-                const rYmd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                if (rYmd !== ymd) return;
-                const src = `${r.courtStr || ''} ${r.time || ''} ${r.time1 || ''} ${r.time2 || ''}`;
-                const matches = src.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/g);
-                if (matches && matches.length) {
-                    matches.forEach(tok => {
-                        const m = tok.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/);
-                        if (m) {
-                            const s = Number(m[1]), e = Number(m[2]);
-                            hours += e > s ? (e - s) : 1;
-                        }
-                    });
-                } else {
-                    hours += 1;
-                }
-            });
-            return hours;
+            if (typeof window.countAccountBookedHoursOnDate === 'function') {
+                return window.countAccountBookedHoursOnDate(acc, ymd);
+            }
+            return 0;
         }
 
         function setRuleBox(el, level, text) {
@@ -18692,8 +18965,8 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
     (function () {
         const $ = id => document.getElementById(id);
         let versionInfo = {
-            versionName: '1.18',
-            versionCode: 19,
+            versionName: '1.19',
+            versionCode: 20,
             sourceMode: 'GITHUB_RELEASES',
             githubRepo: 'Jump2540/teco',
             customManifestUrl: '',
@@ -18914,6 +19187,25 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             }
         };
 
+        let autoUpdateCheckDone = false;
+        let autoUpdateNeedsRetry = false;
+        window.onNetworkRecoveredForUpdates = function () {
+            if (autoUpdateCheckDone || !autoUpdateNeedsRetry) return;
+            if (versionInfo.autoCheckEnabled === false) return;
+            if (window.AndroidBridge && window.AndroidBridge.checkForAppUpdateNative) {
+                autoUpdateNeedsRetry = false;
+                try { window.AndroidBridge.checkForAppUpdateNative(false); } catch (_) {}
+            }
+        };
+        window._markAutoUpdatePendingOnOnline = function () {
+            if (!autoUpdateCheckDone && versionInfo.autoCheckEnabled !== false) {
+                autoUpdateNeedsRetry = true;
+                if ($('update-status-note')) {
+                    $('update-status-note').textContent = '오프라인 상태 · 네트워크 연결 시 자동으로 업데이트를 확인합니다';
+                }
+            }
+        };
+
         function onAppUpdateCheckResult(rawJson) {
             let res;
             try {
@@ -18933,6 +19225,9 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             if (!res.success) {
                 const msg = res.errorMessage || '업데이트 정보를 가져오지 못했습니다.';
                 const isSilentMissingRelease = !res.manual && msg.includes('HTTP 404');
+                if (!res.manual && !isSilentMissingRelease) {
+                    autoUpdateNeedsRetry = true;
+                }
                 if ($('update-status-note')) {
                     $('update-status-note').textContent = isSilentMissingRelease
                         ? '게시된 공식 릴리스가 아직 없습니다 (수동 확인 가능)'
@@ -18943,6 +19238,9 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
                 }
                 return;
             }
+
+            autoUpdateCheckDone = true;
+            autoUpdateNeedsRetry = false;
 
             if (res.hasUpdate && res.manifest) {
                 latestManifest = res.manifest;
@@ -19082,6 +19380,12 @@ html.motion-lite :is(.sm-row, .hub-session-row, .rx-account, .tx-session-row, .d
             if (vInfo.autoCheckEnabled !== false) {
                 setTimeout(() => {
                     try {
+                        const offlineNow = window._liveNetworkState?.isOnline === false ||
+                            (typeof navigator !== 'undefined' && navigator.onLine === false);
+                        if (offlineNow) {
+                            window._markAutoUpdatePendingOnOnline?.();
+                            return;
+                        }
                         window.AndroidBridge?.checkForAppUpdateNative?.(false);
                     } catch (_) {}
                 }, 1200);

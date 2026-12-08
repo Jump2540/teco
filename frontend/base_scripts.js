@@ -1633,11 +1633,34 @@
         }
         invalidateNativeVaultStatus();
         prefetchAllNativeVaultStatuses(registeredAccounts.map(a => a && a.id));
+        syncRegisteredAccountsSnapshotToNative();
+    }
+
+    function getRegisteredAccountsSnapshotJson() {
+        const list = (Array.isArray(registeredAccounts) ? registeredAccounts : []).map(a => ({
+            id: a?.id || '',
+            accountId: a?.id || '',
+            name: a?.name || '',
+            userId: a?.userId || '',
+            hasPassword: !!(a?.hasPassword || a?.userPw),
+            hasSession: !!(a?.hasSession || a?.phpsessid),
+            vaultDecryptError: !!a?.vaultDecryptError
+        }));
+        return JSON.stringify(list);
+    }
+
+    function syncRegisteredAccountsSnapshotToNative() {
+        if (window.AndroidBridge && window.AndroidBridge.syncRegisteredAccountsSnapshotNative) {
+            try {
+                window.AndroidBridge.syncRegisteredAccountsSnapshotNative(getRegisteredAccountsSnapshotJson());
+            } catch (_) {}
+        }
     }
 
     function saveRegisteredAccounts() {
         const cleaned = registeredAccounts.map(scrubSecretFieldsForStorage);
         safeSetStorageJson('aurora_registered_accounts', cleaned);
+        syncRegisteredAccountsSnapshotToNative();
         bumpUiStateVersion();
     }
 
@@ -2197,6 +2220,7 @@
         }
         try {
             const targets = typeof resolveSchedulerTargets === 'function' ? resolveSchedulerTargets() : accountsData;
+            syncRegisteredAccountsSnapshotToNative();
             window.AndroidBridge.setAgentSwarmConfigNative?.(JSON.stringify(agentSwarmConfig));
             window.AndroidBridge.scheduleReservationNative(
                 scheduledTargetTime,
@@ -4426,7 +4450,7 @@
             id: 'smart_easy_booking',
             name: '스마트 자동 배정',
             author: 'TECO Official',
-            version: 'v1.18',
+            version: 'v1.19',
             icon: 'auto_awesome',
             desc: '다음 일요일/토요일 등 특정 일자에 원하는 코트와 시간대를 지정하면, 최근 7일 동안 예약 이력이 없는 계정을 우선 선별하여 계정당 최대 2타임씩 균등 배정합니다.',
             category: '스케줄링 & 자동 분배',
@@ -4439,7 +4463,7 @@
             id: 'session_integrity_checker',
             name: '세션 무결성 진단기',
             author: 'TECO Official',
-            version: 'v1.18',
+            version: 'v1.19',
             icon: 'lock_reset',
             desc: '등록된 모든 계정의 로그인 세션(PHPSESSID) 및 uniq_id의 유효성을 백그라운드에서 검증하고 만료된 계정을 식별합니다.',
             category: '계정 보안 & 진단',
@@ -4452,7 +4476,7 @@
             id: 'court_success_reporter',
             name: '예약 통계 및 회전율 분석기',
             author: 'TECO Official',
-            version: 'v1.18',
+            version: 'v1.19',
             icon: 'analytics',
             desc: '코트별/시간대별 예약 작업 분포와 계정별 마지막 실행 시점을 한눈에 파악할 수 있는 상세 통계 리포트를 출력합니다.',
             category: '통계 & 리포트',
@@ -4562,6 +4586,56 @@
         }
         return Array.isArray(list) ? list : [];
     }
+
+    function countAccountBookedHoursOnDate(acc, ymd) {
+        if (!acc || !ymd) return 0;
+        const targetYmd = normalizeDateYmdString(ymd);
+        if (!targetYmd) return 0;
+        const hist = getAccountRealtimeReservationHistory(acc);
+        if (!Array.isArray(hist) || !hist.length) return 0;
+        let hours = 0;
+        hist.forEach(r => {
+            if (!r || isReservationCancelled(r) || !r.date) return;
+            const rYmd = normalizeDateYmdString(String(r.date).replace(/\./g, '-').trim());
+            if (rYmd !== targetYmd) return;
+            if (Number(r.hours) > 0) {
+                hours += Number(r.hours);
+                return;
+            }
+            const src = `${r.courtStr || ''} ${r.time || ''} ${r.time1 || ''} ${r.time2 || ''}`;
+            const matches = src.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/g);
+            if (matches && matches.length) {
+                matches.forEach(tok => {
+                    const m = tok.match(/(\d{1,2})(?::\d{2})?\s*[~-]\s*(\d{1,2})(?::\d{2})?/);
+                    if (m) {
+                        const s = Number(m[1]), e = Number(m[2]);
+                        hours += e > s ? (e - s) : 1;
+                    }
+                });
+            } else {
+                hours += 1;
+            }
+        });
+        return hours;
+    }
+    window.countAccountBookedHoursOnDate = countAccountBookedHoursOnDate;
+
+    function findSameDateReservationConflict(task, linkedAcc = null) {
+        if (!task || !task.date) return '';
+        const acc = linkedAcc || resolveLinkedAccountForTask(task) || findAnyAccountByIdentifier(task.accountId || task.userId || task.name)?.acc;
+        if (!acc) return '';
+        const normDate = normalizeDateYmdString(task.date);
+        if (!normDate) return '';
+        const existingHours = countAccountBookedHoursOnDate(acc, normDate);
+        if (existingHours <= 0) return '';
+        const t2 = String(task.time2 || '').trim();
+        const reqHours = (t2 && t2 !== '선택안함') ? 2 : 1;
+        if (existingHours >= 2 || existingHours + reqHours > 2) {
+            return `실서버 ${normDate} 이미 ${existingHours}시간 예약됨 (일일 2시간 상한 초과)`;
+        }
+        return '';
+    }
+    window.findSameDateReservationConflict = findSameDateReservationConflict;
 
     // 실시간 실제 예약 내역 기준으로 계정 선별 및 정렬 (예약 없는 계정 최우선 배정)
     function getEligibleAccounts(inactivityDays) {
@@ -5907,6 +5981,47 @@
         }
     }
 
+    function applyAccountSessionState(acc, nextStatus, hasSessionFlag = null) {
+        if (!acc || !nextStatus) return;
+        const st = String(nextStatus).toUpperCase();
+        acc.sessionStatus = st;
+        if (hasSessionFlag !== null) acc.hasSession = !!hasSessionFlag;
+        if (st === 'DECRYPT_ERROR') acc.vaultDecryptError = true;
+        else if (st === 'VALID') acc.vaultDecryptError = false;
+        const accKey = getAccountStableKey(acc);
+        if (accKey) liveSessionStatusStore[accKey] = st;
+        if (acc.id) liveSessionStatusStore[acc.id] = st;
+        if (acc.userId) liveSessionStatusStore[acc.userId] = st;
+    }
+
+    function applyAccountReservationsCache(acc, reservations, fetchedAtMs = Date.now(), idxHint = -1) {
+        if (!acc || !Array.isArray(reservations)) return;
+        const resvAccs = getResvAccounts();
+        const accKey = getAccountStableKey(acc);
+        const idx = idxHint >= 0 ? idxHint : resvAccs.findIndex(a =>
+            a === acc ||
+            (accKey && getAccountStableKey(a) === accKey) ||
+            (acc.id && a.id === acc.id) ||
+            (acc.userId && a.userId && a.userId.trim().toLowerCase() === acc.userId.trim().toLowerCase())
+        );
+        if (accKey) realtimeReservationsStore[accKey] = reservations;
+        if (acc.id) realtimeReservationsStore[acc.id] = reservations;
+        if (acc.userId) {
+            realtimeReservationsStore['uid_' + String(acc.userId).trim().toLowerCase()] = reservations;
+            realtimeReservationsStore[acc.userId] = reservations;
+        }
+        if (isAccountNameUniqueInList(acc.name)) {
+            realtimeReservationsStore[acc.name] = reservations;
+        }
+        if (idx >= 0) {
+            realtimeReservationsStore[idx] = reservations;
+            allReservationsCache[idx] = reservations;
+        }
+        if (accKey) _resvFetchedAtStore[accKey] = fetchedAtMs;
+        if (acc.id) _resvFetchedAtStore[acc.id] = fetchedAtMs;
+        if (acc.userId) _resvFetchedAtStore['uid_' + String(acc.userId).trim().toLowerCase()] = fetchedAtMs;
+    }
+
     function onReservationFetchResult(accountId, success, data) {
         clearFetchTimer(String(accountId || ''));
         const resvAccs = getResvAccounts();
@@ -5972,24 +6087,13 @@
         const accKey = getAccountStableKey(acc);
 
         if (success && reservations !== null && !isSessionExpired && !schemaMismatch) {
-            acc.sessionStatus = 'VALID';
-            liveSessionStatusStore[accKey] = 'VALID';
-            if (acc.userId) liveSessionStatusStore[acc.userId] = 'VALID';
+            applyAccountSessionState(acc, 'VALID', true);
             safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
             completeSessionMotion(accKey, true);
 
-            realtimeReservationsStore[accKey] = reservations;
-            if (acc.userId) realtimeReservationsStore['uid_' + String(acc.userId).trim().toLowerCase()] = reservations;
-            if (isAccountNameUniqueInList(acc.name)) {
-                realtimeReservationsStore[acc.name] = reservations;
-            }
-            if (idx >= 0) realtimeReservationsStore[idx] = reservations;
+            applyAccountReservationsCache(acc, reservations, Date.now(), idx);
             safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
-            const fetchedAtMs = Date.now();
-            _resvFetchedAtStore[accKey] = fetchedAtMs;
-            if (acc.userId) _resvFetchedAtStore['uid_' + String(acc.userId).trim().toLowerCase()] = fetchedAtMs;
             safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
-            if (idx >= 0) allReservationsCache[idx] = reservations;
         } else if (schemaMismatch) {
             completeSessionMotion(accKey, false);
             if (idx >= 0) allReservationsCache[idx] = { error: true, expired: false, schemaMismatch: true };
@@ -6641,6 +6745,166 @@
                         appendLog(`[SYNC] T-35s 정밀 시계 재보정 완료 (${serverConfig.clockSkewMs >= 0 ? '+' : ''}${serverConfig.clockSkewMs}ms · 오차 ±${serverConfig.clockUncertaintyMs}ms)`, 'system');
                     }
                 }
+            }
+        } catch (_) {}
+    };
+
+    let _lastPreWarmSyncedAt = 0;
+    window.onPreWarmSessionsResult = function(jsonStr, opts = {}) {
+        try {
+            const res = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+            if (!res || typeof res !== 'object' || !Array.isArray(res.items)) return;
+            const syncedAtMs = Number(res.syncedAtEpochMs) || Date.now();
+            if (!opts.force && res.syncedAtEpochMs && syncedAtMs === _lastPreWarmSyncedAt) return;
+            _lastPreWarmSyncedAt = syncedAtMs;
+
+            let touchedReg = false;
+            let touchedTasks = false;
+            let anyResvUpdated = false;
+            const targetErrors = [];
+
+            res.items.forEach(item => {
+                if (!item || typeof item !== 'object') return;
+                const uidLow = String(item.userId || '').trim().toLowerCase();
+                const accMatch = findAnyAccountByIdentifier(item.accountId) ||
+                    (uidLow ? findAnyAccountByIdentifier(item.userId) : null) ||
+                    (uidLow ? findAnyAccountByIdentifier(`uid_${uidLow}`) : null) ||
+                    (item.name && isAccountNameUniqueInList(item.name) ? findAnyAccountByIdentifier(item.name) : null);
+                const acc = accMatch ? accMatch.acc : null;
+                const accKey = acc ? getAccountStableKey(acc) : String(item.accountId || (uidLow ? `uid_${uidLow}` : '')).trim();
+                const st = String(item.status || 'UNKNOWN').toUpperCase();
+
+                if (acc) {
+                    if (st === 'VALID') {
+                        applyAccountSessionState(acc, 'VALID', true);
+                        touchedReg = true;
+                        if (accKey) completeSessionMotion(accKey, true);
+                        if (item.reservationsSynced && Array.isArray(item.reservations)) {
+                            applyAccountReservationsCache(acc, item.reservations, syncedAtMs);
+                            anyResvUpdated = true;
+                        }
+                    } else if (st === 'DECRYPT_ERROR') {
+                        applyAccountSessionState(acc, 'DECRYPT_ERROR', false);
+                        touchedReg = true;
+                        if (accKey) completeSessionMotion(accKey, false);
+                    } else if (st === 'EXPIRED' || st === 'MISSING') {
+                        applyAccountSessionState(acc, st, st === 'MISSING' ? false : !!item.hasSession);
+                        touchedReg = true;
+                        if (accKey) completeSessionMotion(accKey, false);
+                    } else if (accKey) {
+                        completeSessionMotion(accKey, false);
+                    }
+                } else if (accKey) {
+                    if (st === 'VALID' || st === 'EXPIRED' || st === 'DECRYPT_ERROR' || st === 'MISSING') {
+                        liveSessionStatusStore[accKey] = st;
+                        if (item.userId) liveSessionStatusStore[item.userId] = st;
+                    }
+                    completeSessionMotion(accKey, st === 'VALID');
+                }
+
+                accountsData.forEach(t => {
+                    if (!t) return;
+                    const tUid = String(t.userId || '').trim().toLowerCase();
+                    const matches = (item.accountId && (t.accountId === item.accountId || t.id === item.accountId)) ||
+                        (uidLow && tUid === uidLow);
+                    if (!matches) return;
+                    if (st === 'VALID') {
+                        if (!t.hasSession || t.vaultDecryptError) {
+                            t.hasSession = true;
+                            t.vaultDecryptError = false;
+                            touchedTasks = true;
+                        }
+                    } else if (st === 'DECRYPT_ERROR') {
+                        t.vaultDecryptError = true;
+                        touchedTasks = true;
+                    } else if (st === 'MISSING' && t.hasSession) {
+                        t.hasSession = false;
+                        touchedTasks = true;
+                    }
+                });
+
+                if (item.isTarget && (st === 'EXPIRED' || st === 'DECRYPT_ERROR' || st === 'MISSING')) {
+                    const label = item.name || acc?.name || item.accountId || '대상 계정';
+                    const reason = st === 'DECRYPT_ERROR' ? 'Keystore 복호화 오류' : (st === 'MISSING' ? '세션 미등록' : '세션 만료(재로그인 실패)');
+                    targetErrors.push(`${label}: ${reason}`);
+                }
+            });
+
+            safeSetStorageJson('aurora_live_session_status', liveSessionStatusStore);
+            if (anyResvUpdated) {
+                safeSetStorageJson('aurora_realtime_reservations', realtimeReservationsStore);
+                safeSetStorageJson('aurora_realtime_resv_fetched_at', _resvFetchedAtStore);
+            }
+            if (touchedReg) {
+                const cleaned = registeredAccounts.map(scrubSecretFieldsForStorage);
+                safeSetStorageJson('aurora_registered_accounts', cleaned);
+            }
+            if (touchedTasks) autoSave();
+
+            const conflictMsgs = [];
+            const seenConflicts = new Set();
+            if (Array.isArray(res.conflictWarnings)) {
+                res.conflictWarnings.forEach(cw => {
+                    if (!cw || !cw.message) return;
+                    const k = `${cw.accountId || ''}|${cw.date || ''}`;
+                    seenConflicts.add(k);
+                    conflictMsgs.push(cw.message);
+                });
+            }
+            const activeTargets = typeof resolveSchedulerTargets === 'function' ? resolveSchedulerTargets() : [];
+            activeTargets.forEach(t => {
+                const msg = findSameDateReservationConflict(t);
+                if (!msg) return;
+                const k = `${t.accountId || t.userId || ''}|${normalizeDateYmdString(t.date || '')}`;
+                if (!seenConflicts.has(k)) {
+                    seenConflicts.add(k);
+                    conflictMsgs.push(`${t.name || t.accountId || '작업'}: ${msg}`);
+                }
+            });
+
+            withSyncMotionSuppressed(() => {
+                renderRegisteredAccounts(false);
+                renderCards();
+                window.txRenderSessions?.();
+                window.renderWorkBoard?.(false);
+                if (anyResvUpdated) {
+                    window.renderAllReservationsView?.();
+                    window.rxMarkUpdated?.(false);
+                }
+                window.renderDashboard?.();
+                window.refreshHub?.(true);
+                window.saRefreshIfOpen?.();
+                window.syncFolioConsole?.();
+                window.rcRender?.();
+                window.refreshDiagnosticResultsIfOpen?.();
+            });
+
+            const total = Number(res.totalAccounts) || res.items.length;
+            const validCnt = Number(res.validCount) || 0;
+            const refrCnt = Number(res.refreshedCount) || 0;
+            const syncCnt = Number(res.reservationSyncedCount) || 0;
+            const issueCount = targetErrors.length + conflictMsgs.length;
+            appendLog(
+                `[PREWARM] 전체 세션 ${total}개 검증 완료 — 유효 ${validCnt}(갱신 ${refrCnt}) · 예약동기화 ${syncCnt}` +
+                (issueCount > 0 ? ` · 점검필요 ${issueCount}건` : ''),
+                issueCount > 0 ? 'error' : 'success'
+            );
+
+            if (issueCount > 0) {
+                const detailLines = [...targetErrors, ...conflictMsgs];
+                detailLines.forEach(line => appendLog(`[PREWARM][WARN] ${line}`, 'error'));
+                const remainMs = scheduledTargetTime ? (scheduledTargetTime - Date.now()) : Infinity;
+                showToast('사전 세션·중복 점검 필요', 'warning', detailLines[0], 'warn');
+                if (!opts.silent && remainMs > 6000) {
+                    window.openDetailNotice?.('예약 실행 전 세션 · 중복 점검 알림', detailLines.join('\n'));
+                }
+            } else if (!opts.silent && total > 0) {
+                showToast(
+                    '전체 세션 사전 검증·동기화 완료',
+                    'verified_user',
+                    `총 ${total}개 중 ${validCnt}개 정상 · 예약내역 ${syncCnt}개 최신화`,
+                    'success'
+                );
             }
         } catch (_) {}
     };
@@ -7816,6 +8080,7 @@
                 } else if (prev && prev.transport && next.transport && prev.transport !== next.transport) {
                     appendLog(`[NET] 네트워크 전환 감지 (${prev.transport} → ${next.transport})`, 'system');
                 }
+                window.onNetworkRecoveredForUpdates?.();
             }
             window.syncFolioConsole?.();
             bumpUiStateVersion();
@@ -7950,6 +8215,10 @@
                 window.AndroidBridge.clearLastExecutionResultNative?.();
                 handleNativeSchedulerReport(report, nativeStatus.lastReportJson, '백그라운드 예약 실행');
             }
+            if (nativeStatus.lastPreWarmSyncJson && nativeStatus.lastPreWarmSyncJson.length > 10) {
+                window.AndroidBridge.clearLastPreWarmSyncNative?.();
+                window.onPreWarmSessionsResult?.(nativeStatus.lastPreWarmSyncJson, { fromBackground: true, silent: true });
+            }
 
             if (nativeStatus.isRunning) {
                 isTimerWaiting = false;
@@ -8055,15 +8324,35 @@
             const cur = Date.now();
             const diff = scheduledTargetTime - cur;
 
-            // T-38s~T-5s: pre-warm endpoint detection, TLS socket, clock skew, and PHP sessions
+            // T-38s~T-5s: pre-warm endpoint detection, TLS socket, clock skew, and full session/reservation sync
             if (diff > 5000 && diff <= 38000 && _preWarmTriggeredForTarget !== scheduledTargetTime) {
                 _preWarmTriggeredForTarget = scheduledTargetTime;
+                const schedTargets = resolveSchedulerTargets();
+                syncRegisteredAccountsSnapshotToNative();
+                if (typeof startSessionMotion === 'function') {
+                    const seenMotionKeys = new Set();
+                    registeredAccounts.forEach(acc => {
+                        const k = getAccountStableKey(acc) || acc?.id;
+                        if (k && !seenMotionKeys.has(k)) {
+                            seenMotionKeys.add(k);
+                            startSessionMotion(k, 'refresh', 26, true);
+                        }
+                    });
+                    schedTargets.forEach(t => {
+                        const k = getAccountStableKey(t) || t?.accountId;
+                        if (k && !seenMotionKeys.has(k)) {
+                            seenMotionKeys.add(k);
+                            startSessionMotion(k, 'refresh', 26, true);
+                        }
+                    });
+                }
+                appendLog(`[PREWARM] T-35s 사전 준비 개시 — 전체 세션(${registeredAccounts.length || schedTargets.length}개) 검증 및 예약 내역 동기화 중...`, 'system');
                 if (serverConfig.autoDetect && !isServerEndpointFresh()) {
                     try { runServerAutoDetection(false); } catch (_) {}
                 }
                 if (window.AndroidBridge && window.AndroidBridge.preWarmSessionsAndNetworkNative) {
                     try {
-                        window.AndroidBridge.preWarmSessionsAndNetworkNative(JSON.stringify(resolveSchedulerTargets()));
+                        window.AndroidBridge.preWarmSessionsAndNetworkNative(JSON.stringify(schedTargets));
                     } catch (_) {}
                 }
             }
@@ -8247,6 +8536,7 @@
         }
 
         if (isBgEnabled && window.AndroidBridge && window.AndroidBridge.scheduleReservationNative) {
+            syncRegisteredAccountsSnapshotToNative();
             if (window.AndroidBridge.setAgentSwarmConfigNative) {
                 try { window.AndroidBridge.setAgentSwarmConfigNative(JSON.stringify(agentSwarmConfig)); } catch (_) {}
             }

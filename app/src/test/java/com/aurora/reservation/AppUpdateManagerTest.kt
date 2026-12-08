@@ -1,5 +1,6 @@
 package com.aurora.reservation
 
+import android.content.Intent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -260,5 +261,18 @@ class AppUpdateManagerTest {
             assertEquals("1.18", res.manifest?.versionName)
             assertEquals(expectedSha, res.manifest?.sha256)
         }
+    }
+
+    @Test
+    fun `resolveInstallApkIntentFlags omits NEW_TASK for Activity contexts to prevent stale InstallFailed task hijack`() {
+        val actFlags = AndroidApkVerifier.resolveInstallApkIntentFlags(isActivityContext = true)
+        assertTrue((actFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+        assertTrue((actFlags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0)
+        assertEquals(0, actFlags and Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        val bgFlags = AndroidApkVerifier.resolveInstallApkIntentFlags(isActivityContext = false)
+        assertTrue((bgFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+        assertTrue((bgFlags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertTrue((bgFlags and Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0)
     }
 }

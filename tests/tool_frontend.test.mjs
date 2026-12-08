@@ -3918,3 +3918,160 @@ test('v1.18 regression: GitHub auto-update UI handles About modal latest check, 
     assert.equal($('upd-new-ver').textContent, 'v1.18');
     assert.equal($('upd-new-code').textContent, 'build 19');
 });
+
+test('v1.19 regression: pre-schedule verification syncs ALL registered sessions, updates reservation caches, flags conflicts, and triggers gauge motion', () => {
+    const targetDate = relDate(3);
+    const otherDate = relDate(5);
+    const reg = [
+        { id: 'acc_t', name: '대상계정', userId: 'u_target', hasSession: true, hasPassword: true },
+        { id: 'acc_other', name: '예비계정', userId: 'u_other', hasSession: false, hasPassword: true },
+        { id: 'acc_bad', name: '만료계정', userId: 'u_bad', hasSession: true, hasPassword: false }
+    ];
+    const tasks = [
+        { id: 't_1', accountId: 'acc_t', name: '대상계정', userId: 'u_target', court: '2코트', date: targetDate, time1: '08 ~ 09', time2: '09 ~ 10' }
+    ];
+    const snapshotCalls = [];
+
+    const { ctx, elementsById, bridgeCalls, timeoutCallbacks } = loadToolHtmlContext(
+        {
+            aurora_registered_accounts: JSON.stringify(reg),
+            aurora_accounts: JSON.stringify(tasks),
+            aurora_bg_enabled: 'true'
+        },
+        {
+            syncRegisteredAccountsSnapshotNative: (json) => { snapshotCalls.push(json); return true; },
+            scheduleReservationNative: () => true,
+            claimScheduledExecutionNative: () => false
+        }
+    );
+
+    const kstTarget = new Date(Date.now() + 25000 + 9 * 3600000);
+    const hh = String(kstTarget.getUTCHours()).padStart(2, '0');
+    const mm = String(kstTarget.getUTCMinutes()).padStart(2, '0');
+    const ss = String(kstTarget.getUTCSeconds()).padStart(2, '0');
+    elementsById.get('targetTime').value = `${hh}:${mm}:${ss}`;
+
+    ctx.toggleTimerReservation();
+    assert.ok(snapshotCalls.length >= 1);
+    const snapped = JSON.parse(snapshotCalls.at(-1));
+    assert.equal(snapped.length, 3);
+    assert.equal(bridgeCalls.filter(c => c[0] === 'preWarmSessionsAndNetworkNative').length, 1);
+    assert.equal(timeoutCallbacks.at(-1).delay, 100);
+
+    // Gauge motion must be active for BOTH target and unselected registered accounts
+    assert.equal(ctx.tecoSessionProgress.get('acc_t').phase, 'active');
+    assert.equal(ctx.tecoSessionProgress.get('acc_other').phase, 'active');
+
+    ctx.onPreWarmSessionsResult(JSON.stringify({
+        syncedAtEpochMs: Date.now(),
+        totalAccounts: 3,
+        targetCount: 1,
+        validCount: 2,
+        refreshedCount: 1,
+        expiredCount: 1,
+        decryptErrorCount: 0,
+        networkErrorCount: 0,
+        missingCount: 0,
+        reservationSyncedCount: 2,
+        items: [
+            {
+                accountId: 'acc_t',
+                userId: 'u_target',
+                name: '대상계정',
+                isTarget: true,
+                status: 'VALID',
+                refreshed: false,
+                hasSession: true,
+                hasPassword: true,
+                reservationsSynced: true,
+                reservations: [{ date: targetDate, courtStr: '1코트(07 ~ 08)', status: '예약중', deleteUrl: null, hours: 1 }]
+            },
+            {
+                accountId: 'acc_other',
+                userId: 'u_other',
+                name: '예비계정',
+                isTarget: false,
+                status: 'VALID',
+                refreshed: true,
+                hasSession: true,
+                hasPassword: true,
+                reservationsSynced: true,
+                reservations: [{ date: otherDate, courtStr: '3코트(14 ~ 15)', status: '예약중', deleteUrl: null, hours: 1 }]
+            },
+            {
+                accountId: 'acc_bad',
+                userId: 'u_bad',
+                name: '만료계정',
+                isTarget: false,
+                status: 'EXPIRED',
+                refreshed: false,
+                hasSession: true,
+                hasPassword: false,
+                reservationsSynced: false,
+                reservations: []
+            }
+        ],
+        conflictWarnings: [
+            {
+                accountId: 'acc_t',
+                userId: 'u_target',
+                name: '대상계정',
+                date: targetDate,
+                existingHours: 1,
+                requestedHours: 2,
+                message: `대상계정: ${targetDate} 이미 1시간 예약 존재`
+            }
+        ]
+    }));
+
+    const liveStatuses = JSON.parse(ctx.localStorage.getItem('aurora_live_session_status'));
+    assert.equal(liveStatuses.acc_other, 'VALID');
+    assert.equal(liveStatuses.acc_bad, 'EXPIRED');
+    assert.equal(ctx.tecoSessionProgress.get('acc_other').phase, 'done');
+    assert.equal(ctx.tecoSessionProgress.get('acc_bad').phase, 'error');
+
+    const resvStore = JSON.parse(ctx.localStorage.getItem('aurora_realtime_reservations'));
+    assert.equal(resvStore.acc_other.length, 1);
+    assert.equal(resvStore.acc_other[0].date, otherDate);
+    assert.equal(elementsById.get('detailNoticeTitle').textContent, '예약 실행 전 세션 · 중복 점검 알림');
+    assert.match(elementsById.get('detailNoticeText').textContent, new RegExp(targetDate));
+});
+
+test('v1.19 regression: offline startup update check automatically retries once upon network recovery', () => {
+    let checkCalls = [];
+    const { ctx, timeoutCallbacks } = loadToolHtmlContext({}, {
+        getAppVersionInfoNative: () => JSON.stringify({
+            versionName: '1.19',
+            versionCode: 20,
+            sourceMode: 'GITHUB_RELEASES',
+            githubRepo: 'Jump2540/teco',
+            autoCheckEnabled: true
+        }),
+        getNetworkStateNative: () => JSON.stringify({ isOnline: false, transport: 'OFFLINE', summaryText: '오프라인' }),
+        checkForAppUpdateNative: (manual) => { checkCalls.push(!!manual); }
+    });
+
+    const autoCheckTimer = timeoutCallbacks.filter(t => t.delay === 1200).at(-1);
+    assert.ok(autoCheckTimer);
+
+    // Simulate offline startup delay firing
+    ctx.onNetworkStateChanged(JSON.stringify({ isOnline: false, transport: 'OFFLINE', summaryText: '오프라인' }));
+    autoCheckTimer.fn();
+    assert.equal(checkCalls.length, 0, 'Offline startup skips futile update fetch and arms retry on reconnect');
+
+    // Network recovers -> triggers exactly one auto-update retry
+    ctx.onNetworkStateChanged(JSON.stringify({ isOnline: true, transport: 'WIFI', summaryText: 'Wi-Fi 연결' }));
+    assert.deepEqual(checkCalls, [false]);
+
+    // Once update check succeeds, subsequent connectivity changes do not repeat
+    ctx.onAppUpdateCheckResult(JSON.stringify({
+        success: true,
+        hasUpdate: false,
+        manual: false,
+        currentVersionName: '1.19',
+        currentVersionCode: 20
+    }));
+    ctx.onNetworkStateChanged(JSON.stringify({ isOnline: false, transport: 'OFFLINE' }));
+    ctx.onNetworkStateChanged(JSON.stringify({ isOnline: true, transport: 'CELLULAR' }));
+    assert.equal(checkCalls.length, 1);
+});

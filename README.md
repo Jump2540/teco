@@ -1,8 +1,9 @@
-# TECO (테코) v1.18
+# TECO (테코) v1.19
 
 대구 북구 테니스협회(`dbgta.or.kr`) 모바일 예약·조회·취소 자동화를 위한 **Android 네이티브 + WebView 하이브리드 애플리케이션**입니다.
 
 ### 버전 히스토리
+- **v1.19 (build 20)**: 예약 실행 전 전체 세션 자동 검증·예약 내역 동기화·사전 경고(T-38s~T-5s 포그라운드 및 T-35s 백그라운드 서비스에서 미선택·예비 계정까지 모든 등록 세션을 병렬 실서버 검증·만료 자동 재로그인·예약 내역 최신화·일일 2시간 중복 예약 감지 및 세션 카드 실시간 게이지 모션 연동, 실행 센터 사전 검토에도 실서버 중복 경고 통합), 앱 업데이트 설치 시 `Activity` 컨텍스트에서 `FLAG_ACTIVITY_NEW_TASK` 제거로 이전 `InstallFailed` 작업 재사용 방지, 오프라인 앱 시작 시 네트워크 복구 즉시 자동 업데이트 1회 자동 재확인
 - **v1.18 (build 19)**: GitHub Releases 기반 자동 업데이트 결함 전수 수정 — 릴리스 `version.json` UTF-8 BOM(`\uFEFF`)·JSON `null` 필드 파싱 오류 수정 및 깨진 sidecar 매니페스트 시 릴리스 APK 에셋 자동 폴백, GitHub API(`api.github.com`) 요청 제한(`403`/`429`)·통신 장애 시 `github.com/<repo>/releases/latest/download/version.json` 및 `/releases/expanded_assets` 무제한 직접 폴백, 앱 시작 자동 확인과 수동 확인 경합 시 결과 유실 방지(`pendingManualUpdateCheck`), 정보 모달(`업데이트 확인 ↗`) 최신 버전 팝업 및 버튼 진행 상태 표시·BOM 없는 `version.json` 배포 파이프라인 복원
 - **v1.17 (build 18)**: 세션 배경 차징(갱신·무결성 진단·동기화) 게이지 색상 농도 및 시인성 강화 — Dark/Light 모드 모두에서 미충전 영역과 명확히 구분되도록 본체 채움(`15~27%`)·매끄러운 선두 페더링(`84%→99.5%`)·하단 `2.5px` 진행 레일(`::after`) 및 대기(`queued`)/성공(`done`)/오류(`error`) 라이트·다크 전용 농도 최적화 적용
 - **v1.16 (build 17)**: 스마트 자동 배정 정원·예외 검증 및 알림 체계 고도화 — 단계별 필요/선택 계정 수 정원 비교 바(`#sd-need-bar`), 부분 배정(`8타임 4계정 필요 vs 3계정 선택` 등)·0계정·초과 계정·수동 선택 충돌·비연속 1시간 배정·최근 이용 필터 공백·실행 직전 재검증 탈락 경고 배너 및 미배정 코트/시간 상세 안내(`#sa-unassigned-wrap`), 무효 토스트(`tecoToast`) 호출을 네이티브 모달 알림(`openDetailNotice`)으로 전면 교체 및 회귀 테스트/CDP/Android 15 검증 완료

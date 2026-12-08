@@ -1,5 +1,6 @@
 package com.aurora.reservation
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -129,8 +130,59 @@ data class ParsedReservationRow(
     val rowText: String,
     val courtTimes: Map<String, List<String>>,
     val hasCancelLink: Boolean,
-    val isCancelled: Boolean = false
+    val isCancelled: Boolean = false,
+    val cancelHref: String? = null
 )
+
+data class PreWarmReservationItem(
+    val date: String,
+    val courtStr: String,
+    val status: String,
+    val deleteUrl: String? = null,
+    val hours: Int = 1
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("date", date)
+        put("courtStr", courtStr)
+        put("status", status)
+        if (!deleteUrl.isNullOrBlank()) put("deleteUrl", deleteUrl) else put("deleteUrl", JSONObject.NULL)
+        put("hours", hours)
+    }
+}
+
+data class PreWarmSessionOutcome(
+    val accountId: String,
+    val userId: String = "",
+    val name: String = "",
+    val isTarget: Boolean = false,
+    val status: String, // VALID | EXPIRED | DECRYPT_ERROR | MISSING | NETWORK_ERROR
+    val refreshed: Boolean = false,
+    val decryptError: Boolean = false,
+    val hasSession: Boolean = false,
+    val hasPassword: Boolean = false,
+    val reservationsSynced: Boolean = false,
+    val reservations: List<PreWarmReservationItem> = emptyList(),
+    val activeBookedDates: List<String> = emptyList(),
+    val latencyMs: Long = 0L,
+    val message: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("accountId", accountId)
+        put("userId", userId)
+        put("name", name)
+        put("isTarget", isTarget)
+        put("status", status)
+        put("refreshed", refreshed)
+        put("decryptError", decryptError)
+        put("hasSession", hasSession)
+        put("hasPassword", hasPassword)
+        put("reservationsSynced", reservationsSynced)
+        put("reservations", JSONArray().apply { reservations.forEach { put(it.toJson()) } })
+        put("activeBookedDates", JSONArray().apply { activeBookedDates.forEach { put(it) } })
+        put("latencyMs", latencyMs)
+        put("message", message)
+    }
+}
 
 data class SessionProbeOutcome(
     val status: String, // VALID | EXPIRED | MISSING | MALFORMED | NETWORK_ERROR
@@ -786,6 +838,328 @@ class DbgtaHttpClient(
         }
 
         return php.isNotEmpty() && checkSessionActive(endpoints, php, uniq)
+    }
+
+    private fun formatPreWarmReservationItems(
+        rows: List<ParsedReservationRow>,
+        todayYmd: String
+    ): Pair<List<PreWarmReservationItem>, List<String>> {
+        val items = mutableListOf<PreWarmReservationItem>()
+        val activeDates = linkedSetOf<String>()
+        for (row in rows) {
+            val courtStr = if (row.courtTimes.isNotEmpty()) {
+                row.courtTimes.entries.joinToString(", ") { (court, times) ->
+                    if (court == "ANY") times.joinToString(", ") else "$court(${times.joinToString(", ")})"
+                }
+            } else {
+                row.rowText
+            }
+            val parsedHours = row.courtTimes.values.flatten().sumOf { slot ->
+                parseStartEndHours(slot)?.let { (s, e) -> (e - s).coerceAtLeast(1) } ?: 1
+            }.let { total -> if (total > 0) total else if (row.isCancelled) 0 else 1 }
+            val status = when {
+                row.isCancelled -> "취소"
+                row.hasCancelLink && row.date >= todayYmd -> "예약중"
+                row.date < todayYmd -> "이용완료"
+                else -> "예약완료"
+            }
+            if (!row.isCancelled && row.date.isNotBlank() && row.date >= todayYmd &&
+                (row.hasCancelLink || status == "예약중" || status == "예약완료" || status == "예약확정")
+            ) {
+                activeDates.add(row.date)
+            }
+            items.add(
+                PreWarmReservationItem(
+                    date = row.date,
+                    courtStr = courtStr,
+                    status = status,
+                    deleteUrl = row.cancelHref,
+                    hours = parsedHours
+                )
+            )
+        }
+        return items to activeDates.toList()
+    }
+
+    /**
+     * Full pre-schedule verification and fresh reservation history sync for a single account.
+     * Probes live server sessions even for recent tokens, auto-relogins when stale or expired,
+     * preserves existing Vault state on transient network failures, and returns parsed bookings.
+     */
+    fun verifyRefreshAndSyncSession(
+        endpoints: ServerEndpointConfig,
+        vault: CredentialVault,
+        accountId: String,
+        fallbackUserId: String = "",
+        displayName: String = "",
+        isTarget: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+        maxSessionAgeMs: Long = 15 * 60_000L,
+        syncReservations: Boolean = true
+    ): PreWarmSessionOutcome {
+        val cleanFallbackUid = fallbackUserId.trim()
+        val canonical = CredentialVault.normalizeAccountId(accountId).ifBlank {
+            if (cleanFallbackUid.isNotEmpty()) "uid_$cleanFallbackUid" else accountId.trim()
+        }
+        val uidCanonical = if (cleanFallbackUid.isNotEmpty()) CredentialVault.normalizeAccountId("uid_$cleanFallbackUid") else ""
+
+        val primaryStatus = vault.getStatus(canonical)
+        if (primaryStatus.decryptError) {
+            return PreWarmSessionOutcome(
+                accountId = accountId.ifBlank { canonical },
+                userId = cleanFallbackUid,
+                name = displayName,
+                isTarget = isTarget,
+                status = "DECRYPT_ERROR",
+                decryptError = true,
+                message = primaryStatus.decryptErrorDetail.ifBlank { "Keystore 복호화 오류 — 보안 볼트 복구 필요" }
+            )
+        }
+
+        val effectiveVaultKey = if (
+            vault.getCredentials(canonical) == null &&
+            uidCanonical.isNotEmpty() &&
+            uidCanonical != canonical &&
+            vault.getCredentials(uidCanonical) != null
+        ) {
+            if (vault.getStatus(uidCanonical).decryptError) {
+                return PreWarmSessionOutcome(
+                    accountId = accountId.ifBlank { canonical },
+                    userId = cleanFallbackUid,
+                    name = displayName,
+                    isTarget = isTarget,
+                    status = "DECRYPT_ERROR",
+                    decryptError = true,
+                    message = "Keystore 복호화 오류 — 보안 볼트 복구 필요"
+                )
+            }
+            uidCanonical
+        } else {
+            canonical
+        }
+
+        val effectiveStatus = vault.getStatus(effectiveVaultKey)
+        val secrets = vault.getCredentials(effectiveVaultKey)
+        var php = secrets?.phpsessid?.trim().orEmpty()
+        var uniq = secrets?.uniqid?.trim().orEmpty()
+        val loginId = secrets?.userId?.trim()?.ifBlank { null } ?: cleanFallbackUid
+        val loginPw = secrets?.userPw.orEmpty()
+        val autoReloginReady = loginId.isNotBlank() && loginPw.isNotBlank()
+        val hasPassword = effectiveStatus.hasPassword || autoReloginReady
+        val staleByAge = secrets == null ||
+            secrets.updatedAt <= 0L ||
+            (nowMs - secrets.updatedAt) >= maxSessionAgeMs
+
+        var refreshed = false
+        var verifiedStatus: String
+        var totalLatencyMs = 0L
+        var statusMessage: String
+
+        if (php.isNotEmpty() && isValidCookieToken(php, minLen = 6)) {
+            val probe = probeSessionDetailed(endpoints, php, uniq)
+            totalLatencyMs += probe.latencyMs
+            when (probe.status) {
+                "VALID" -> {
+                    val rotated = (probe.updatedPhp.isNotEmpty() && probe.updatedPhp != php) ||
+                        (probe.updatedUniq.isNotEmpty() && probe.updatedUniq != uniq)
+                    if (rotated) {
+                        php = probe.updatedPhp.ifBlank { php }
+                        uniq = probe.updatedUniq.ifBlank { uniq }
+                        vault.updateCookies(effectiveVaultKey, php, uniq)
+                        refreshed = true
+                    }
+                    if (staleByAge && autoReloginReady) {
+                        val relogin = login(endpoints, loginId, loginPw)
+                        if (relogin.success) {
+                            php = relogin.phpsessid
+                            uniq = relogin.uniqid
+                            vault.saveCredentials(
+                                accountId = effectiveVaultKey,
+                                userPw = null,
+                                phpsessid = php,
+                                uniqid = uniq,
+                                userId = loginId
+                            )
+                            refreshed = true
+                            verifiedStatus = "VALID"
+                            statusMessage = "선제 재로그인 세션 갱신 완료"
+                        } else {
+                            verifiedStatus = "VALID"
+                            statusMessage = probe.message.ifBlank { "실서버 세션 인증 정상" }
+                        }
+                    } else {
+                        verifiedStatus = "VALID"
+                        statusMessage = if (rotated) "실서버 검증 및 쿠키 자동 갱신 완료" else probe.message.ifBlank { "실서버 세션 인증 정상" }
+                    }
+                }
+                "EXPIRED" -> {
+                    if (autoReloginReady) {
+                        val relogin = login(endpoints, loginId, loginPw)
+                        if (relogin.success) {
+                            php = relogin.phpsessid
+                            uniq = relogin.uniqid
+                            vault.saveCredentials(
+                                accountId = effectiveVaultKey,
+                                userPw = null,
+                                phpsessid = php,
+                                uniqid = uniq,
+                                userId = loginId
+                            )
+                            refreshed = true
+                            verifiedStatus = "VALID"
+                            statusMessage = "만료 세션 자동 재로그인 복구 완료"
+                        } else {
+                            verifiedStatus = "EXPIRED"
+                            statusMessage = "만료 세션 재로그인 실패: ${relogin.message}"
+                        }
+                    } else {
+                        verifiedStatus = "EXPIRED"
+                        statusMessage = probe.message.ifBlank { "실서버 세션 만료 (비밀번호 미등록)" }
+                    }
+                }
+                "NETWORK_ERROR" -> {
+                    verifiedStatus = "NETWORK_ERROR"
+                    statusMessage = probe.message.ifBlank { "실서버 통신 불가 · 기존 세션 보존" }
+                }
+                else -> {
+                    if (autoReloginReady) {
+                        val relogin = login(endpoints, loginId, loginPw)
+                        if (relogin.success) {
+                            php = relogin.phpsessid
+                            uniq = relogin.uniqid
+                            vault.saveCredentials(
+                                accountId = effectiveVaultKey,
+                                userPw = null,
+                                phpsessid = php,
+                                uniqid = uniq,
+                                userId = loginId
+                            )
+                            refreshed = true
+                            verifiedStatus = "VALID"
+                            statusMessage = "세션 재발급 완료"
+                        } else {
+                            verifiedStatus = "EXPIRED"
+                            statusMessage = "재로그인 실패: ${relogin.message}"
+                        }
+                    } else {
+                        verifiedStatus = "EXPIRED"
+                        statusMessage = probe.message.ifBlank { "세션 토큰 손상 · 재로그인 필요" }
+                    }
+                }
+            }
+        } else if (autoReloginReady) {
+            val relogin = login(endpoints, loginId, loginPw)
+            if (relogin.success) {
+                php = relogin.phpsessid
+                uniq = relogin.uniqid
+                vault.saveCredentials(
+                    accountId = effectiveVaultKey,
+                    userPw = null,
+                    phpsessid = php,
+                    uniqid = uniq,
+                    userId = loginId
+                )
+                refreshed = true
+                verifiedStatus = "VALID"
+                statusMessage = "자동 로그인으로 새 세션 발급 완료"
+            } else {
+                verifiedStatus = "EXPIRED"
+                statusMessage = "자동 로그인 실패: ${relogin.message}"
+            }
+        } else {
+            verifiedStatus = if (php.isEmpty()) "MISSING" else "EXPIRED"
+            statusMessage = if (php.isEmpty()) "세션 쿠키 및 로그인 정보 미등록" else "세션 토큰 손상 · 재로그인 필요"
+        }
+
+        if (!syncReservations || verifiedStatus != "VALID") {
+            return PreWarmSessionOutcome(
+                accountId = accountId.ifBlank { effectiveVaultKey },
+                userId = loginId,
+                name = displayName,
+                isTarget = isTarget,
+                status = verifiedStatus,
+                refreshed = refreshed,
+                decryptError = false,
+                hasSession = verifiedStatus == "VALID" || php.isNotEmpty(),
+                hasPassword = hasPassword,
+                reservationsSynced = false,
+                latencyMs = totalLatencyMs,
+                message = statusMessage
+            )
+        }
+
+        val fetchStarted = System.currentTimeMillis()
+        var fetchRes = fetchReservations(endpoints, php, uniq)
+        if (!fetchRes.success && fetchRes.isSessionExpired && autoReloginReady) {
+            val relogin = login(endpoints, loginId, loginPw)
+            if (relogin.success) {
+                php = relogin.phpsessid
+                uniq = relogin.uniqid
+                vault.saveCredentials(
+                    accountId = effectiveVaultKey,
+                    userPw = null,
+                    phpsessid = php,
+                    uniqid = uniq,
+                    userId = loginId
+                )
+                refreshed = true
+                fetchRes = fetchReservations(endpoints, php, uniq)
+            } else {
+                totalLatencyMs += (System.currentTimeMillis() - fetchStarted).coerceAtLeast(0L)
+                return PreWarmSessionOutcome(
+                    accountId = accountId.ifBlank { effectiveVaultKey },
+                    userId = loginId,
+                    name = displayName,
+                    isTarget = isTarget,
+                    status = "EXPIRED",
+                    refreshed = refreshed,
+                    decryptError = false,
+                    hasSession = true,
+                    hasPassword = hasPassword,
+                    reservationsSynced = false,
+                    latencyMs = totalLatencyMs,
+                    message = "예약 조회 중 세션 만료 · 재로그인 실패: ${relogin.message}"
+                )
+            }
+        }
+        totalLatencyMs += (System.currentTimeMillis() - fetchStarted).coerceAtLeast(0L)
+
+        if (!fetchRes.success) {
+            val finalSt = if (fetchRes.isSessionExpired) "EXPIRED" else "VALID"
+            return PreWarmSessionOutcome(
+                accountId = accountId.ifBlank { effectiveVaultKey },
+                userId = loginId,
+                name = displayName,
+                isTarget = isTarget,
+                status = finalSt,
+                refreshed = refreshed,
+                decryptError = false,
+                hasSession = finalSt == "VALID",
+                hasPassword = hasPassword,
+                reservationsSynced = false,
+                latencyMs = totalLatencyMs,
+                message = if (fetchRes.isSessionExpired) fetchRes.message else "$statusMessage · 예약 동기화 보류 (${fetchRes.message})"
+            )
+        }
+
+        val rows = parseReservationRowsFromHtml(fetchRes.html)
+        val (mappedItems, activeDates) = formatPreWarmReservationItems(rows, KstClock.todayYmd(nowMs))
+        return PreWarmSessionOutcome(
+            accountId = accountId.ifBlank { effectiveVaultKey },
+            userId = loginId,
+            name = displayName,
+            isTarget = isTarget,
+            status = "VALID",
+            refreshed = refreshed,
+            decryptError = false,
+            hasSession = true,
+            hasPassword = hasPassword,
+            reservationsSynced = true,
+            reservations = mappedItems,
+            activeBookedDates = activeDates,
+            latencyMs = totalLatencyMs,
+            message = "$statusMessage · 예약 ${mappedItems.size}건 동기화 완료"
+        )
     }
 
     private fun checkSessionActive(
@@ -1759,12 +2133,15 @@ class DbgtaHttpClient(
                 val plainRow = plainCells.joinToString(" | ")
                 val actionHtml = if (dateColIdx >= 0 && cells.size >= dateColIdx + 6) cells[dateColIdx + 5] else cells.last()
                 val actionPlain = HTML_TAG_REGEX.replace(actionHtml, " ").replace("&nbsp;", " ").trim()
-                val hasActiveAnchor = Regex("<a\\b[^>]*>", RegexOption.IGNORE_CASE).containsMatchIn(actionHtml) ||
-                    Regex("<a\\b[^>]*href\\s*=\\s*[\"'][^\"']*(?:del|delete)[^\"']*[\"']", RegexOption.IGNORE_CASE).containsMatchIn(rowHtml)
+                val actionHrefMatch = Regex("<a\\b[^>]*href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(actionHtml)
+                    ?: Regex("<a\\b[^>]*href\\s*=\\s*[\"']([^\"']*?(?:del|delete)[^\"']*)[\"']", RegexOption.IGNORE_CASE).find(rowHtml)
+                val hasActiveAnchor = actionHrefMatch != null ||
+                    Regex("<a\\b[^>]*>", RegexOption.IGNORE_CASE).containsMatchIn(actionHtml)
                 val hasCancelWord = rowHtml.contains("취소") || rowHtml.contains("delete", ignoreCase = true) || rowHtml.contains("del", ignoreCase = true)
                 val hasCancel = hasActiveAnchor && hasCancelWord
+                val cancelHref = if (hasCancel) actionHrefMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } else null
                 val isCancelled = !hasActiveAnchor && (actionPlain.contains("취소") || plainRow.contains("취소완료") || plainRow.contains("예약취소"))
-                rows.add(ParsedReservationRow(normDate, plainRow, courtTimes, hasCancel, isCancelled))
+                rows.add(ParsedReservationRow(normDate, plainRow, courtTimes, hasCancel, isCancelled, cancelHref))
             }
             return rows
         }
